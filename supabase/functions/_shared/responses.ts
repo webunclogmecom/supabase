@@ -42,17 +42,18 @@ export async function logWebhookEvent(
   } = {}
 ): Promise<void> {
   try {
-    // Truncate payload to 64KB to avoid bloat
+    // Replace payloads over 64 KiB with a small marker to avoid bloat.
     const payloadStr = JSON.stringify(payload)
-    const truncated = payloadStr.length > 65536
-      ? JSON.parse(payloadStr.slice(0, 65536))
+    const payloadBytes = new TextEncoder().encode(payloadStr).byteLength
+    const loggedPayload = payloadBytes > 65536
+      ? { truncated: true, original_bytes: payloadBytes }
       : payload
 
     await supabase.from('webhook_events_log').insert({
       source_system,
       event_type,
       event_id: opts.event_id ?? null,
-      payload: truncated,
+      payload: loggedPayload,
       entity_type: opts.entity_type ?? null,
       entity_id: opts.entity_id ?? null,
       status: opts.status ?? 'received',
