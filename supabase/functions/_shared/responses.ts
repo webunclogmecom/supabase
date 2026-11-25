@@ -28,7 +28,7 @@ export function serverError(message: string): Response {
  * Log a webhook event to webhook_events_log for audit/debug.
  */
 export async function logWebhookEvent(
-  supabase: ReturnType<typeof import('./supabase-client.ts')['supabase']>,
+  supabase: typeof import('./supabase-client.ts').supabase,
   source_system: string,
   event_type: string,
   payload: unknown,
