@@ -75,7 +75,7 @@ export async function upsertEntityLinks(links: EntityLink[]): Promise<number> {
 
 /**
  * Reverse lookup: find our entity_id from a source system's ID.
- * Returns null if not found.
+ * Returns null for an error-free miss and throws if the lookup fails.
  */
 export async function findEntityBySourceId(
   entityType: string,
@@ -91,7 +91,8 @@ export async function findEntityBySourceId(
     .limit(1)
     .maybeSingle()
 
-  if (error || !data) return null
+  if (error) throw new Error('entity_source_links lookup failed')
+  if (!data) return null
   return data.entity_id
 }
 
