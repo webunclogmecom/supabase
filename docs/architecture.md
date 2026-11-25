@@ -1,16 +1,16 @@
 # Architecture
 
-**Version:** v2 · **Last reviewed:** 2026-04-29 (post-repop / source-of-truth canonicalization)
+**Version:** v2. **Last full review (historical):** 2026-04-29 (post-repop / source-of-truth canonicalization). This document combines current code notes with historical design records. See the [README](../README.md) for current integration status.
 
 ---
 
 ## One-paragraph summary
 
-Source systems push events to Supabase Edge Functions, which validate, normalize, and upsert into 28 Postgres tables. Cross-system identity resolution happens in a single polymorphic table (`entity_source_links`) rather than via source-prefixed columns. No nightly cron, no drift detector — the webhook stream is the only path, and `webhook_events_log` is the observability surface. Jobber and Airtable sunset in May 2026, at which point Odoo.sh reads from this database as CRM; Samsara survives as a permanent fleet-telemetry integration.
+Jobber webhooks, five-minute polling, and reconciliation jobs feed the Supabase warehouse. Samsara sends webhook events, and the repository includes telemetry polling code. Fillout provides shift inspections. The [README](../README.md) documents scheduled work in pg_cron and Railway, the retirement of Airtable, and the decision to drop Odoo.sh. Cross-system identifiers are stored in `entity_source_links`.
 
 ---
 
-## Data flow
+## Historical webhook data flow
 
 ```
 ┌──────────┐     event      ┌────────────────────┐   validate    ┌──────────────┐
@@ -26,26 +26,28 @@ Source systems push events to Supabase Edge Functions, which validate, normalize
 └──────────┘                │  Edge Function     │               │              │
                             └────────────────────┘               └──────┬───────┘
                                      │                                   │
-                                     │ log every event                   │
+                                     │ webhook log                       │
                                      ▼                                   │
                             ┌────────────────────┐                       │
                             │ webhook_events_log │ ◀─── observability ───┘
                             └────────────────────┘
 ```
 
-Every Edge Function follows the same 5-step handler:
+The original design described this five-step pattern. Handler behavior varies by source:
 
 1. **Validate webhook signature** (source-specific HMAC / bearer / query secret)
-2. **Log to `webhook_events_log`** (status=`received`, raw payload JSONB)
+2. **Record webhook outcomes** in `webhook_events_log` where the handler uses the logging helper
 3. **Resolve entity** via `entity_source_links` (find our local `entity_id` from `source_id`)
 4. **Upsert to the normalized table** (idempotent, `ON CONFLICT` on natural keys)
-5. **Upsert `entity_source_links` row** (match_method=`api_webhook`, update `synced_at`)
+5. **Upsert an entity link** where needed. The shared helper defaults `match_method` to `webhook`.
 
-If any step throws, `webhook_events_log.status` is flipped to `failed` with the error message.
+The [shared webhook logger](../supabase/functions/_shared/responses.ts) attempts to insert a row with the status supplied by the caller, defaulting to `received`. The Jobber handler supplies `processed` or `failed` for processing outcomes. For serialized JSON above 65,536 UTF-8 bytes, the helper replaces the payload with a marker containing `original_bytes`. Logging is best-effort.
 
 ---
 
-## Source systems
+## Historical source-system notes
+
+This section records earlier integration decisions and point-in-time details. See the [README](../README.md) for current source ownership and scheduling.
 
 > **Trust hierarchy** (revised 2026-04-29 — see [ADR 011](decisions/011-source-of-truth-canonicalization-2026-04-29.md)):
 > - **Jobber + Samsara = 100% canonical.** Every overlapping field, Jobber/Samsara wins.
@@ -157,21 +159,23 @@ entity_source_links
 
 - Business tables stay source-agnostic.
 - Adding a new source = inserting rows, not altering tables.
-- Sunset-proof: at the Jobber cutover (May 2026) we delete those link rows, business tables are untouched.
+- Link rows preserve external identifiers independently of the business tables. The proposed Jobber cutover belongs to the historical migration plan.
 - Polymorphic: one table covers clients, properties, jobs, visits, employees, vehicles, invoices, quotes, manifests.
 
 ### Usage
 
-Every webhook handler uses this table three ways:
+Common lookup and write patterns include:
 1. **Inbound resolve:** `source_id` → `entity_id`
 2. **Outbound resolve:** `entity_id` → `source_id` (for replying / enrichment)
-3. **First-touch insert:** new row with `match_method='api_webhook'`, `match_confidence=1.00`
+3. **Link upsert:** the [shared helpers](../supabase/functions/_shared/entity-links.ts) default `match_method` to `webhook`. Callers can override the default. The Samsara handler uses `webhook_new` or `webhook_update`.
 
 See examples in [docs/schema.md#entity_source_links](schema.md#entity_source_links--10117-rows).
 
 ---
 
-## Integration timeline
+## Historical integration timeline
+
+This records the proposed May 2026 migration. See the [README](../README.md) for the current source list.
 
 ```
                      ┌─────── webhooks active ───────┐
@@ -202,7 +206,7 @@ Full cutover plan: [docs/migration-plan.md](migration-plan.md).
 
 ---
 
-## Why webhooks — and not nightly cron
+## Historical decision to replace the nightly pipeline
 
 The first architecture was a 5-script nightly cron pipeline running in GitHub Actions. It was replaced by webhooks at commit `1cf3715`. See [ADR 001](decisions/001-webhooks-over-cron.md) for the decision memo. Short version:
 
@@ -214,13 +218,13 @@ The first architecture was a 5-script nightly cron pipeline running in GitHub Ac
 | Failure surface | Red CI email, nobody acts | `webhook_events_log` row with `status='failed'` |
 | Cost | 60 min of runner time × 365 | ~1M Edge Function invocations/mo, well inside free tier |
 
-The drift-detection question was resolved: for a 4-truck fleet, `webhook_events_log` catches failures on its own. No separate reconciliation.
+The comparison above reflects the original decision. The later Jobber poll and reconciliation jobs are documented in the [README](../README.md).
 
 ---
 
 ## Edge Function deployment model
 
-Each webhook receiver is a Deno-based Supabase Edge Function:
+Selected Deno-based receivers and shared modules are shown below. The Airtable receiver remains in the source tree as retired code.
 
 ```
 supabase/functions/
@@ -231,11 +235,12 @@ supabase/functions/
   webhook-airtable/
     index.ts
   _shared/
-    supabase-client.ts    ← authenticated client factory
+    supabase-client.ts    - shared service-role client
     entity-links.ts       ← inbound/outbound lookup + upsert helpers
     responses.ts          ← standardized HTTP responses
 ```
 
+- The [shared Supabase client](../supabase/functions/_shared/supabase-client.ts) bypasses row-level security and disables session persistence and automatic token refresh.
 - Deployed with `supabase functions deploy <name>` (see [docs/integration.md](integration.md#deploying-an-edge-function))
 - Environment variables injected from the project's Edge Function secrets — not from `.env`
 - Signature validation uses source-specific secrets also stored as Edge Function secrets
@@ -251,7 +256,9 @@ supabase/functions/
 
 ---
 
-## Known integration blockers (2026-04-20)
+## Historical integration blockers (2026-04-20)
+
+This list describes the state on that date.
 
 | Blocker | Impact | Fix path |
 |---|---|---|
