@@ -49,7 +49,7 @@ export async function logWebhookEvent(
       ? { truncated: true, original_bytes: payloadBytes }
       : payload
 
-    await supabase.from('webhook_events_log').insert({
+    const { error } = await supabase.from('webhook_events_log').insert({
       source_system,
       event_type,
       event_id: opts.event_id ?? null,
@@ -61,6 +61,7 @@ export async function logWebhookEvent(
       processing_ms: opts.processing_ms ?? null,
       processed_at: opts.status === 'processed' ? new Date().toISOString() : null,
     })
+    if (error) throw new Error(error.message)
   } catch (_e) {
     // Never let logging failures break webhook processing
     console.error('Failed to log webhook event:', _e)

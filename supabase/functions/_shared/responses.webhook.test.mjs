@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { logWebhookEvent } from './responses.ts'
+import { accepted, logWebhookEvent } from './responses.ts'
 
-function fakeSupabase({ fail = false } = {}) {
+function fakeSupabase({ fail = false, returnedError = null } = {}) {
   const inserts = []
 
   return {
@@ -14,7 +14,8 @@ function fakeSupabase({ fail = false } = {}) {
         return {
           async insert(row) {
             if (fail) throw new Error('insert failed')
-            inserts.push(row)
+            if (!returnedError) inserts.push(row)
+            return { data: null, error: returnedError }
           },
         }
       },
@@ -102,4 +103,28 @@ test('does not propagate insert failures', async () => {
   assert.equal(errors.length, 1)
   assert.equal(errors[0][0], 'Failed to log webhook event:')
   assert.match(errors[0][1].message, /insert failed/)
+})
+
+
+test('reports a returned insert error without changing the caller response', async () => {
+  const returnedError = { message: 'insert denied', code: '42501' }
+  const originalConsoleError = console.error
+  const errors = []
+  console.error = (...args) => errors.push(args)
+
+  try {
+    for (const options of [{}, { returnedError }, { fail: true }]) {
+      await logWebhookEvent(fakeSupabase(options).client, 'source', 'event', { ok: true })
+      const response = accepted()
+      assert.equal(response.status, 202)
+      assert.deepEqual(await response.json(), { accepted: true })
+    }
+  } finally {
+    console.error = originalConsoleError
+  }
+
+  assert.deepEqual(errors.map(([prefix, error]) => [prefix, error.message]), [
+    ['Failed to log webhook event:', 'insert denied'],
+    ['Failed to log webhook event:', 'insert failed'],
+  ])
 })
