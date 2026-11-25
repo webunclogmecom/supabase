@@ -113,6 +113,7 @@ export async function buildSourceMap(
       .select('source_id, entity_id')
       .eq('entity_type', entityType)
       .eq('source_system', sourceSystem)
+      .order('id', { ascending: true })
       .range(offset, offset + PAGE - 1)
 
     if (error) throw new Error(`buildSourceMap failed: ${error.message}`)
