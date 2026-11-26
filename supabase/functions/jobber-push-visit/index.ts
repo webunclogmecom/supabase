@@ -49,25 +49,49 @@ async function getJobberToken(): Promise<string> {
   return t.access_token;
 }
 
-async function gql(token: string, query: string, variables?: unknown, _retry = 0): Promise<any> {
+class VisitCreateResponseError extends Error {
+  readonly rejectedBeforeExecution: boolean;
+  readonly gid: string | undefined;
+
+  constructor(message: string, rejectedBeforeExecution: boolean, gid: unknown) {
+    super(message);
+    this.rejectedBeforeExecution = rejectedBeforeExecution;
+    this.gid = typeof gid === "string" && gid.length ? gid : undefined;
+  }
+}
+
+async function gql(token: string, query: string, variables?: unknown, retryPolicy: "standard" | "visit-create" = "standard", _retry = 0): Promise<any> {
   const r = await fetch("https://api.getjobber.com/api/graphql", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-JOBBER-GRAPHQL-VERSION": GQL_VERSION },
     body: JSON.stringify({ query, variables }),
   });
   const j = await r.json().catch(() => ({}));
-  // Jobber's GraphQL API is a cost-based leaky bucket. Retry THROTTLED / HTTP 429 with
-  // exponential backoff — WITHOUT this, a backfill burst silently loses visitCreate calls
-  // (the push is fire-and-forget from pg_net; a throw here just 500s with no retry, leaving
-  // an orphan calendar visit with no Jobber GID). Mirrors scripts/sync/lib/jobber.js.
+  const creatingVisit = retryPolicy === "visit-create";
+  // Only Jobber's documented pre-execution cost rejection can replay visitCreate.
+  // developer.getjobber.com/docs/using_jobbers_api/api_rate_limits/
+  const cost = j?.extensions?.cost;
+  const error = Array.isArray(j?.errors) && j.errors.length === 1 ? j.errors[0] : null;
+  const available = cost?.throttleStatus?.currentlyAvailable;
+  const rejectedBeforeExecution = creatingVisit && r.status === 200 && j?.data === undefined &&
+    error?.extensions?.code === "THROTTLED" && error.path === undefined &&
+    cost?.actualQueryCost === 0 && typeof cost?.requestedQueryCost === "number" &&
+    typeof available === "number" && cost.requestedQueryCost > available;
   const throttled = r.status === 429 ||
     (Array.isArray(j.errors) && j.errors.some((e: any) =>
       e?.extensions?.code === "THROTTLED" || /throttl/i.test(e?.message || "")));
-  if (throttled && _retry < 5) {
+  if ((creatingVisit ? rejectedBeforeExecution : throttled) && _retry < 5) {
     const waitMs = Math.min(30_000, 1_000 * Math.pow(2, _retry)) + _retry * 250;
     console.log(`[push] Jobber throttled — backoff ${waitMs}ms (retry ${_retry + 1}/5)`);
     await new Promise((s) => setTimeout(s, waitMs));
-    return gql(token, query, variables, _retry + 1);
+    return gql(token, query, variables, retryPolicy, _retry + 1);
+  }
+  if (creatingVisit && (!r.ok || j?.errors)) {
+    throw new VisitCreateResponseError(
+      j?.errors ? `GraphQL: ${JSON.stringify(j.errors).slice(0, 300)}` : `Jobber visitCreate HTTP ${r.status}`,
+      rejectedBeforeExecution,
+      j?.data?.visitCreate?.createdVisits?.[0]?.id,
+    );
   }
   if (j.errors) throw new Error(`GraphQL: ${JSON.stringify(j.errors).slice(0, 300)}`);
   return j.data;
@@ -711,9 +735,16 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     if (teamUnmapped.length) await flag(visitId, "unmapped_employee", `created without employee id(s) ${teamUnmapped.join(",")} — no Jobber user link`);
     const input = { visits: [{ title: visit.title || null, instructions: visit.notes ?? null, schedule: { ...sched, notifyTeam: false, teamMemberIdsToAssign: teamGids } }] };
     releaseClaim = false;
-    const c = await gql(token, M_CREATE, { jobId: job.gid, input });
-    const ce = ue(c.visitCreate);
-    newGid = c.visitCreate?.createdVisits?.[0]?.id;
+    let c;
+    let responseError: VisitCreateResponseError | undefined;
+    try {
+      c = await gql(token, M_CREATE, { jobId: job.gid, input }, "visit-create");
+    } catch (error) {
+      if (!(error instanceof VisitCreateResponseError)) throw error;
+      responseError = error;
+    }
+    const ce = ue(c?.visitCreate);
+    newGid = responseError?.gid ?? c?.visitCreate?.createdVisits?.[0]?.id;
     if (newGid) {
       const { data: recorded, error: recordError } = await db.from("jobber_visit_create_claims")
         .update({ jobber_gid: newGid }).eq("visit_id", visitId).eq("attempt_id", attemptId)
@@ -722,6 +753,10 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
         await flag(visitId, "link_write_failed", `${newGid}: could not record Jobber create result`);
         throw new Error(`could not record created Jobber visit ${newGid}`);
       }
+    }
+    if (responseError) {
+      releaseClaim = responseError.rejectedBeforeExecution;
+      throw responseError;
     }
     if (ce) {
       // An explicit empty create result with validation errors can be retried

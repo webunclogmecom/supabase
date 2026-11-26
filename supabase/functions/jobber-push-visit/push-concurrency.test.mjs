@@ -33,7 +33,7 @@ try {
 }
 
 const visitId = 11
-function fixture(t, { overlap = false, createFailure = false, rejection = false, linkFailure = false, claimFailure = false, partial = false } = {}) {
+function fixture(t, { overlap = false, createFailure = false, rejection = false, linkFailure = false, claimFailure = false, partial = false, createResponses } = {}) {
   const visit = { id: visitId, job_id: 19, client_id: 23, source: 'visit-calendar', visit_status: 'scheduled', visit_date: '2026-11-26' }
   const created = new Set()
   const deleted = []
@@ -133,6 +133,11 @@ function fixture(t, { overlap = false, createFailure = false, rejection = false,
     const { query, variables } = JSON.parse(request.body)
     if (query.includes('visitCreate(')) {
       const gid = 'fake-visit-' + ++createAttempts
+      const scenario = createResponses?.[createAttempts - 1];
+      if (scenario) {
+        if (scenario.created) created.add(gid)
+        return Response.json(scenario.body(gid), { status: scenario.status ?? 200 })
+      }
       if (rejection && createAttempts === 1) return Response.json({ data: { visitCreate: { createdVisits: [], userErrors: [{ message: 'rejected' }] } } })
       created.add(gid)
       if (createFailure) throw new Error('synthetic lost create response')
@@ -146,6 +151,7 @@ function fixture(t, { overlap = false, createFailure = false, rejection = false,
     assert.match(query, /billingType/)
     return Response.json({ data: { job: { billingType: 'VISIT_BASED' } } })
   })
+  if (createResponses) t.mock.method(globalThis, 'setTimeout', callback => { queueMicrotask(callback); return 0 })
   t.mock.method(console, 'log', () => {})
   t.mock.method(console, 'error', () => {})
   async function push() {
@@ -214,4 +220,59 @@ test('link failure records the created GID for reconciliation without deleting i
   assert.equal(state.created.size, 1)
   assert.deepEqual(state.deleted, [])
   assert.equal(state.flags.at(-1).reason, 'link_write_failed')
+})
+
+const costThrottle = {
+  errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }],
+  extensions: { cost: { requestedQueryCost: 10, actualQueryCost: 0, throttleStatus: { currentlyAvailable: 5 } } },
+}
+
+test('a throttle-looking response with a created GID never replays visitCreate', async t => {
+  const state = fixture(t, { createResponses: [{
+    created: true,
+    body: gid => ({ ...costThrottle, data: { visitCreate: { createdVisits: [{ id: gid }] } } }),
+  }] })
+  const first = await state.push()
+  assert.equal(state.created.size, 1, 'gql retried visitCreate after Jobber had already created')
+  assert.equal(state.attempts(), 1)
+  assert.equal(first.status, 500)
+  assert.equal(state.recordedGid(), 'fake-visit-1')
+  assert.ok(state.claim())
+  assert.equal((await state.push()).status, 409)
+  assert.equal(state.attempts(), 1)
+})
+
+test('a bare HTTP 429 is ambiguous and cannot replay visitCreate', async t => {
+  const state = fixture(t, { createResponses: [{ created: true, status: 429, body: () => ({}) }] })
+  assert.equal((await state.push()).status, 500)
+  assert.equal(state.attempts(), 1)
+  assert.ok(state.claim())
+})
+
+test('free-text throttling errors alone cannot replay visitCreate', async t => {
+  const state = fixture(t, { createResponses: [{
+    created: true, body: () => ({ errors: [{ message: 'throttled after processing' }] }),
+  }] })
+  assert.equal((await state.push()).status, 500)
+  assert.equal(state.attempts(), 1)
+  assert.ok(state.claim())
+})
+
+test('a documented zero-cost rejection retries and creates only once', async t => {
+  const state = fixture(t, { createResponses: [{ body: () => costThrottle }] })
+  assert.equal((await state.push()).status, 200)
+  assert.equal(state.attempts(), 2)
+  assert.equal(state.created.size, 1)
+  assert.equal(state.owner(), 'fake-visit-2')
+  assert.equal(state.claim(), undefined)
+})
+
+test('exhausted documented pre-execution rejections release the claim for a later push', async t => {
+  const state = fixture(t, { createResponses: Array.from({ length: 6 }, () => ({ body: () => costThrottle })) })
+  assert.equal((await state.push()).status, 500)
+  assert.equal(state.attempts(), 6)
+  assert.equal(state.created.size, 0)
+  assert.equal(state.claim(), undefined)
+  assert.equal((await state.push()).status, 200)
+  assert.equal(state.created.size, 1)
 })
