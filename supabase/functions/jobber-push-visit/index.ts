@@ -74,10 +74,11 @@ async function gql(token: string, query: string, variables?: unknown, _retry = 0
 }
 
 // our entity -> Jobber GID via the bridge table
-async function jobberGid(entityType: string, entityId: number): Promise<string | null> {
-  const { data } = await db.from("entity_source_links")
+async function jobberGid(entityType: string, entityId: number, requireRead = false): Promise<string | null> {
+  const { data, error } = await db.from("entity_source_links")
     .select("source_id").eq("entity_type", entityType).eq("entity_id", entityId)
     .eq("source_system", "jobber").maybeSingle();
+  if (requireRead && error) throw new Error("could not verify existing Jobber visit link");
   return data?.source_id ?? null;
 }
 
@@ -691,35 +692,61 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
   }
   const job = await resolveJobGid(visit);
   if ("error" in job) { await flag(visitId, "no_job_match", job.error); return { ok: true, flagged: job.error }; }
-  // RACE GUARD (2026-07-03): two overlapping pushes (e.g. a skip gap-fill + the resolve-stale
-  // re-driver) can both reach this CREATE branch and double-create the visit in Jobber. Re-check
-  // the link immediately before creating, and after creating verify we're still the winner — if
-  // another push linked a different GID meanwhile, compensate by deleting our duplicate.
-  {
-    const raceGid = await jobberGid("visit", visitId);
-    if (raceGid) { console.log(`[push] visit ${visitId} got linked (${raceGid}) while preparing create — skipping duplicate create`); return { ok: true, note: "already-linked-race" }; }
-  }
-  // Unmapped crew on CREATE: don't block the visit's existence in Jobber — create with the
-  // mappable subset but FLAG it so push-health surfaces the missing member (2026-07-09 audit).
-  if (teamUnmapped.length) await flag(visitId, "unmapped_employee", `created without employee id(s) ${teamUnmapped.join(",")} — no Jobber user link`);
-  const input = { visits: [{ title: visit.title || null, instructions: visit.notes ?? null, schedule: { ...sched, notifyTeam: false, teamMemberIdsToAssign: teamGids } }] };
-  const c = await gql(token, M_CREATE, { jobId: job.gid, input });
-  const ce = ue(c.visitCreate); if (ce) { await flag(visitId, "create_error", ce); throw new Error(`visitCreate: ${ce}`); }
-  const newGid = c.visitCreate.createdVisits?.[0]?.id;
-  if (!newGid) throw new Error("visitCreate returned no visit id");
-  {
-    const winner = await jobberGid("visit", visitId);
-    if (winner && winner !== newGid) {
-      console.log(`[push] create race lost for visit ${visitId}: ${winner} already linked — deleting our duplicate ${newGid}`);
-      try { await gql(token, M_DELETE, { ids: [newGid] }); }
-      catch (e) { const msg = e instanceof Error ? e.message : String(e); console.error(`[push] duplicate cleanup failed for ${newGid}: ${msg}`); await flag(visitId, "dup_create_cleanup_failed", `${newGid}: ${msg}`); }
-      return { ok: true, note: "create-race-lost, duplicate removed" };
+  const raceGid = await jobberGid("visit", visitId, true);
+  if (raceGid) return { ok: true, note: "already-linked-race" };
+
+  // One database insert arbitrates concurrent pushes across Edge isolates. Keep the
+  // claim after dispatch until the link is confirmed: a lost reply may mean Jobber created it.
+  const attemptId = crypto.randomUUID();
+  const { error: claimError } = await db.from("jobber_visit_create_claims")
+    .insert({ visit_id: visitId, attempt_id: attemptId });
+  if (claimError?.code === "23505") return { ok: false, createPending: true };
+  if (claimError) throw new Error("could not claim Jobber visit creation");
+
+  let releaseClaim = true;
+  let newGid: string;
+  try {
+    // The previous claimant may have linked and released between the first read and insert.
+    if (await jobberGid("visit", visitId, true)) return { ok: true, note: "already-linked-race" };
+    if (teamUnmapped.length) await flag(visitId, "unmapped_employee", `created without employee id(s) ${teamUnmapped.join(",")} — no Jobber user link`);
+    const input = { visits: [{ title: visit.title || null, instructions: visit.notes ?? null, schedule: { ...sched, notifyTeam: false, teamMemberIdsToAssign: teamGids } }] };
+    releaseClaim = false;
+    const c = await gql(token, M_CREATE, { jobId: job.gid, input });
+    const ce = ue(c.visitCreate);
+    newGid = c.visitCreate?.createdVisits?.[0]?.id;
+    if (newGid) {
+      const { data: recorded, error: recordError } = await db.from("jobber_visit_create_claims")
+        .update({ jobber_gid: newGid }).eq("visit_id", visitId).eq("attempt_id", attemptId)
+        .select("visit_id").maybeSingle();
+      if (recordError || !recorded) {
+        await flag(visitId, "link_write_failed", `${newGid}: could not record Jobber create result`);
+        throw new Error(`could not record created Jobber visit ${newGid}`);
+      }
+    }
+    if (ce) {
+      // An explicit empty create result with validation errors can be retried
+      // after the data is fixed. Missing results and partial creates stay claimed.
+      releaseClaim = Array.isArray(c.visitCreate.createdVisits) && c.visitCreate.createdVisits.length === 0;
+      await flag(visitId, "create_error", ce);
+      throw new Error(`visitCreate: ${ce}`);
+    }
+    if (!newGid) throw new Error("visitCreate returned no visit id");
+    // An inbound writer may already own the GID. linkVisit verifies ownership;
+    // on failure retain the claim and GID without deleting a potentially linked visit.
+    await linkVisit(visitId, newGid);
+    releaseClaim = true;
+  } finally {
+    if (releaseClaim) {
+      try {
+        const { error } = await db.from("jobber_visit_create_claims").delete()
+          .eq("visit_id", visitId).eq("attempt_id", attemptId);
+        if (error) console.error("[push] could not release Jobber visit create claim", visitId);
+      } catch {
+        console.error("[push] could not release Jobber visit create claim", visitId);
+      }
     }
   }
-  await linkVisit(visitId, newGid);
-  // Same attestation as the update path: visitCreate accepted our schedule, so Jobber holds our
-  // value now. Placed AFTER the create-race check so a duplicate we are about to delete can never
-  // seed the ledger with a gid that is on its way out.
+  // Acknowledge only after the returned Jobber GID is linked to this visit.
   await recordJobberScheduleAck(visitId, newGid, visit, sched);
   await clearFlag(visitId);
   await syncVisitLineItems(token, visit, newGid, false);
@@ -747,6 +774,9 @@ Deno.serve(async (req) => {
   if (!visitId) return new Response("missing visit_id", { status: 400 });
   try {
     const res = await handle(op, visitId, body.jobber_gid, Array.isArray(body.changed) ? body.changed : undefined);
+    if ("createPending" in res && res.createPending) {
+      return Response.json({ ok: false, error: "Jobber visit creation already claimed" }, { status: 409 });
+    }
     // sync_state confirmation (Calendar↔Jobber "no success unless Jobber confirms"): mark 'confirmed'
     // when the visit reached its settled state — pushed/updated/created, OR legitimately nothing-to-do
     // (beyond-horizon DB-only / no link to delete). Mark 'failed' when we could NOT settle it
