@@ -82,13 +82,31 @@ async function jobberGid(entityType: string, entityId: number): Promise<string |
 }
 
 async function linkVisit(visitId: number, gid: string) {
-  const { error } = await db.from("entity_source_links").upsert(
+  const { error: writeError } = await db.from("entity_source_links").upsert(
     { entity_type: "visit", entity_id: visitId, source_system: "jobber", source_id: gid },
-    { onConflict: "entity_type,source_system,source_id" },
+    { onConflict: "entity_type,source_system,source_id", ignoreDuplicates: true },
   );
-  // A silently-failed link leaves a LIVE Jobber visit unlinked -> the next edit re-CREATEs a
-  // duplicate on the crew's schedule. Fail loudly instead (sync_state='failed' -> visible).
-  if (error) { await flag(visitId, "link_write_failed", `${gid}: ${error.message}`); throw new Error(`linkVisit ${visitId}: ${error.message}`); }
+
+  let failure = writeError?.message;
+  if (!writeError) {
+    // A duplicate-ignore write also succeeds when another visit owns the GID.
+    // Verify ownership before recording a schedule acknowledgement.
+    const { data: link, error: readError } = await db.from("entity_source_links")
+      .select("entity_id")
+      .eq("entity_type", "visit").eq("source_system", "jobber").eq("source_id", gid)
+      .maybeSingle();
+    if (readError) failure = readError.message;
+    else if (!link) failure = "Jobber visit link could not be verified";
+    else if (String(link.entity_id) !== String(visitId)) failure = "Jobber visit is already linked to a different local visit";
+    else return;
+  }
+
+  try {
+    await flag(visitId, "link_write_failed", `${gid}: ${failure}`);
+  } catch (flagError) {
+    console.error("Could not flag Jobber visit link failure", visitId, flagError);
+  }
+  throw new Error(`linkVisit ${visitId}: ${failure}`);
 }
 
 async function flag(visitId: number, reason: string, detail: string) {
