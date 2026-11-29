@@ -1060,14 +1060,14 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     })
   }
 
-  // The collapse button: icons only, every item still reachable with its word as the hover title, the account menu still
+  // The collapse button: icons only, every item still reachable with its word in the white hint, the account menu still
   // there, remembered after a reload.
   if (w >= 1280) {
     await block(w, h, 'sidebar collapses, remembered', ADMIN, PORTAL, async ({ page, seen, fails }) => {
       const size = () => page.evaluate((SIDE) => {
         const nav = document.querySelector(SIDE), main = document.querySelector('main')
         const items = [...nav.querySelectorAll('a[data-menu]')]
-        return { nav: Math.round(nav.getBoundingClientRect().width), main: Math.round(main.getBoundingClientRect().width), items: items.length, titled: items.filter((a) => a.title && a.title === a.textContent.trim()).length, overflow: nav.scrollWidth > nav.clientWidth + 1 }
+        return { nav: Math.round(nav.getBoundingClientRect().width), main: Math.round(main.getBoundingClientRect().width), items: items.length, titled: items.filter((a) => !a.title).length, names: items.map((a) => a.textContent.trim()), overflow: nav.scrollWidth > nav.clientWidth + 1 }
       }, SIDE)
       const open = await size()
       if (open.nav !== 228) fails.push(`open width ${open.nav}`)
@@ -1080,7 +1080,14 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
       if (shut.nav !== 64) fails.push(`collapsed width ${shut.nav}`)
       if (shut.main !== open.main + 164) fails.push(`main ${open.main} to ${shut.main}`)
       if (shut.items !== open.items) fails.push(`${shut.items} of ${open.items} items left`)
-      if (shut.titled !== shut.items) fails.push(`${shut.titled} of ${shut.items} icons carry their word as the hover title`)
+      // No native titles (Fred, 2026-11-29): each icon's word is in the portal's white hint, read by hovering two of them.
+      if (shut.titled !== shut.items) fails.push(`${shut.items - shut.titled} of ${shut.items} icons still carry a native title`)
+      for (const i of [0, shut.items - 1]) {
+        await page.locator(`${SIDE} a[data-menu]`).nth(i).hover(); await page.waitForTimeout(700)
+        const said = await page.evaluate(() => [...document.querySelectorAll('[role=tooltip]')].map((t) => t.textContent.trim()))
+        if (!said.includes(shut.names[i])) fails.push(`hovering the collapsed "${shut.names[i]}" showed ${JSON.stringify(said)}`)
+        await page.mouse.move(700, 450); await page.waitForTimeout(300)
+      }
       if (shut.overflow) fails.push('the icons do not fit')
       for (const name of ['Account menu']) if (!(await page.locator(`${SIDE} button[aria-label="${name}"]`).count())) fails.push(`no ${name}`)
       fails.push(...litFails(await readMenu(page, w, fails), 'home'))
