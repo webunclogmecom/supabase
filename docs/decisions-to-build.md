@@ -25,6 +25,11 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**The Map tab in the Ops Portal (2026-11-29, Trello #241 `1tOs74I5`)**
+- PICKED, NOT BUILT, and not complete: Fred, Sun Nov 29, about 3:05 PM ET, with a picture of the round 3 prototype's options strip: "Nice the Map, please try to get my picks from the image." Read from it: **B2** (an open site floats over the map), **P2** (coloured pins, which he asked to be "a little more colorful": now bright teal Recurring, blue Active, amber Paused), **N2** (past due also lights a site), **X1** (the phone opens on the list), **S1** (one week), **H1** (four tiles in the head), **G1** (the Samsara place shown read only, edits stay in Samsara). Still open: **Z** (map maker) and **A** (who opens it), the round 3 defaults, the order of past runs, and the free Esri account Fred would create for the satellite.
+- Spec: `Building Apps/Ops Portal/docs/specs/2026-11-25-map-tab-241/` (start at `00-README.md`; the picks in `05`, the build hand-off in `08`). Fred's words: `mockups/2026-11-23-map-241-src/00-brief.md` (local). Prototype: `mockups/2026-11-24-map-241-round3-prototype.html` (local, real client names).
+- To build (by the session named Supabase, after Z and A): the Map page in the portal, its database readers (`08-build-handoff.md` section 4), and for P2 two new pin colours in the portal's `styles.css`.
+
 **One visit view, one manifest view, DERM visits inside Manifests (2026-11-24, Trello #215 `RznftJ0a`, #216 `bfuZbdgY`)**
 - BUILT and LIVE 2026-11-24 (see the last line). Round 1 page `mockups/2026-11-24-visit-manifest-views.html` (local only, real client names), its words and sources in
   `mockups/2026-11-23-visit-manifest-views-src/` (`00-brief.md` holds Fred's answer word for word).
