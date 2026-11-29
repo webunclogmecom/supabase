@@ -144,8 +144,12 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   menu: the page imports nothing from the app), the send window, the amber "not recorded" line. Send Email is OFF there too
   until `lwt_county_email` is set. Checks on the live page: `check.mjs` 13/13 and `check-send.mjs` 10/10, desktop and phone;
   dark checked on a local copy; `lwt_monthly_live.mjs` all good.
-- **WAITING:** the county's address (Fred is asking), then `update public.app_config set value = '<the county address>', updated_at = now() where key = 'lwt_county_email';`, then ONE real send with Fred's OK to see the county's
-  reply arrive in contact@unclogme.com.
+- **ADDRESS SET 2026-11-29 about 6:50 PM ET** (Diego posted it in the card's Slack thread; Fred: "we have the email now ...
+  let's go with #238"). `lwt_county_email` holds the county's address and, at Diego's ask ("only copy to" his own address; Fred:
+  "Okay"), the new `lwt_county_cc` holds Diego's address: a real county send carries it as Cc, a test copy never does
+  (`2026-11-29_1900_lwt_county_cc`, `lwt-monthly` v7). The values are not written in this public repo. Send Email is now on in
+  both pages for a report not yet filed. **WAITING:** the first real send, November's report (due December 20), and the
+  county's reply (payment link and invoice) arriving in contact@unclogme.com; check its Resend row shows the Cc.
 - **NOT BUILT (default 5 of the round page, not answered yet):** the Delivered / Opened chip on the history row. The Resend id
   is logged on every send, so it needs a branch in `public.v_email_delivery` for `derm.lwt_monthly_sends`, then the chip.
 
@@ -969,6 +973,7 @@ Band A cards: Fred approved the one-page list on 2026-11-05 ("yes, keep 25 on 65
   by a person (machines cannot drive the Calendar's drag), and Diego and Yan's answer on the line items (Fred posted the message 2026-11-18 2:02 PM ET; no reply by 11-24). **Trello: Testing / QA since 2026-11-24**, every item ticked; Diego has not reviewed. First real use 11-24: Serena saved Cloggy on 5 pumping visits past the warning (4 grey water, 1 grease trap), so grey water and lift stations on Cloggy are the question for Diego.
 
 **DERM visits: a printer icon when the address sheet was printed, the card of who / when / which sheet, a warning before printing again (2026-11-25, Trello #248 l5YyxQAD)**
+- **Testing / QA since 2026-11-29** (Fred: "move it"), every item ticked; Diego has not tried it yet.
 - Source: Diego, #new-app-issues 2026-11-24: *"a status indicator for the DERM manifests, showing either "Printed" or "Missing
   Document." Every time someone prints a manifest, the system should automatically update its status"*; Serena in the thread
   had to check the latest uploaded manifest to know what she had printed. Measured: 129 of the 332 visits on a Miami-Dade

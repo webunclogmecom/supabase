@@ -36,8 +36,12 @@ different than when we try to send it at the DERM App, which is not of a problem
 `lwt-monthly` action `send_email { id, format, expect_tickets }` (Ops Portal, Monthly report, check step, Send Email).
 Not a visit email: it carries the month's Liquid Waste Transporter report to Miami-Dade.
 - **From and reply-to** `UnclogMe <contact@unclogme.com>`, so the county's reply (its payment link and invoice) reaches the
-  office inbox. **To** `public.app_config` `lwt_county_email`, never the caller's. EMPTY until Fred has the address: the
-  send answers 409 `no_county_email` and the portal keeps the button off. To turn it on: `update public.app_config set value = '<the county address>', updated_at = now() where key = 'lwt_county_email';`
+  office inbox. **To** `public.app_config` `lwt_county_email`, never the caller's: SET since 2026-11-29 (the address Diego
+  gave in the card's Slack thread; empty answers 409 `no_county_email` and the pages keep the button off). **Cc**
+  `public.app_config` `lwt_county_cc` (comma separated, since 2026-11-29, `lwt-monthly` v7: Diego's own address at his
+  ask), on a REAL county send only, never a test copy; an address there that cannot be read stops the send
+  (`bad_county_cc`) rather than sending without the copy. `overview` returns both (`county_email`, `county_cc`); the send
+  window names only the county today. Values are not written in this public repo.
 - **The letter** is `supabase/functions/lwt-monthly/letter.ts`: the city letter's shell (logo, contact line, licence footer,
   imported from `_shared/city-letter.ts`, which exports those pieces since 2026-11-21 with its output unchanged), a Report
   Details panel (hauler and licence, period, county invoice, tickets, gallons) and the file card. Fixed copy, facts only from

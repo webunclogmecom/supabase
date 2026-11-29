@@ -243,6 +243,15 @@ async function sendEmail(b: Record<string, unknown>, email: string, botHeaders: 
     to = String(data?.value ?? '').trim()
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return bad('We do not have the county\'s email address yet, so nothing was sent.', 'no_county_email', 409)
   }
+  // A copy (Cc) of a REAL county send, never of a test (Diego, 2026-11-29, Trello #238): public.app_config 'lwt_county_cc',
+  // comma separated, empty = none. An address that cannot be read stops the send rather than going out without the copy.
+  let cc: string[] = []
+  if (!testTo) {
+    const { data, error } = await sb.from('app_config').select('value').eq('key', 'lwt_county_cc').maybeSingle()
+    if (error) return bad('The copy address could not be read, so nothing was sent. Try again.', 'server_error', 500)
+    cc = String(data?.value ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
+    if (cc.some((a) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a))) return bad('The copy address is not a valid email, so nothing was sent. Tell Fred.', 'bad_county_cc', 500)
+  }
 
   const call = (path: string, init: RequestInit = {}) =>
     fetch(BOT_ORIGIN + path, { ...init, headers: { ...botHeaders, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(BOT_TIMEOUT_MS) })
@@ -281,7 +290,7 @@ async function sendEmail(b: Record<string, unknown>, email: string, botHeaders: 
       headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json',
         // One county email per report and file type for 24 hours, so a second press cannot send it twice.
         'Idempotency-Key': testTo ? `lwt-test:${id}:${format}:${crypto.randomUUID()}` : `lwt-county:${id}:${format}` },
-      body: JSON.stringify({ from: COUNTY_FROM, to: [to], reply_to: COUNTY_REPLY_TO, subject: countySubject(letter),
+      body: JSON.stringify({ from: COUNTY_FROM, to: [to], ...(cc.length ? { cc } : {}), reply_to: COUNTY_REPLY_TO, subject: countySubject(letter),
         html: countyLetterHtml(letter), text: countyLetterText(letter), attachments: [{ filename: fileName, content: base64(bytes) }] }),
     })
     const j = await r.json().catch(() => ({}))
@@ -467,7 +476,8 @@ Deno.serve(async (req) => {
   let data: Record<string, unknown>
   try { data = await answer.json() } catch { return json({ error: 'bot_error', message: 'The report service sent an answer that could not be read. Try again.' }, 502, cors) }
   const canEdit = (await checkAppAction(token, 'lwt_monthly_edit')) === null
-  const { data: cfg } = await sb.from('app_config').select('value').eq('key', 'lwt_county_email').maybeSingle()
-  const county = String(cfg?.value ?? '').trim()
-  return json({ ...data, me: { name: actor, email, can_edit: canEdit }, county_email: county || null }, 200, cors)
+  const { data: cfg } = await sb.from('app_config').select('key, value').in('key', ['lwt_county_email', 'lwt_county_cc'])
+  const val = (k: string) => String(cfg?.find((r: { key: string }) => r.key === k)?.value ?? '').trim()
+  const county = val('lwt_county_email'), countyCc = val('lwt_county_cc')
+  return json({ ...data, me: { name: actor, email, can_edit: canEdit }, county_email: county || null, county_cc: countyCc || null }, 200, cors)
 })
