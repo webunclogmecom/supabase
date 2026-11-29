@@ -148,6 +148,33 @@ human could trace (`docs/PROJECT_GDO_BOT.md`).
     0 item(s) (mode=live)"), no ERROR; the bot logged both refusals as WARNING.
   - **Still open on #171:** D (file only our clients' permits) and E (re-read the visit from our database before a
     filing), the DB read first; C (a hand entry still updates the county contact email) stays as is on purpose.
+- 🛑 **2026-11-29: the mailbox login checks the certificate, email parsing is bounded, and boot refuses unsafe settings
+  (Trello #171, audit plan 3.1: findings 4 and 2, outbound-11, secrets-6, secrets-11, injection-4).** Bot `04ef593`, deploy
+  `407077ad`, live 4:50 PM ET Sunday on Fred's "yes, deploy now" (outside the Mon-Thu window, as on 2026-11-20), after the
+  4:46 poll, bot idle, `/data` volume backup first (1,098 MB). Rollback: Railway Redeploy of `9179bca5` (= `a2ca5a4`), then
+  revert the commit.
+  - **IMAP:** `imaplib.IMAP4_SSL` now gets `ssl.create_default_context()` (it checked no certificate before), and only
+    `imap.gmail.com` is dialed. A wrong host or a failed certificate check raises `ImapDestinationError` before the
+    password is sent: the harvest stops with its own Slack alert, "MAILBOX: LOGIN STOPPED, PASSWORD NOT SENT" (never
+    "CREDENTIAL REJECTED"). Filing goes on.
+  - **County emails (`derm_email.py`):** a message over 1 MB is not parsed (`parse_errors` says so); each text part is cut
+    at 256 KB; `_RE_TAG` is `<[^<>]+>`, `_RE_EMAIL` has bounded counts, `_RE_TRANSPORTER` takes at most 200 characters,
+    the In-Reply-To scan uses the bounded tag. A real county email is about 14 KB. The invoice reader's `_MAIL_BOX_RE` is
+    possessive (same matches). Still open on item 2: parsing in a child process with a time limit (plan 3.7).
+  - **Boot (`_check_settings_at_boot`):** `API_BASE_URL` has no placeholder default; a value that is not https on
+    `wbasvhvvismukaqdnouk.supabase.co` stops the boot (Railway shows a crash); unset logs an ERROR. `SHADOW_MODE` reads
+    only a clear true or false (case and spaces ignored); anything else rehearses and posts one alert (a typo used to
+    mean live). Slack posts go to `hooks.slack.com` only; the webhook path is never logged.
+  - Read live first (Railway, 2026-11-29): `API_BASE_URL` https on our host, `SHADOW_MODE` "false", `FOG_IMAP_HOST`
+    unset, Slack `hooks.slack.com`. After the deploy: boot log `SHADOW_MODE: False`, no refusal, no alert, startup
+    complete, `/health` ok with Supabase connected, the boot poll ran, 0 ERROR lines.
+  - **First live harvest, 5:50 PM ET the same day:** the login to Gmail passed the new certificate check and the harvest
+    finished (`reviewed=10 already_seen=10`, nothing new); the poll in the same minute read the live queue (0 items).
+    No "PASSWORD NOT SENT", no certificate error, 0 ERROR lines in the deployment's 42 log lines.
+  - Tested before the push with `--network none`: `tests/test_card171_tls_parser_bounds.py` (19 new checks, all failing
+    on `a2ca5a4`), whole suite 56 of 56; a local TLS server with a self-signed `imap.gmail.com` certificate was refused at
+    the handshake, where the old call accepted it. `test_digest_unresolved` had broken on 2026-11-28 by itself (a fixed
+    Oct 29 row left the 30-day window); fixed in the same commit.
 - **2026-11-05: who really acted** (Trello EOnFKqSK). Bot commit `c0088db`, deploy `8a48e37b`, running since 10:41:58 ET; `/data`
   backed up first (volume backup 15:40 UTC). One header, `x-acting-user`, believed only from the `dermapp` key. It went outside
   the bot window: Fred waived it once, for this change only ("Push now"), with the bot idle and no page request since 09:14 ET.
