@@ -579,6 +579,26 @@ filter is not exact: 650 brings 5650), and a county that does not answer is neve
 key (HTTP 403), so the portal sends the Google Maps addresses. Read [docs/reference/gdo-lookup.md](docs/reference/gdo-lookup.md)
 before changing it.
 
+## ✅ THE MAP TAB'S READERS (2026-11-30, Trello #241)
+
+Fred picked the Ops Portal Map's design on 2026-11-29 and said "build it". Migration `2026-11-30_0100_map_readers.sql`
+(applied 6:54 PM ET 11-29, read only, nothing existing changed), rollback beside it. Four readers, each SECURITY DEFINER,
+empty `search_path`, `hr.fn_require_app` then the staff check, ONE jsonb (never SETOF), EXECUTE authenticated + service_role:
+- `client.map_sites()` (Client App View): every live site of a real client (permits by the Clients rule, the billing-only
+  flag by the Clients rule, trap, manholes, agreed frequency, hours only, past due as count and oldest due date, NEVER a
+  dollar, visits needing a manifest with none linked by the Manifests > Visits rule, last visit), the yard, the dump sites,
+  the zones.
+- `client.map_samsara()` (Client App View): every real place and, per site, its own place, inside, metres to the centre and
+  to the edge, and the set the nightly time on site rule uses, ported line by line from `time-on-site-samsara-recheck`
+  (`buildRows` site(), same earth, same ray casting). 🛑 **Change the rule there and here together.** Standing check
+  `scripts/checks/map_samsara_rule.mjs` runs the edge function's own site builder on the same data and compares every site
+  (`CONTROL=1` must disagree).
+- `ops.map_visits(from, to)` (Visit Calendar View, 46 days at most): the visits of a range with the MEASURED time on site
+  (`public.visits`, never the view's `duration_minutes`), the paper state by the Manifests > Visits rule, photo counts.
+- `ops.map_site_flags()` (Visit Calendar View): each site's next scheduled visit (Late / Will be late, due date) and the
+  requests waiting for a date.
+"Today" is the Eastern date. Helpers `client.fn_map_metres`, `fn_map_inside`, `fn_map_to_edge`: owner only.
+
 ## 🛑 FROZEN LEADS: the private schema `leads` (2026-11-03, Trello #165 / #166)
 
 **Boca Raton and BSI Online, the whole picture (what exists, who is matched, how to file by hand, what is waiting):
