@@ -38,6 +38,7 @@ const OUT_FEW = ['Field Portal', 'DUMP Schedule']
 // The menu by function, in the plan's order: id, word, heading, address. My forms leaves the portal (a new tab).
 const MENU = [
   ['home', 'Home', null, '/'], ['calendar', 'Calendar', 'Work', '/calendar'], ['clients', 'Clients', 'Work', '/clients'],
+  ['map', 'Map', 'Work', '/map'], // Trello #241, 2026-11-29: opened by the Client App setting (pick A2)
   ['reviews', 'Reviews', 'Work', '/review'], ['site-files', 'Site files', 'Work', '/planner'], ['my-forms', 'My forms', 'Work', 'https://planner.unclogme.app'],
   ['manifests', 'Manifests', 'Compliance', '/derm/manifests'], ['address-sheets', 'Address sheets', 'Compliance', '/stamp'],
   // #216 DV1 (2026-11-24): DERM visits left the menu; its list is the Visits tab of Manifests (/derm sends there)
@@ -49,7 +50,7 @@ const MENU = [
   ['people', 'People', 'Team', '/hr'], ['access', 'Access', 'Team', '/hr/access'],
 ]
 const FINANCES = ['invoices', 'quotes', 'payments']
-const OFFICE_MENU = ['home', 'calendar', 'clients', 'reviews', 'site-files', 'manifests', 'monthly-report', 'gdo-lookup', 'pumped-water', 'pumped-grease', ...FINANCES, 'people']
+const OFFICE_MENU = ['home', 'calendar', 'clients', 'map', 'reviews', 'site-files', 'manifests', 'monthly-report', 'gdo-lookup', 'pumped-water', 'pumped-grease', ...FINANCES, 'people']
 const ADMIN_MENU = [...OFFICE_MENU, 'access']
 const TOP = ['hr', 'admin_review', 'client_app', 'visit_calendar', 'derm_tracker', 'stamp_studio', 'picture_planner']
 const SUBS = { hr_pay: 'hr', hr_bonus: 'hr', pp_approve: 'picture_planner', pp_forms: 'picture_planner' }
@@ -74,11 +75,11 @@ const CASES = [
   { name: 'office, view everywhere', who: 'Vera Test', group: 'office', r: reply(32, 'office', every('view')), menu: OFFICE_MENU, out: OUT_ALL, hello: ', Vera', role: 'Office', card: false, walk: true },
   { name: 'office, HR App none', who: 'Aaron Test', group: 'office', r: reply(26, 'office', { ...every('edit'), hr: 'none' }), menu: less(OFFICE_MENU, 'people'), out: OUT_ALL, hello: ', Aaron', role: 'Office', card: true, walk: true },
   { name: 'office, Admin Review none', who: 'Nora Test', group: 'office', r: reply(33, 'office', { ...every('edit'), admin_review: 'none' }), menu: less(OFFICE_MENU, 'reviews', 'pumped-water', 'pumped-grease'), out: OUT_ALL, hello: ', Nora', role: 'Office', card: true, walk: true },
-  { name: 'office, DERM Tracker none', who: 'Dana Test', group: 'office', r: reply(34, 'office', { ...every('edit'), derm_tracker: 'none' }), menu: ['home', 'calendar', 'clients', 'reviews', 'site-files', 'address-sheets', 'pumped-water', 'pumped-grease', ...FINANCES, 'people'], out: OUT_ALL, hello: ', Dana', role: 'Office', card: true, walk: true },
+  { name: 'office, DERM Tracker none', who: 'Dana Test', group: 'office', r: reply(34, 'office', { ...every('edit'), derm_tracker: 'none' }), menu: ['home', 'calendar', 'clients', 'map', 'reviews', 'site-files', 'address-sheets', 'pumped-water', 'pumped-grease', ...FINANCES, 'people'], out: OUT_ALL, hello: ', Dana', role: 'Office', card: true, walk: true },
   { name: 'office, Stamp Studio none', who: 'Sam Test', group: 'office', r: reply(35, 'office', { ...every('edit'), stamp_studio: 'none' }), menu: OFFICE_MENU, out: OUT_ALL, hello: ', Sam', role: 'Office', card: true, walk: true },
-  // Finances follows the Client App setting: no Clients, no Finances heading at None (CONTROL=finances expects them: FAIL).
-  { name: 'office, Client App none', who: 'Cleo Test', group: 'office', r: reply(38, 'office', { ...every('edit'), client_app: 'none' }), menu: financesControl ? OFFICE_MENU : less(OFFICE_MENU, 'clients', ...FINANCES), out: OUT_ALL, hello: ', Cleo', role: 'Office', card: true, walk: true },
-  { name: 'one app, the Client App at View', who: 'Vic Test', group: 'office', r: reply(39, 'office', { client_app: 'view' }), menu: ['home', 'clients', ...FINANCES], out: OUT_ALL, hello: ', Vic', role: 'Office', card: true, walk: true },
+  // Finances and the Map follow the Client App setting: no Clients, no Map, no Finances heading at None (CONTROL=finances expects them: FAIL).
+  { name: 'office, Client App none', who: 'Cleo Test', group: 'office', r: reply(38, 'office', { ...every('edit'), client_app: 'none' }), menu: financesControl ? OFFICE_MENU : less(OFFICE_MENU, 'clients', 'map', ...FINANCES), out: OUT_ALL, hello: ', Cleo', role: 'Office', card: true, walk: true },
+  { name: 'one app, the Client App at View', who: 'Vic Test', group: 'office', r: reply(39, 'office', { client_app: 'view' }), menu: ['home', 'clients', 'map', ...FINANCES], out: OUT_ALL, hello: ', Vic', role: 'Office', card: true, walk: true },
   { name: 'one app, the Visit Calendar', who: 'Cal Test', group: 'office', r: reply(36, 'office', { visit_calendar: 'edit' }), menu: ['home', 'calendar'], out: OUT_ALL, hello: ', Cal', role: 'Office', card: true, walk: true },
   { name: 'no app at all', who: 'Nobody Test', group: 'office', r: reply(37, 'office', {}), menu: control ? ADMIN_MENU : ['home'], out: control ? OUT_ALL : OUT_FEW, hello: ', Nobody', role: 'Office', card: true, walk: true },
   { name: 'field, assigned forms', ...FIELD, menu: control ? ADMIN_MENU : FIELD.menu, out: control ? OUT_ALL : OUT_FEW, kind: control ? 'admin' : 'field', role: 'Field', card: true, text: 'Canned Bistro', walk: true },
@@ -316,6 +317,8 @@ const AREAS = [
   { at: 'stamp', app: 'stamp_studio', name: 'Stamp Studio', title: 'Address sheets', lit: 'manifests' },
   // Finances: its pages are the Client App setting's, so a refusal names the Client App.
   { at: 'finances/payments', app: 'client_app', name: 'Client App', title: 'Payments', lit: 'payments' },
+  // The Map (Trello #241): the Client App setting's too, so its refusal names the Client App.
+  { at: 'map', app: 'client_app', name: 'Client App', title: 'Map', lit: 'map' },
 ]
 const OLD_NAMES = /Visit Calendar|DERM Tracker|Stamp Studio|Admin Review|Picture Planner|HR App/
 function wantOn(c, area) {
