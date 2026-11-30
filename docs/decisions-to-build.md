@@ -1031,6 +1031,11 @@ Band A cards: Fred approved the one-page list on 2026-11-05 ("yes, keep 25 on 65
 
 ## 4. Built (recent, with evidence)
 
+**A Start whose time was typed by hand is recomputed when its truck's first visit moves (2026-11-29 ET, Trello #245 `3zg60EbJ`)**
+- Fred (Nov 24): the Start chip "should recalculate everytime depending on the visits"; asked what a typed Start should do: "Recompute it automatically". Reverses guard 3 of the 2026-09-23 start-freshness design.
+- ✅ **BUILT 2026-11-29 about 10:45 PM ET:** `2026-11-30_0500_typed_start_recompute` (snapshot `ops.calendar_day_markers.source_start_at`, `fn_start_verdict` 7th argument, healer no longer needs an ETA). Rolled-back VERIFY with the old bodies as failing controls; live on 112-YA (typed 8:30 PM, visit moved to 10:00 PM, Start healed to 9:02 PM with its Jobber Task in about a second; both removed). Reference `docs/reference/calendar-day-markers.md`; Visit Calendar rule 13q.
+- Open on the card: a visit at the same time as a marker hides behind the chip (both Calendars, mockups first).
+
 **Driver photos from Jobber: hourly on Railway, alert after 2 hours (2026-11-24, Trello #247 `ZkN6Rzho`)**
 - Serena (#new-app-issues, 11-24): three visits of the Nov 23 route had photos in Jobber and none in Admin Review. Cause: GitHub ran the hourly photo sync last at 1:10 AM ET and not again for 10 hours. Backfilled by hand the same morning (0 -> 17, 19, 31 photos; a 14-day sweep found nothing else). Fred: "brainstorm it and plan it", then "go ahead with the plan" (option C of `docs/specs/2026-11-24-note-photo-sync-railway-plan.md`).
 - ✅ **BUILT 2026-11-24 (about 11:25 AM to 12:15 PM ET):** the script on the normal API with the timed-jobs server key (`bf4c1d0a`; three service_role-only reads, `2026-11-24_1215`; no admin token on Railway, no 429), Railway service `note-photo` hourly at :05 (`e6f4d4aa`, secrets set by Fred), the GitHub schedule removed (button kept), "no run" after 2 hours in the health checks, the photo check hourly with a fast lane that emails at once (`2026-11-24_1310`, `_1340`, `4055058e`). Checked: identical dry run to the old script on 14 days, a real Railway run, the GitHub button, a relink and a full download on visit 6239, and a rolled-back 5-hour gap that queued the email. **Trello: Testing / QA since 2026-11-24**, every item ticked; Serena has not re-checked.

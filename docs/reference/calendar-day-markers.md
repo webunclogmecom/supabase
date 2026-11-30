@@ -96,7 +96,17 @@ belongs, in `Building Apps/Visit Calendar/` (root `CLAUDE.md` §4b) — do not d
 >   the app computes the minute when the truck is picked and writes it later, so a snapshot stamped at
 >   write time called a stale Recompute fresh (the review's must-fix #5). `fn_start_block_minutes()` = 30
 >   must equal the app's `START_BLOCK_MINUTES`; changing one alone flags every derived Start, which is the
->   correct outcome of a block change. A hand-edited Start is never judged on its minute.
+>   correct outcome of a block change. ~~A hand-edited Start is never judged on its minute.~~
+>   ✅ **Since 2026-11-29 ET (`2026-11-30_0500_typed_start_recompute`, Trello #245; Fred: "Recompute it automatically") a
+>   Start whose time was TYPED is judged against a snapshot and recomputed when its first visit moves.**
+>   `source_start_at` is that snapshot, written only by the BEFORE trigger `ops.fn_start_judge`: on a typed write
+>   (insert, a new minute, day or truck, or the ETA cleared) it takes the truck's current first visit into
+>   `source_visit_id` and `source_start_at`; a worked-out Start carries NULL; any other write keeps it. A typed
+>   Start is 'first visit changed' when `fn_start_first_visit` gives another visit or another start than the
+>   snapshot (`fn_start_verdict`'s 7th argument). Here a snapshot is right, unlike for worked-out Starts above:
+>   a typed minute is written at once by the person, not computed earlier. A typed Start made before that
+>   migration has no snapshot and is never flagged on its minute (there were none). Why: the Start of Tue
+>   Nov 24 (marker 264) read 8:30 PM, a typed time 26 minutes off its first visit, and nothing moved it.
 > - **The write path only notes the DAY.** `trg_zz_queue_start_recheck` on `public.visits` (UPDATE OF
 >   visit_date, start_at, end_at, vehicle_id, visit_status, deleted_at, property_id, client_id,
 >   assigned_driver_id), `public.visit_assignments` and `public.inspections` (shift_date +/- 1) inserts into
@@ -132,7 +142,9 @@ belongs, in `Building Apps/Visit Calendar/` (root `CLAUDE.md` §4b) — do not d
 >   the Start's `source_visit_id`. 🛑 A hand-typed Start's minute is never judged, so on it 'driver changed'
 >   can hide a DIFFERENT first visit; the review reproduced it being handed to that visit's driver and
 >   marked fresh. It now stays flagged for a person. A first visit with no driver also stays flagged.
-> - **`'first visit changed'` (derived only): RECOMPUTED** by the edge fn `heal-day-starts`, kicked by
+> - **`'first visit changed'` (worked out, and typed since 2026-11-29 ET): RECOMPUTED** (a typed Start comes back
+>   worked out; `ops.start_heal_candidates` and `ops.apply_start_heal` no longer require an ETA, and
+>   `heal-day-starts` never checked it, though its header comment still says "a DERIVED Start") by the edge fn `heal-day-starts`, kicked by
 >   `public.fn_request_start_heal()` from `ops.refresh_start_flags` (so within 2 minutes, or at once after
 >   the Calendar's own write), at most once a minute, only when `ops.start_heal_candidates()` has a row.
 >   It asks `calculate-driving-time` for the ETA (traffic:false, the dispatch budget of 300 a day) and
