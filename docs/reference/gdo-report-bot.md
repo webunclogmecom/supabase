@@ -211,8 +211,13 @@ human could trace (`docs/PROJECT_GDO_BOT.md`).
     package, edit `requirements.in` and regenerate the lock as its header says, or the build fails. Only PyYAML, certifi
     and charset-normalizer moved, each a patch release. 14 new checks fail on `5a95fa1`; suite 58 of 58. Live after: boot
     clean, queue 0 items, `/health` both ways, Monthly data 200. ⚠ No fresh volume backup: Railway refuses an 11th
-    ("Plan limit of 10 backups per volume exceeded"); the 7:38 PM one covers it (nothing filed in between). Free a slot
-    before the next deploy.
+    ("Plan limit of 10 backups per volume exceeded"); the 7:38 PM one covers it (nothing filed in between). Fred freed
+    three slots the same night (the 2026-09-24 one and the two identical "before #227 six digits" of 2026-11-19): 8 of 10.
+    Railway deletes one backup at a time, and its delete returns a `{ workflowId }` like the create.
+  - **Reading the county check (#1):** the workspace's local `security-audit-jonathan-2026-10-30/county_check_report.mjs`
+    (read only) lists every `County check` line since watch mode began, with two cross-checks: new messages per the
+    harvest totals must equal the checks, and the oldest log read must reach the start (Railway drops old logs). A
+    one-time reminder runs it on 2026-12-07 9 AM ET and reports to Fred; enforce is his call.
   - Left on purpose: running as root (deps-5; Fred took the package lock only); the template's built-in signature (data-18,
     Diego asked); the Gmail OAuth grant minted on the contractor's machine (history-11, unused by the bot); a pressed Auto
     file whose answer times out can come back after 20 h (gap1.3-3, edge function work).
