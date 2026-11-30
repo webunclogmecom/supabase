@@ -508,6 +508,14 @@ filing, section 9). Brief, corrected 2026-10-27 after reading every bot doc:
   port's golden pin (`scripts/lwt-monthly/golden/run-golden.mjs` `EXPECTED_SHA`) is stale on purpose until
   `recordOutcome` learns `no_answer`. Rollback: Railway Redeploy of the `2349fd0` deployment, then revert `a2ca5a4`.
 - **The month is the county's invoice package**, not the calendar.
+- **How the office runs it around the page (Fred, 2026-11-30, answering the Monthly Report video plan, Trello #188):**
+  - the county EMAILS its invoice to contact@unclogme.com (*"The county send it to us via email at contact@unclogme.com"*);
+    the PDF is downloaded from that email and dropped on the page;
+  - the county answers the report with a payment link, and *"Yannick or Diego goes ahead and pay with the company card"*.
+    Nothing in our systems records that payment;
+  - the 20th is the deadline: *"we should do it like 3 days prior or the same date as the latest"*;
+  - a PUMPING visit in Miami-Dade emptied in another county goes on the report: *"even if it's at pompano if it's from
+    Miami dade and it was a pumping visit we should put it"* (the dump-month rule below).
 - **Gallons:**
   - Dade loads use the decal constant: C1184 = 3,800, C0976 = 2,000.
   - Dade pickups dumped elsewhere use the clients' trap sizes, and the ticket is held whole if one size is missing.
