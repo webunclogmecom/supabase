@@ -202,6 +202,20 @@ human could trace (`docs/PROJECT_GDO_BOT.md`).
     size cap measured 0.35 s, so item 2's separate time limit was dropped.
   - Decided by Fred the same day: #5 (the FOG app password) left as is, #16 and the rest of #8/#9 dropped (keys only we
     hold since 11-01/02), the real client data in the tests left (private repo, only our account).
+  - **Batch 3, live 7:57 PM ET the same evening** (Fred: "Build and deploy now", "Package lock only"): bot `b146a40`, deploy
+    `54a9157c`, rollback Redeploy `8738c03c`. The ledger runs `synchronous=FULL` (a host crash can no longer lose a success
+    row and file a permit twice); a report cell starting with `=` is written as text (openpyxl already wrote `+ - @` as
+    text, so the audit overstated that part); `migrate_emails.py` fills the password through `reporter.fill_password`;
+    `.gitignore` covers `emails/` and `*.eml`. 🛑 **`requirements.txt` is now a hashed lock of all 56 packages, made from
+    `requirements.in`, installed with `--require-hashes --no-deps`, both base images pinned by digest:** to change a
+    package, edit `requirements.in` and regenerate the lock as its header says, or the build fails. Only PyYAML, certifi
+    and charset-normalizer moved, each a patch release. 14 new checks fail on `5a95fa1`; suite 58 of 58. Live after: boot
+    clean, queue 0 items, `/health` both ways, Monthly data 200. ⚠ No fresh volume backup: Railway refuses an 11th
+    ("Plan limit of 10 backups per volume exceeded"); the 7:38 PM one covers it (nothing filed in between). Free a slot
+    before the next deploy.
+  - Left on purpose: running as root (deps-5; Fred took the package lock only); the template's built-in signature (data-18,
+    Diego asked); the Gmail OAuth grant minted on the contractor's machine (history-11, unused by the bot); a pressed Auto
+    file whose answer times out can come back after 20 h (gap1.3-3, edge function work).
 - **2026-11-05: who really acted** (Trello EOnFKqSK). Bot commit `c0088db`, deploy `8a48e37b`, running since 10:41:58 ET; `/data`
   backed up first (volume backup 15:40 UTC). One header, `x-acting-user`, believed only from the `dermapp` key. It went outside
   the bot window: Fred waived it once, for this change only ("Push now"), with the bot idle and no page request since 09:14 ET.
