@@ -582,7 +582,8 @@ before changing it.
 ## ✅ THE MAP TAB'S READERS (2026-11-30, Trello #241)
 
 Fred picked the Ops Portal Map's design on 2026-11-29 and said "build it". Migration `2026-11-30_0100_map_readers.sql`
-(applied 6:54 PM ET 11-29, read only, nothing existing changed), rollback beside it. Four readers, each SECURITY DEFINER,
+(applied 6:54 PM ET 11-29, read only, nothing existing changed), rollback beside it. The portal's Map (`ops.unclogme.app/map`,
+label `ops-portal-map`) reads them since about 9:30 PM ET 11-29 (portal `9a20255`). Four readers, each SECURITY DEFINER,
 empty `search_path`, `hr.fn_require_app` then the staff check, ONE jsonb (never SETOF), EXECUTE authenticated + service_role:
 - `client.map_sites()` (Client App View): every live site of a real client (permits by the Clients rule, the billing-only
   flag by the Clients rule, trap, manholes, agreed frequency, hours only, past due as count and oldest due date, NEVER a
