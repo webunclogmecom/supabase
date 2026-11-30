@@ -188,6 +188,36 @@
 .lw-pf .note{font-size:12px;color:var(--lw-ink2)}.lw-pf .lw-acts{justify-content:flex-end}
 .lw-read{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:12.5px;padding:10px 12px;background:var(--lw-soft);border-radius:8px}
 .lw-read>span{color:var(--lw-ink2)}.lw-read b{font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+/* The send window, laid out like an email (Trello #238 A4, Fred 2026-11-29): Sender, Recipient, CC, BCC, Subject, File, Tickets.
+   CC and BCC take typed addresses as chips; one outside the company is amber, with Google's kind of warning below. */
+.lw-dlg.send{max-height:calc(100dvh - 32px);overflow-y:auto}
+.lw-mh{border:1px solid var(--lw-line);border-radius:10px;overflow:hidden;background:var(--lw-bg)}
+.lw-mr{display:grid;grid-template-columns:78px minmax(0,1fr);align-items:center;gap:10px;padding:8px 12px;min-height:42px}
+.lw-mr+.lw-mr{border-top:1px solid var(--lw-line)}
+.lw-mr.top{align-items:start}.lw-mr.top .lw-ml{padding-top:11px}
+.lw-ml{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--lw-ink2)}
+.lw-mv{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;font-size:13px}
+.lw-mc{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 3px;border-radius:999px;background:var(--lw-soft);border:1px solid var(--lw-line);font-size:12.5px;font-weight:600;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lw-mc.ed{padding-right:3px}
+.lw-ma{width:20px;height:20px;border-radius:50%;background:#64748b;color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700;flex:none}
+.lw-ma.g{background:var(--lw-line);color:var(--lw-ink2)}
+.lwt .lw-ma svg.lw-i,.lwt .lw-mx svg.lw-i{width:12px;height:12px}
+.lw-mm{font-weight:500;color:var(--lw-ink2);margin-left:2px}
+.lw-ms{font-size:13.5px;font-weight:700;line-height:1.35}
+.lw-mf{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 10px 0 4px;border-radius:8px;border:1px solid var(--lw-line);background:var(--lw-bg);font-size:12.5px;font-weight:600;white-space:nowrap}
+.lw-mp{width:22px;height:22px;border-radius:5px;background:#dc2626;color:#fff;font-size:8.5px;font-weight:800;display:grid;place-items:center}.lw-mp.xlsx{background:#15803d}
+.lw-mn{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;background:var(--lw-soft);border:1px solid var(--lw-line);font-size:12.5px;font-weight:700}
+.lw-cf{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:36px;min-width:0;padding:4px 6px;border:1px solid var(--lw-line);border-radius:8px;background:var(--lw-bg);cursor:text}
+.lw-cf:focus-within{border-color:var(--lw-ink2);box-shadow:0 0 0 3px color-mix(in srgb,var(--lw-ink2) 22%,transparent)}
+.lw-cf input{flex:1;min-width:120px;border:0;outline:none;background:transparent;font:inherit;font-size:13px;color:var(--lw-ink);height:26px;padding:0 4px}
+.lwt .lw-cf input:focus-visible{outline:none} /* one focus frame per field: the box's (Building Apps rule 1j) */
+.lw-cf input::placeholder{color:var(--lw-ink2);opacity:.75}
+.lw-mx{width:20px;height:20px;border:0;border-radius:50%;background:transparent;color:var(--lw-ink2);display:grid;place-items:center;cursor:pointer;padding:0;flex:none}
+.lw-mx:hover{background:var(--lw-line)}
+.lw-mc.out{background:var(--lw-warn-t);border-color:var(--lw-warn-b);color:var(--lw-warn)}.lw-ma.w{background:var(--lw-warn-b);color:var(--lw-warn)}
+.lw-trust{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--lw-warn-t);border:1px solid var(--lw-warn-b);border-radius:8px;color:var(--lw-warn);font-size:12.5px;line-height:1.45}
+.lwt .lw-trust svg.lw-i{width:18px;height:18px;margin-top:-1px}.lw-trust b{font-weight:700}
+@media (max-width:480px){.lw-mr{grid-template-columns:minmax(0,1fr);gap:5px}.lw-mr.top .lw-ml{padding-top:0}}
 .lw-gps{display:flex;gap:7px;align-items:flex-start;font-size:12px;color:var(--lw-ink2)}
 .lw-sect{font-size:12.5px;font-weight:700;margin:0 0 6px;display:flex;gap:6px;align-items:baseline}
 .lw-sect small{font-weight:500;color:var(--lw-ink2);font-size:11.5px}

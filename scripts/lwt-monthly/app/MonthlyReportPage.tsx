@@ -16,6 +16,7 @@ import { fitted, reportHtml } from './xlsx-view';
 import type { ReportPage } from './xlsx-view';
 import { DEFAULT_VIEW, filterCount, firstDir, historyRows, showsRow, yearOf } from './history-rows';
 import type { HistoryView, Show, SortKey } from './history-rows';
+import { addCopies, isOurs, outsideOf, settingCopies, warningWords } from './copy-list';
 
 export interface MonthlyReportPageProps {
   functionsUrl: string;                     // https://<project>.supabase.co/functions/v1
@@ -46,6 +47,8 @@ interface Overview {
   me: { name: string; email: string; can_edit: boolean };
   // Trello #238: the county's address (public.app_config lwt_county_email). Empty until Fred has it, and Send Email is off.
   county_email?: string | null;
+  // Trello #238 A4: the copy setting (public.app_config lwt_county_cc), the CC the send window opens with.
+  county_cc?: string | null;
 }
 // trucks: a truck changed by hand in a ticket's box (Trello #235, Fred's pick O2: the portal's T2 here too): who, when,
 // and what it was. Saved with the month's work, so either host shows it.
@@ -180,6 +183,10 @@ const I = {
   file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M12 18v-6m0 0-2.5 2.5M12 12l2.5 2.5', back: 'M15 18l-6-6 6-6',
   redo: 'M21 12a9 9 0 1 1-3-6.7L21 8m0-5v5h-5', eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   up: 'm6 15 6-6 6 6', dn: 'm6 9 6 6 6-6', filter: 'M4 6h16M7 12h10M10 18h4', mail: 'M4 6h16v12H4zM4 7l8 6 8-6',
+  // The send window (Trello #238 A4): the county, an address outside the company, and the warning (Google's person-off shape).
+  bank: 'M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7M12 2 20 7H4z',
+  warn: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  userx: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM17 8l5 5M22 8l-5 5',
 };
 
 // ---- What needs a person ----------------------------------------------------------------------------------------------
@@ -287,6 +294,9 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersBox = useRef<HTMLDivElement | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
+  // The send window's CC and BCC (Trello #238 A4): chips, plus what is typed and not yet a chip.
+  const [copies, setCopies] = useState<{ cc: string[]; bcc: string[]; ccText: string; bccText: string; err: string }>(
+    { cc: [], bcc: [], ccText: '', bccText: '', err: '' });
   const [picked, setPicked] = useState<Set<number>>(() => new Set());
   const [viewing, setViewing] = useState<{ row: FilingRow; page: ReportPage | null; err: string } | null>(null);
   const [viewW, setViewW] = useState(0);
@@ -719,6 +729,13 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
     if (saveTimer.current) clearTimeout(saveTimer.current);
     setBusy('send'); setDlgErr(''); setDlgWait('');
     try {
+      // What is still typed in a field goes too, as if Enter had been pressed; anything unreadable stops here, before
+      // a draft is made (Trello #238 A4).
+      const cc = addCopies(copies.cc, copies.ccText, copies.bcc, ov?.county_email);
+      const bcc = addCopies(copies.bcc, copies.bccText, cc.list, ov?.county_email);
+      const unread = [...cc.bad, ...bcc.bad];
+      if (unread.length) throw new Error(`${unread.join(', ')} ${unread.length === 1 ? 'is' : 'are'} not an email address, so nothing was sent.`);
+      setCopies(c => ({ ...c, cc: cc.list, bcc: bcc.list, ccText: '', bccText: '' }));
       const g = rr.generateBody();
       if (g.err || !g.body) throw new Error(g.err || 'Nothing to send.');
       const made = await api.post('generate', { payload: g.body });
@@ -729,7 +746,7 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
       if (id == null) throw new Error('The report service did not save a record of the report, so nothing was sent.');
       const list = rr.GENERATED?.list || [];
       if (!list.length) throw new Error('The report service did not give the list of tickets on the report, so nothing was sent. Try again.');
-      const sent = await api.post('send_email', { id, format: fmt, expect_tickets: list });
+      const sent = await api.post('send_email', { id, format: fmt, expect_tickets: list, cc: cc.list, bcc: bcc.list });
       const j = await sent.json().catch(() => null) as { sent?: boolean; to?: string; recorded?: boolean; message?: string; record?: { status: number; body: string } } | null;
       if (!sent.ok || !j?.sent) { setDlgErr(j?.message || 'The email was not sent. Try again.'); bump(); scheduleSave(); return; }
       const label = dialog.label;
@@ -746,7 +763,7 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
       rulesRef.current = null;
       await loadHome();
     } catch (e) { setDlgErr(msg(e)); } finally { setBusy(''); }
-  }, [api, dialog, fmt, loadHome, scheduleSave]);
+  }, [api, dialog, fmt, loadHome, scheduleSave, copies, ov]);
 
   // The Download menu closes on a click or tap outside it, on a scroll or resize (it is fixed to where its button was), and on
   // Escape (which hands the focus back to its button).
@@ -1713,7 +1730,7 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
                 : <>
                   <button type="button" className="lw-b" disabled={!r.canGenerate() || busy === 'generate'} onClick={() => void generate()}><Ic d={I.down} /> {busy === 'generate' ? (fmt === 'pdf' ? 'Making the PDF' : 'Building the file') : 'Download'}</button>
                   <button type="button" className="lw-b a" disabled={!sendOn || !canEdit || !r.canGenerate() || !!busy} title={sendOn ? undefined : "Works once we have the county's email address"}
-                    onClick={() => setDialog({ kind: 'send', label: monthLabel(r.ym), ym: r.ym, tickets: vm.onReport.length })}><Ic d={I.mail} /> Send Email</button>
+                    onClick={() => { setCopies({ cc: settingCopies(ov?.county_cc), bcc: [], ccText: '', bccText: '', err: '' }); setDialog({ kind: 'send', label: monthLabel(r.ym), ym: r.ym, tickets: vm.onReport.length }); }}><Ic d={I.mail} /> Send Email</button>
                 </>}
             </div>
             {!stale && <div style={{ fontSize: 12, color: 'var(--lw-ink2)' }}>{sendOn
@@ -1922,24 +1939,62 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
     // extras", then "you can keep the avatar at "Sent by"".
     if (dialog.kind === 'send') {
       const file = `LWT_report_${dialog.ym}.${fmt}`;
+      // Trello #238 A4 (Fred, 2026-11-29): the rows of an email (Sender, Recipient, CC, BCC, Subject, File, Tickets); CC and
+      // BCC take any typed address, and one outside @unclogme.com or @ayache.com gets Google's kind of warning, which asks
+      // and never blocks. Sender, Recipient, Subject, File and Tickets stay fixed.
+      const sending = busy === 'send';
+      const warn = warningWords(outsideOf(copies.cc, copies.bcc));
+      const commit = (key: 'cc' | 'bcc', raw: string) => setCopies(c => {
+        const r = addCopies(c[key], raw, key === 'cc' ? c.bcc : c.cc, ov?.county_email);
+        const err = r.bad.length ? `${r.bad.join(', ')} ${r.bad.length === 1 ? 'is' : 'are'} not an email address.` : r.full ? 'At most 10 addresses in each.' : '';
+        return key === 'cc' ? { ...c, cc: r.list, ccText: r.bad.join(' '), err } : { ...c, bcc: r.list, bccText: r.bad.join(' '), err };
+      });
+      const field = (key: 'cc' | 'bcc', label: string) => {
+        const list = copies[key], text = key === 'cc' ? copies.ccText : copies.bccText;
+        const setText = (v: string) => setCopies(c => key === 'cc' ? { ...c, ccText: v, err: '' } : { ...c, bccText: v, err: '' });
+        return (
+          <div className="lw-mr top"><span className="lw-ml" id={`lw-${key}-l`}>{label}</span>
+            <label className="lw-cf">
+              {list.map(a => (
+                <span key={a} className={`lw-mc ed${isOurs(a) ? '' : ' out'}`}>
+                  <span className={`lw-ma${isOurs(a) ? '' : ' w'}`}>{isOurs(a) ? a[0].toUpperCase() : <Ic d={I.warn} />}</span>{a}
+                  <button type="button" className="lw-mx" aria-label={`Remove ${a}`} disabled={sending}
+                    onClick={e => { e.preventDefault(); setCopies(c => key === 'cc' ? { ...c, cc: c.cc.filter(x => x !== a) } : { ...c, bcc: c.bcc.filter(x => x !== a) }); }}><Ic d={I.x} /></button>
+                </span>
+              ))}
+              <input type="text" inputMode="email" autoComplete="off" spellCheck={false} aria-labelledby={`lw-${key}-l`} placeholder="Add an email"
+                value={text} disabled={sending}
+                onChange={e => { const v = e.target.value; if (/[,;\s]$/.test(v)) commit(key, v); else setText(v); }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && text.trim()) { e.preventDefault(); commit(key, text); }
+                  else if (e.key === 'Backspace' && !text && list.length) setCopies(c => key === 'cc' ? { ...c, cc: c.cc.slice(0, -1) } : { ...c, bcc: c.bcc.slice(0, -1) });
+                }}
+                onBlur={() => { if (text.trim()) commit(key, text); }} />
+            </label>
+          </div>
+        );
+      };
       return (
-        <div className="lwt lw-scrim" role="dialog" aria-modal="true" aria-label="Email the report to the county" onKeyDown={e => { if (e.key === 'Escape' && busy !== 'send') closeDialog(); }}>
-          <div className="lw-dlg">
+        <div className="lwt lw-scrim" role="dialog" aria-modal="true" aria-label="Email the report to the county" onKeyDown={e => { if (e.key === 'Escape' && !sending) closeDialog(); }}>
+          <div className="lw-dlg send">
             <h3>Email the {dialog.label} report to the county?</h3>
             <p>It goes now with the file attached, and the report is then recorded as filed. An email cannot be taken back. The county&rsquo;s reply comes back to contact@unclogme.com.</p>
-            <div className="lw-read">
-              <span>To</span><b>{ov?.county_email}</b>
-              <span>From</span><b>contact@unclogme.com</b>
-              <span>Subject</span><b>UnclogMe, Liquid Waste Transporter report, {dialog.label}</b>
-              <span>File</span><b><Ic d={I.file} /> {file} ({fmt === 'pdf' ? 'PDF' : 'Excel'})</b>
-              <span>Tickets</span><b>{int(dialog.tickets)}</b>
-              <span>Sent by</span><b><span className="lw-av">{(ov?.me.name || '?')[0]}</span> {ov?.me.name}</b>
+            <div className="lw-mh">
+              <div className="lw-mr"><span className="lw-ml">Sender</span><span className="lw-mv"><span className="lw-mc"><span className="lw-ma">{(ov?.me.name || '?')[0]}</span>{ov?.me.name}<span className="lw-mm">contact@unclogme.com</span></span></span></div>
+              <div className="lw-mr"><span className="lw-ml">Recipient</span><span className="lw-mv"><span className="lw-mc"><span className="lw-ma g"><Ic d={I.bank} /></span>{ov?.county_email}</span></span></div>
+              {field('cc', 'CC')}
+              {field('bcc', 'BCC')}
+              <div className="lw-mr"><span className="lw-ml">Subject</span><span className="lw-mv"><span className="lw-ms">UnclogMe, Liquid Waste Transporter report, {dialog.label}</span></span></div>
+              <div className="lw-mr"><span className="lw-ml">File</span><span className="lw-mv"><span className="lw-mf"><span className={`lw-mp ${fmt}`}>{fmt === 'pdf' ? 'PDF' : 'XLS'}</span>{file}</span></span></div>
+              <div className="lw-mr"><span className="lw-ml">Tickets</span><span className="lw-mv"><span className="lw-mn">{int(dialog.tickets)}</span></span></div>
             </div>
+            {copies.err && <div className="lw-err" role="alert"><span>{copies.err}</span></div>}
+            {warn && <div className="lw-trust" role="status"><Ic d={I.userx} /><span><b>{warn.lead}</b> {warn.rest}</span></div>}
             {dlgWait && <div className="lw-warnbox" role="status"><b>Not confirmed.</b> {dlgWait}</div>}
             {dlgErr && <div className="lw-err" role="alert"><span>{dlgErr}</span></div>}
             <div className="lw-acts">
-              <button type="button" className="lw-b" autoFocus disabled={busy === 'send'} onClick={closeDialog}>Cancel</button>
-              <button type="button" className="lw-b a" disabled={busy === 'send'} onClick={() => void sendNow()}><Ic d={I.mail} /> {busy === 'send' ? 'Sending' : 'Send Email'}</button>
+              <button type="button" className="lw-b" autoFocus disabled={sending} onClick={closeDialog}>Cancel</button>
+              <button type="button" className="lw-b a" disabled={sending} onClick={() => void sendNow()}><Ic d={I.mail} /> {sending ? 'Sending' : 'Send Email'}</button>
             </div>
           </div>
         </div>

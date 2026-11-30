@@ -70,6 +70,21 @@ const COUNTY_FROM = 'UnclogMe <contact@unclogme.com>'
 const COUNTY_REPLY_TO = 'contact@unclogme.com'
 const TEST_TO_RE = /^[^@\s]+@(ayache\.com|unclogme\.com)$/i   // a test copy goes to one of ours, never anywhere else
 const MAX_ATTACH_BYTES = 8 * 1024 * 1024
+const COPY_RE = /^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/
+const MAX_COPIES = 10
+// One CC or BCC list from the page: each a real address, lower-cased, no repeats, at most 10. Nothing else is decided here.
+function copyList(v: unknown, what: 'CC' | 'BCC'): { list: string[] } | { error: string } {
+  if (v == null) return { list: [] }
+  if (!Array.isArray(v)) return { error: `The ${what} list could not be read, so nothing was sent.` }
+  const out: string[] = []
+  for (const x of v) {
+    const a = typeof x === 'string' ? x.trim().toLowerCase() : ''
+    if (!COPY_RE.test(a)) return { error: `${a ? `"${a.slice(0, 80)}"` : 'A blank'} in ${what} is not an email address, so nothing was sent.` }
+    if (!out.includes(a)) out.push(a)
+  }
+  if (out.length > MAX_COPIES) return { error: `At most ${MAX_COPIES} addresses in ${what}, so nothing was sent.` }
+  return { list: out }
+}
 const EMAIL_TIMEOUT_MS = 30_000
 
 const ALLOWED_ORIGINS = new Set(['https://derm.unclogme.app', 'https://ops.unclogme.app'])
@@ -243,10 +258,19 @@ async function sendEmail(b: Record<string, unknown>, email: string, botHeaders: 
     to = String(data?.value ?? '').trim()
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) return bad('We do not have the county\'s email address yet, so nothing was sent.', 'no_county_email', 409)
   }
-  // A copy (Cc) of a REAL county send, never of a test (Diego, 2026-11-29, Trello #238): public.app_config 'lwt_county_cc',
-  // comma separated, empty = none. An address that cannot be read stops the send rather than going out without the copy.
-  let cc: string[] = []
-  if (!testTo) {
+  // Copies (Cc, Bcc) of a REAL county send, never of a test (Trello #238). Since A4 (Fred, 2026-11-29: "any email can get a
+  // copy if it's typed out") the page sends the lists the person left in the window; the warning for an address outside
+  // the company is the page's, the server blocks none. A page that sends neither list (an older page) gets the setting
+  // public.app_config 'lwt_county_cc' as the Cc, comma separated, empty = none; an address there that cannot be read stops
+  // the send rather than going out without the copy. The county's own address never comes from the page.
+  let cc: string[] = [], bcc: string[] = []
+  if (!testTo && ('cc' in b || 'bcc' in b)) {
+    const c = copyList(b.cc, 'CC'), d = copyList(b.bcc, 'BCC')
+    if ('error' in c) return bad(c.error, 'bad_copy')
+    if ('error' in d) return bad(d.error, 'bad_copy')
+    cc = c.list.filter((a) => a !== to)
+    bcc = d.list.filter((a) => a !== to && !cc.includes(a))
+  } else if (!testTo) {
     const { data, error } = await sb.from('app_config').select('value').eq('key', 'lwt_county_cc').maybeSingle()
     if (error) return bad('The copy address could not be read, so nothing was sent. Try again.', 'server_error', 500)
     cc = String(data?.value ?? '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)
@@ -290,7 +314,9 @@ async function sendEmail(b: Record<string, unknown>, email: string, botHeaders: 
       headers: { Authorization: `Bearer ${RESEND_API_KEY}`, 'Content-Type': 'application/json',
         // One county email per report and file type for 24 hours, so a second press cannot send it twice.
         'Idempotency-Key': testTo ? `lwt-test:${id}:${format}:${crypto.randomUUID()}` : `lwt-county:${id}:${format}` },
-      body: JSON.stringify({ from: COUNTY_FROM, to: [to], ...(cc.length ? { cc } : {}), reply_to: COUNTY_REPLY_TO, subject: countySubject(letter),
+      // shortcut: the Idempotency-Key above stays one per report and file type, so a second press within 24 hours with
+      // other copies is refused by Resend rather than emailing the county twice; key on the copies too if that ever matters.
+      body: JSON.stringify({ from: COUNTY_FROM, to: [to], ...(cc.length ? { cc } : {}), ...(bcc.length ? { bcc } : {}), reply_to: COUNTY_REPLY_TO, subject: countySubject(letter),
         html: countyLetterHtml(letter), text: countyLetterText(letter), attachments: [{ filename: fileName, content: base64(bytes) }] }),
     })
     const j = await r.json().catch(() => ({}))
@@ -305,7 +331,7 @@ async function sendEmail(b: Record<string, unknown>, email: string, botHeaders: 
   }
 
   const { data: logged, error: logErr } = await sb.schema('derm').from('lwt_monthly_sends').insert({
-    filing_id: Number(id), period: ym, file_format: format, file_name: fileName, file_bytes: bytes.byteLength, to_email: to,
+    filing_id: Number(id), period: ym, file_format: format, file_name: fileName, file_bytes: bytes.byteLength, to_email: to, cc_emails: cc, bcc_emails: bcc,
     is_test: !!testTo, resend_email_id: resendId, sent_by_email: email }).select('id').single()
   if (logErr) console.error('lwt-monthly send_email: sent but not logged:', logErr.message)
   if (testTo) return json({ sent: true, test: true, to, resend_id: resendId }, 200, cors)
@@ -330,7 +356,7 @@ async function sendEmail(b: Record<string, unknown>, email: string, botHeaders: 
       .update({ recorded, record_note: recorded ? null : `record HTTP ${status || 'no answer'}${state ? ` ${state}` : ''}` }).eq('id', logged.id)
     if (error) console.error('lwt-monthly send_email: record result not logged:', error.message)
   }
-  return json({ sent: true, to, resend_id: resendId, recorded, record: { status, body: said } }, 200, cors)
+  return json({ sent: true, to, cc, bcc, resend_id: resendId, recorded, record: { status, body: said } }, 200, cors)
 }
 
 // A person's name for the bot's ledger ("Handled by"). The bot keeps letters, digits, - and _ only, and honours this header
