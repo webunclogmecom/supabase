@@ -40,8 +40,17 @@ Not a visit email: it carries the month's Liquid Waste Transporter report to Mia
   gave in the card's Slack thread; empty answers 409 `no_county_email` and the pages keep the button off). **Cc**
   `public.app_config` `lwt_county_cc` (comma separated, since 2026-11-29, `lwt-monthly` v7: Diego's own address at his
   ask), on a REAL county send only, never a test copy; an address there that cannot be read stops the send
-  (`bad_county_cc`) rather than sending without the copy. `overview` returns both (`county_email`, `county_cc`); the send
-  window names only the county today. Values are not written in this public repo.
+  (`bad_county_cc`) rather than sending without the copy. `overview` returns both (`county_email`, `county_cc`). Values
+  are not written in this public repo.
+- **Cc and Bcc typed in the window (A4, since 2026-11-29, `lwt-monthly` v8; Fred: "any email can get a copy if it's
+  typed out").** `send_email` takes `cc` and `bcc` (arrays): each a real address (`COPY_RE`), lower-cased, at most 10 per
+  list, repeats and the county address dropped; anything else answers 400 `bad_copy` before a draft or an email. When
+  the page sends either list, the lists are what go and the setting is only the window's starting CC; a page that sends
+  neither (the Ops Portal until its hand-off lands) gets the setting as before. The server blocks no outside address:
+  the warning ("Make sure this is someone you trust.") is the page's (`scripts/lwt-monthly/app/copy-list.ts`). Every send
+  records `cc_emails` and `bcc_emails` in `derm.lwt_monthly_sends` (`2026-11-29_2040`). The Idempotency-Key stays one per
+  report and file type, so a second press within 24 hours with other copies is refused by Resend, never a second email
+  to the county.
 - **The letter** is `supabase/functions/lwt-monthly/letter.ts`: the city letter's shell (logo, contact line, licence footer,
   imported from `_shared/city-letter.ts`, which exports those pieces since 2026-11-21 with its output unchanged), a Report
   Details panel (hauler and licence, period, county invoice, tickets, gallons) and the file card. Fixed copy, facts only from
