@@ -123,7 +123,10 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   waits until every form answer with a "Site survey says" line has Yes or No), **R1** (a reason REQUIRED on every No; changes
   Nov 23's "optional"), and the page's 23 defaults as written, among them the record of who filled the form: each No keeps
   its form id (`survey_no.<key>.intake_id`), so the line and the approver's list name the form's typed name and date. From
-  the two huddles of Nov 23 (Yan, Serena). Portal only: the old Planner keeps its Nov 23 version. Not built yet.
+  the two huddles of Nov 23 (Yan, Serena). Portal only: the old Planner keeps its Nov 23 version.
+  **BUILT 2026-11-30**: database `2026-11-30_1700_page_survey_no_form_and_assignees` (Supabase `55d549e1`, applied 5:46 PM
+  ET), portal `05b02fb`, published about 6:05 PM ET; live check `mockups/2026-11-30-planner-244-partb-src/build-check.mjs`
+  ALL PASS (24, the card's property 71 / form 1167 included). Open: Fred's own try ("Confirm with Fred" on the card).
 
 **Monthly Report: send it by email from the app, as a PDF or the Excel file (2026-11-20, Trello #238 Mr437ii0)**
 - Diego (Slack, 2026-11-20 3:33 PM ET): send the Monthly Report by email from the platform, download it as a PDF, and the
