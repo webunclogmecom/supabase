@@ -25,6 +25,12 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**A visit whose crew is removed shows Unassigned: the shift-form driver is for completed visits only (2026-11-29, Trello #172 `9fjJoqfH`)**
+- BUILT AND LIVE 2026-11-29 about 11:11 PM ET (`2026-11-30_0515_calendar_driver_shift_form_completed_only.sql`). Fred's
+  pick: "Completed visits only" (the PRE/POST step of `ops.v_calendar_visit`'s derived driver), and "This session" builds it.
+  Diego's Nov 4 report traced to that step (visit 6969, Michael Escobar's Moises form). At apply 3 skipped visits lost a
+  guessed driver and nothing else moved. Left on the card: a person's live try (Diego) of removing a crew in the Calendar.
+
 **The Map tab in the Ops Portal (2026-11-29, Trello #241 `1tOs74I5`)**
 - BUILT AND LIVE 2026-11-29 about 9:30 PM ET (portal `9a20255`, `ops.unclogme.app/map`; readers `2026-11-30_0100_map_readers.sql`, `708ce691`), except the satellite and the address lookup (they need the free Esri key, Fred's own action) and G2 (its own card). Card in Testing / QA 11-29, every item ticked. Picked in full the same afternoon (design ticked on Trello Nov 29). Fred, Sun Nov 29, about 3:05 PM ET, with a picture of the round 3 prototype's options strip: "Nice the Map, please try to get my picks from the image." Read from it: **B2** (an open site floats over the map), **P2** (coloured pins, which he asked to be "a little more colorful": now bright teal Recurring, blue Active, amber Paused; approved: "C1, the colours are good"), **N2** (past due also lights a site), **X1** (the phone opens on the list), **S1** (one week), **H1** (four tiles in the head), **G1** (the Samsara place shown read only, edits stay in Samsara). Then, the same afternoon, his answers to four questions: **Z1** (our free map, MapLibre with OpenFreeMap, satellite from a free Esri account), **A2** (only people who can open Clients get the Map), **all defaults**, and past runs in **the Calendar's order with a note** where the measured arrivals differ. Still on Fred: the free Esri account for the satellite.
 - Spec: `Building Apps/Ops Portal/docs/specs/2026-11-25-map-tab-241/` (start at `00-README.md`; the picks in `05`, the build hand-off in `08`). Fred's words: `mockups/2026-11-23-map-241-src/00-brief.md` (local). Prototype: `mockups/2026-11-24-map-241-round3-prototype.html` (local, real client names).

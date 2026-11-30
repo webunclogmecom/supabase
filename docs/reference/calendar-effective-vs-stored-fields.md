@@ -105,6 +105,12 @@ COALESCE( (SELECT min(va.employee_id) FROM visit_assignments va JOIN employees e
 
 Step 3 is `docs/migrations/2026-07-17_calendar_effective_driver_inspection_fallback.sql`.
 
+🛑 **Since 2026-11-29 (`2026-11-30_0515_calendar_driver_shift_form_completed_only.sql`, Trello #172) step 3 runs only when
+`v.visit_status = 'completed'`** (Fred: "Completed visits only"). It applied to every visit until then, so removing the crew of a
+scheduled visit left the person of that truck's shift form on the Calendar (Diego, 2026-11-04, visit 6969: Michael Escobar from
+his 08:25 Moises form). A scheduled, skipped or cancelled visit with no crew now reads no driver. Steps 1 and 2 and the COALESCE
+with `assigned_driver_id` are unchanged; at apply 3 skipped visits lost a guessed driver and no other row of the view moved.
+
 **⚠⚠ NOTE THE COALESCE ORDER: `emp` (derived) comes BEFORE `asg` (stored).** So if the derived value ever
 resolves to a *different* person than `assigned_driver_id`, **the view shows the derived one and hides the
 explicitly stored one.** Measured today: **0** such rows, so this is currently latent, not live.
