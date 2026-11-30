@@ -116,6 +116,14 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   passed (v8 of 1164, 7:06 PM ET). **Decided 2026-11-23, pick C1 ("C1, go ahead"): "No, keep N" to "Make it N?" is not saved
   with the page; the next visit asks again. Nothing to build.** **Still to build: the Ops
   Portal copy** (the session named Supabase ports `20936db`; RELEASE line in `WORKING-NOW.md`).
+- Portal part A LIVE 2026-11-30 (portal `226a0f7`).
+- **Part B picked 2026-11-30** on `mockups/2026-11-30-planner-244-partb.html` (Fred: *"go with the defaults but for pick O go
+  with O3"*): **Y5** (one line under each answer, Yes and No at the right, in the place of "Use this"), **A4** (the form's
+  photos inside each count tile), **O3** (an "On the form" box above "Add from visits", by part, two across), **N1** (Submit
+  waits until every form answer with a "Site survey says" line has Yes or No), **R1** (a reason REQUIRED on every No; changes
+  Nov 23's "optional"), and the page's 23 defaults as written, among them the record of who filled the form: each No keeps
+  its form id (`survey_no.<key>.intake_id`), so the line and the approver's list name the form's typed name and date. From
+  the two huddles of Nov 23 (Yan, Serena). Portal only: the old Planner keeps its Nov 23 version. Not built yet.
 
 **Monthly Report: send it by email from the app, as a PDF or the Excel file (2026-11-20, Trello #238 Mr437ii0)**
 - Diego (Slack, 2026-11-20 3:33 PM ET): send the Monthly Report by email from the platform, download it as a PDF, and the
