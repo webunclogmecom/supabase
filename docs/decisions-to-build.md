@@ -240,6 +240,10 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 - **Gate PASSED ~5:45 PM ET:** Fred logged in to the county portal by hand with `015675`.
 - **Step 1 DONE:** every readable permit PDF prints `GDO-0` + 5 digits; 11 wrong files became Trello #236 (`focSCbGP`)
   with the standing check `scripts/checks/gdo_permit_pdf_numbers.mjs` (Fred: "New card + standing check").
+  **#236 half BUILT 2026-11-29 ~10:28 PM ET** (Fred: "go with #236, fix the 5 clean ones"): rows 27, 85, 89, 94, 147
+  point at the county's own 2026 permit (`2026-11-30_0330_permit_files_236_five_rows.sql`); the check went FAIL 10 -> 5.
+  Left on #236 (waiting on #240's answers): 091-SB, 176-SOU (wrong file AND no current county permit for the client),
+  058-SOH, 114-CI, 193-FRK (the file is a picture; 114-CI also has no current permit).
 - **Step 2 BUILT and LIVE:** the `@GDO` lookup bot 6:36 PM ET (`6f3876f`, three live lookups in #gdo-permit); the GDO
   report bot 7:31 PM ET (`2349fd0`: zero-blind ledger key, 6-digit login, 6 digits shown; its docs read first, an
   independent review applied, 54/54 offline, 14/14 mutants killed).

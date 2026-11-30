@@ -69,6 +69,16 @@ None of the four permits the check proposes to ADD (GDO-011423, -013034, -009698
   after, run `scripts/checks/gdo_permit_pdf_numbers.mjs`, message no client. An unanswered card means "change nothing".
 - **Open:** the answers; the tenant check in the standing check `scripts/checks/gdo_permit_pdf_numbers.mjs` (the card's item 5, not
   built); card #236's eight wrong files are among the "wrong file" cards; Jobber address and name fixes the answers flag go to Fred.
+- **2026-11-29 ~10:28 PM ET, #236's five clean rows fixed** (Fred: "go with #236, fix the 5 clean ones"; this check judged them
+  "our number is right, only the file is wrong"): 175-PV (row 27), 129-BSC (85), 037-LB (89), 012-DKC (94), 155-PV (147). The
+  county's own 2026 permit for each number was stored at `gdo/GDO-0nnnnn.pdf` (never over a file; the old files stay, one is
+  shared with INACTIVE row 66) and each row points at it with a dated note: `docs/migrations/2026-11-30_0330_permit_files_236_five_rows.sql`
+  (rehearsed rolled back, a wrong-path control refused, rollback beside it and rehearsed). The label reader then wrote each
+  `location_label` from the new file (audit `gdo-permit-reader`). Frequency (90, 90, 90, 30, 90) and expiration already matched the
+  county, read with parse-gdo-permit's own patterns. `gdo_permit_pdf_numbers.mjs`: FAIL 10 -> 5, 119 -> 124 matching; its control
+  still fails. Field Portal checked for all five: each "Open Permit" / permit link serves the new file, byte for byte.
+  012-DKC's office question (does Danziguer work from the 41 Miami kitchen?) is still open; its Field Portal report shows our pump
+  frequency (60 days) with the app's own warning against the permit's 30.
 - **Where the work is:** local only, because it holds client documents: `mockups/2026-11-21-240-gdo-check/` at the workspace root
   (`build.mjs` + `answers.mjs` + `page.js` build the page `mockups/2026-11-21-240-gdo-permit-fixes.html`; `county.mjs`, `county2.mjs`,
   `county3.mjs`, `embed.py` read the county; `test.mjs` 37 browser checks; `data/` holds the readings, the reviews and the overrides).
