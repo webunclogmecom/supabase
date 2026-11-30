@@ -25,6 +25,10 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**Calendar: a visit never hides behind a Start, End or Dump marker (2026-11-30, Trello #245 item 4 `3zg60EbJ`)**
+- Fred, on `mockups/2026-11-29-marker-overlap-245.html`: "S2, all defaults": a marker sharing its half hour with a visit or task becomes a 21 px tab at the column's left edge (icon + vertical time); the overlapping items take the column minus 25 px. End and Dump too; old Calendar and Ops Portal (portal half: session named Supabase). Rules: `Building Apps/Visit Calendar/docs/specs/2026-11-30-245-typed-start-recompute.md`, "Item 4".
+- NOT BUILT yet.
+
 **A visit whose crew is removed shows Unassigned: the shift-form driver is for completed visits only (2026-11-29, Trello #172 `9fjJoqfH`)**
 - BUILT AND LIVE 2026-11-29 about 11:11 PM ET (`2026-11-30_0515_calendar_driver_shift_form_completed_only.sql`). Fred's
   pick: "Completed visits only" (the PRE/POST step of `ops.v_calendar_visit`'s derived driver), and "This session" builds it.
