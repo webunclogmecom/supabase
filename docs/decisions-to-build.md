@@ -154,8 +154,10 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   warning is too long tho, let's copy Google with it ... Build it"): rows like an email (Sender, Recipient, CC, BCC, Subject,
   File, Tickets), CC and BCC typed in (any address), Google-style warning outside @unclogme.com / @ayache.com, BCC empty.
   **BUILT** in the server (`lwt-monthly` v8, `2026-11-29_2040`, Supabase `54c62c1b`) and the old DERM Tracker page
-  (`e09e6714`, live about 8:49 PM ET, checked live 8 of 8 at 1440, 390 and dark). **NOT BUILT** in the Ops Portal's page:
-  hand-off `Building Apps/Ops Portal/docs/specs/2026-11-29-238-send-window-a4.md` for the session named Supabase.
+  (`e09e6714`, live about 8:49 PM ET, checked live 8 of 8 at 1440, 390 and dark). **BUILT** in the Ops Portal's page too
+  (portal `77396c1`, live about 10 PM ET 11-29, checked live 8 of 8 at 1440, 390 and dark, nothing sent; hand-off
+  `Building Apps/Ops Portal/docs/specs/2026-11-29-238-send-window-a4.md`). **WAITING:** Diego shown (Fred's D2, message drafted,
+  posted only with Fred's OK) and November's real send.
 - **NOT BUILT (default 5 of the round page, not answered yet):** the Delivered / Opened chip on the history row. The Resend id
   is logged on every send, so it needs a branch in `public.v_email_delivery` for `derm.lwt_monthly_sends`, then the chip.
 
