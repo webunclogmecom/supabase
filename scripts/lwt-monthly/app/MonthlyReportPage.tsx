@@ -1993,8 +1993,11 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
             {dlgWait && <div className="lw-warnbox" role="status"><b>Not confirmed.</b> {dlgWait}</div>}
             {dlgErr && <div className="lw-err" role="alert"><span>{dlgErr}</span></div>}
             <div className="lw-acts">
-              <button type="button" className="lw-b" autoFocus disabled={sending} onClick={closeDialog}>Cancel</button>
-              <button type="button" className="lw-b a" disabled={sending} onClick={() => void sendNow()}><Ic d={I.mail} /> {sending ? 'Sending' : 'Send Email'}</button>
+              {/* A press here must not take the focus from a CC / BCC field first: its blur would add the typed address,
+                  grow the field and move this button from under the pointer, so the press would miss. Send adds what is
+                  typed itself (sendNow). Found by check-send-a4.mjs on the live page, 2026-11-29. */}
+              <button type="button" className="lw-b" autoFocus disabled={sending} onMouseDown={e => e.preventDefault()} onClick={closeDialog}>Cancel</button>
+              <button type="button" className="lw-b a" disabled={sending} onMouseDown={e => e.preventDefault()} onClick={() => void sendNow()}><Ic d={I.mail} /> {sending ? 'Sending' : 'Send Email'}</button>
             </div>
           </div>
         </div>
