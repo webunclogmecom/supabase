@@ -148,7 +148,12 @@ export type BuilderState = {
   mapPins: import("./site-map-pins").MapPins;
   mapArrows: MapArrow[];
   includeMap: boolean;
+  /** Trello #244: a form answer the builder said No to, with the form's value and an optional reason (saved as `survey_no`). */
+  surveyNo?: Record<string, SurveyNo>;
 };
+
+/** One form answer answered No: the value the form gave (a No counts only while the form still says it) and why. */
+export type SurveyNo = { form: FactValue; note: string };
 
 /** Rotate mark coordinates clockwise by `deg` (90-degree steps). */
 export function rotateAnnotations(marks: Annotation[], deg: number): Annotation[] {
