@@ -175,6 +175,33 @@ human could trace (`docs/PROJECT_GDO_BOT.md`).
     on `a2ca5a4`), whole suite 56 of 56; a local TLS server with a self-signed `imap.gmail.com` certificate was refused at
     the handshake, where the old call accepted it. `test_digest_unresolved` had broken on 2026-11-28 by itself (a fixed
     Oct 29 row left the 30-day window); fixed in the same commit.
+- 🛑 **2026-11-30: county email check (watch first), `/health` without a database call, writes refused before their
+  body is read, the contractor's AI-agent files removed (Trello #171 items 1, 6, 7, 13 and 15).** Bot `5a95fa1`, deploy
+  `8738c03c`, live 7:38 PM ET Sunday 11-29 on Fred's "Deploy now", bot idle, `/data` backup first. Rollback: Railway Redeploy
+  of `407077ad` (= `04ef593`). Every open item was re-checked first (Fred: "do a scan and verify and update the card");
+  the verdicts and how each was proved are in the local audit folder (`VERIFY_2026-11-30.md`).
+  - **County check (`derm_email.county_auth_verdict`):** only the TOP `Authentication-Results` header counts (Gmail adds
+    it; one the sender wrote sits lower). `pass:direct` = DMARC pass for miamidade.gov; `pass:group` = the fog@ group copy
+    (ARC pass, every seal google.com, the group's i=1 check saw that DMARC pass); else `fail:<why>`. miamidade.gov
+    publishes DMARC `p=reject`, so real county mail always passes. **`COUNTY_EMAIL_AUTH=log` (unset = log):** the verdict
+    goes to the log (`County check <id>: ...`) and the evidence reason; nothing is refused. **`enforce`** makes the parser
+    drop a failing email, so the harvest, the after-filing wait, the late drain and both re-render routes all follow.
+    ⚠ A message already seen is not parsed again, so verdicts appear only as NEW county emails arrive. Turn on `enforce`
+    once those all read `pass`. Proved before: a stranger's email with the county subject and wording was accepted
+    (sandbox), and 9 kinds of fake all fail the new check.
+  - **`/health`:** anonymous = `{"status","busy"}` with no database call; with a valid key it still asks
+    `rpa-derm-queue?mode=dryrun` and adds `supabase`; a wrong key is 401 (a lockout strike), so it cannot test keys.
+    Nothing of ours read the old `supabase` field.
+  - **Writes:** a POST/PUT/PATCH/DELETE without a valid `x-run-key` is 401 before its body is read; a body over 6 MB
+    (11 MB for `/monthly/invoice-parse`) is 413, by Content-Length or counted as it streams. The `lwt-monthly` relay sends
+    up to ~4.5 MB, which is why the cap is not the plan's 1 MB.
+  - Live after the deploy: boot `SHADOW_MODE: False`, startup complete, queue 0 items, 0 ERROR lines; anonymous `/health`
+    no `supabase`; keyed `/health` connected; wrong key 401; keyless POST 401; 7 MB declared 413.
+  - Tested before the push with `--network none`: `tests/test_card171_batch2.py` (24 new checks, all failing on
+    `04ef593`), `test_hardening` updated for the stricter `/health`, whole suite 57 of 57. Worst-case email parse at the
+    size cap measured 0.35 s, so item 2's separate time limit was dropped.
+  - Decided by Fred the same day: #5 (the FOG app password) left as is, #16 and the rest of #8/#9 dropped (keys only we
+    hold since 11-01/02), the real client data in the tests left (private repo, only our account).
 - **2026-11-05: who really acted** (Trello EOnFKqSK). Bot commit `c0088db`, deploy `8a48e37b`, running since 10:41:58 ET; `/data`
   backed up first (volume backup 15:40 UTC). One header, `x-acting-user`, believed only from the `dermapp` key. It went outside
   the bot window: Fred waived it once, for this change only ("Push now"), with the bot idle and no page request since 09:14 ET.
@@ -206,6 +233,7 @@ human could trace (`docs/PROJECT_GDO_BOT.md`).
 | `MIGRATE_ANY_EMAIL` | **true** [false] | moves **whatever** email a permit holds on the county portal to fog@ (Yan's 2026-10-07 rule, `docs/DOMAIN_RULES.md`). `docs/HANDOFF.md` says this was deployed OFF; it is ON |
 | `INLINE_EMAIL_EVIDENCE` | **true** [false] | after a submit, waits up to 120 s for the county email and uses it as the evidence image |
 | `LATE_EVIDENCE_LIVE` | **true** [false] | a filing whose email was missed posts no image and gets the email later through `rpa-derm-evidence` |
+| `COUNTY_EMAIL_AUTH` | **unset = log** [enforce] | log: each county email's "did Google confirm the county sent it" verdict is only logged; enforce: a failing email is never saved, matched or used as proof (since 2026-11-30) |
 | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | 120 | lets an in-flight filing finish on a deploy |
 | `API_BASE_URL` | our `functions/v1` | |
 
