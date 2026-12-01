@@ -32,6 +32,11 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 - Spec and defaults: `Building Apps/Ops Portal/docs/specs/2026-12-01-256-task-drag.md`. Both Calendars (portal first, then
   the old Visit Calendar). The link rule is a database trigger, so it covers the drawer, the Client App and a move made in
   Jobber too.
+- **BUILT 2026-12-01:** database `2026-12-01_1215_intake_link_follows_task` (Supabase `706834f7`, applied 12:08 PM ET); old
+  Visit Calendar live about 12:54 PM ET (`index-Bq7i7hBY.js`); Ops Portal `76eb0bd` live about 1:00 PM ET. Check
+  `mockups/2026-12-01-task-drag-256-src/check.mjs` ALL PASS (20) on both live sites (the portal before its publish failed 10).
+  Also fixed: a marker moved in the Day view by person was saved with no driver (`Number("d12")`). Open: one real drag by a
+  person reaching Jobber (the pane cannot drag).
 
 **Calendar: a night shift view, and the Jobber night chain (2026-11-30 evening ET, Trello #255 `Htly7kE8`)**
 - Fred's answers (on the card): a night = 6 PM to 6 AM, filed under the evening it starts; Day and Week views; a switch between a night-shift and a day-shift view; for Diego and the office. Reference: Yannick's prototype `acb7f51c` (its night is 17:00 to 17:00 +1; Fred's 6 PM to 6 AM wins), "more advanced, good looking, better design and that it aligns with what we have".
