@@ -216,8 +216,9 @@ function visitSchedule(visit: any) {
 }
 
 // ---- Jobber mutations ----
-const M_CREATE = `mutation($jobId: EncodedId!, $input: VisitCreateInput!){ visitCreate(jobId:$jobId, input:$input){ createdVisits{ id } userErrors{ message path } } }`;
-const M_EDIT_SCHED = `mutation($id: EncodedId!, $input: VisitEditScheduleInput!){ visitEditSchedule(id:$id, input:$input){ userErrors{ message path } } }`;
+// Both ask Jobber for the schedule it now holds (Trello #255, P8): the read-back costs no extra call.
+const M_CREATE = `mutation($jobId: EncodedId!, $input: VisitCreateInput!){ visitCreate(jobId:$jobId, input:$input){ createdVisits{ id startAt endAt allDay } userErrors{ message path } } }`;
+const M_EDIT_SCHED = `mutation($id: EncodedId!, $input: VisitEditScheduleInput!){ visitEditSchedule(id:$id, input:$input){ userErrors{ message path } visit{ startAt endAt allDay } } }`;
 const M_EDIT = `mutation($id: EncodedId!, $attributes: VisitEditAttributes!){ visitEdit(id:$id, attributes:$attributes){ userErrors{ message path } } }`;
 const M_DELETE = `mutation($ids: [EncodedId!]!){ visitDelete(visitIds:$ids){ userErrors{ message path } } }`;
 const M_ASSIGN = `mutation($id: EncodedId!, $input: VisitEditAssignedUsersInput!){ visitEditAssignedUsers(visitId:$id, input:$input){ userErrors{ message path } } }`;
@@ -296,6 +297,62 @@ async function recordJobberScheduleAck(visitId: number, gid: string, visit: any,
     if (error) console.error(`[push] ledger ack failed for visit ${visitId}: ${error.message}`);
   } catch (e) {
     console.error(`[push] ledger ack threw for visit ${visitId}:`, e instanceof Error ? e.message : String(e));
+  }
+}
+
+// -------------------------------------------------------------------------------------------
+// THE NIGHT ROUTE (Trello #255, build step 4b). Plan: Building Apps/Ops Portal/docs/specs/2026-11-30-255-night-shift-
+// view-plan.md, section 5; reference Supabase/docs/reference/jobber-night-route.md.
+// The database answers "what should Jobber hold for this visit" (public.fn_visit_jobber_slot): a row only for a visit
+// still to do in a night route, no row = the real time exactly as before (P6). While night_chain_mode is 'off' it
+// answers no row for every visit, so the only new effects are the read-back log and the sent record.
+// -------------------------------------------------------------------------------------------
+type Slot = { slot_start: string; slot_end: string; chain_vehicle_id: number | null; guarded: boolean };
+
+// The 6 PM / 6 AM boundary, here ONLY to fail closed when the database cannot answer (P7: a night visit is never sent
+// at its real time by mistake). The rule itself is public.fn_visit_shift.
+// shortcut: duplicates fn_visit_shift's boundary; change both together if the night window ever changes.
+function isNightStart(visit: any): boolean {
+  if (!visit?.start_at) return false;
+  const s = visitSchedule(visit);
+  if (typeof (s.startAt as any).time !== "string") return false;   // Anytime
+  const h = Number((s.startAt as any).time.slice(0, 2));
+  return h >= 18 || h < 6;
+}
+
+// Jobber's read-back against what we sent, at minute precision (P8). "" = equal; a sentence = how it differs;
+// null = Jobber returned no schedule to compare.
+function scheduleDiff(sched: any, jv: any): string | null {
+  if (!jv?.startAt) return null;
+  const sentAllDay = typeof sched.startAt.time !== "string";
+  const js = etParts(new Date(jv.startAt));
+  if (sentAllDay || jv.allDay) {
+    return sentAllDay && jv.allDay && js.date === sched.startAt.date ? "" : `Jobber holds ${jv.allDay ? "Anytime " + js.date : js.date + " " + js.time.slice(0, 5)}, we sent ${sentAllDay ? "Anytime " + sched.startAt.date : sched.startAt.date + " " + sched.startAt.time.slice(0, 5)}`;
+  }
+  const je = jv.endAt ? etParts(new Date(jv.endAt)) : null;
+  const same = js.date === sched.startAt.date && js.time.slice(0, 5) === sched.startAt.time.slice(0, 5)
+    && (!je || (je.date === sched.endAt.date && je.time.slice(0, 5) === sched.endAt.time.slice(0, 5)));
+  return same ? "" : `Jobber holds ${js.date} ${js.time.slice(0, 5)}, we sent ${sched.startAt.date} ${sched.startAt.time.slice(0, 5)}`;
+}
+
+// The sent record (D15, P9): the last schedule Jobber confirmed holding, which the guard compares against. The instants
+// are the ones we converted FROM (the route place or the visit's own times), never re-derived from the ET wall clock.
+// Returns false when it could not be written; a route visit then is not confirmed (its held place depends on it).
+async function recordScheduleSent(visitId: number, visit: any, sched: any, slot: Slot | null): Promise<boolean> {
+  try {
+    const allDay = typeof sched.startAt.time !== "string";
+    const start = slot ? slot.slot_start : visit.start_at;
+    const end = slot ? slot.slot_end : (visit.end_at ?? (visit.start_at ? new Date(new Date(visit.start_at).getTime() + 3600_000).toISOString() : null));
+    const { error } = await db.rpc("fn_record_schedule_sent", {
+      p_entity_type: "visit", p_entity_id: visitId,
+      p_start: allDay ? null : start, p_end: allDay ? null : end, p_all_day: allDay,
+      p_chain_vehicle_id: slot ? slot.chain_vehicle_id : null, p_all_day_date: allDay ? sched.startAt.date : null,
+    });
+    if (error) { console.error(`[push] sent record failed for visit ${visitId}: ${error.message}`); return false; }
+    return true;
+  } catch (e) {
+    console.error(`[push] sent record threw for visit ${visitId}:`, e instanceof Error ? e.message : String(e));
+    return false;
   }
 }
 
@@ -557,7 +614,29 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     changed = li;
     console.log(`[push] visit ${visitId} source=${visit.source} — pushing line-items only`);
   }
-  const sched = visitSchedule(visit);
+  let sched = visitSchedule(visit);
+  // The night route (#255): a visit still to do in a route goes to Jobber at its 15-minute place (P5, P6). Fail CLOSED
+  // for a night visit only (P7): a day or Anytime visit falls back to its real time, so a fault here never stops them.
+  let slot: Slot | null = null;
+  // A guarded visit that is no longer scheduled never has its schedule pushed (P12): the time Jobber holds stays.
+  let skipSchedule = false;
+  if (CAL_MASTERED) {
+    const { data: sl, error: slErr } = await db.rpc("fn_visit_jobber_slot", { p_visit_id: visitId });
+    if (slErr) {
+      if (isNightStart(visit)) throw new Error(`night route place could not be read: ${slErr.message}`);
+      console.error(`[push] night route place not read for day visit ${visitId}: ${slErr.message} (real time sent)`);
+    } else {
+      const row = (Array.isArray(sl) ? sl[0] : sl) as Slot | undefined;
+      if (row?.slot_start) {
+        slot = row;
+        sched = { startAt: etParts(new Date(row.slot_start)), endAt: etParts(new Date(row.slot_end)) };
+      }
+    }
+    if (visit.visit_status !== "scheduled") {
+      const { data: g, error: gErr } = await db.rpc("fn_visit_guarded", { p_visit_id: visitId });
+      skipSchedule = gErr ? isNightStart(visit) : g === true;
+    }
+  }
   // Planned crew (public.visit_team; fall back to the legacy single
   // assigned_driver_id) -> Jobber user GIDs. Jobber assigns a TEAM
   // (teamMemberIdsToAssign on create, visitEditAssignedUsers on update). An empty
@@ -605,15 +684,27 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     // drift-reconciler HEAL re-assert). Defense-in-depth against re-introducing the driver/instructions clobber.
     const wantsStrict = (g: string) => Array.isArray(groups) && groups.includes(g);
     const did: string[] = [];
-    if (wants("schedule")) {
+    let unverifiedPlace = false;   // #255: a route place Jobber did not read back stays 'pending'
+    if (wants("schedule") && skipSchedule) did.push("schedule:guarded-kept");
+    else if (wants("schedule")) {
       const s = await gql(token, M_EDIT_SCHED, { id: existingGid, input: sched });
       const se = ue(s.visitEditSchedule); if (se) throw new Error(`visitEditSchedule: ${se}`);
-      did.push("schedule");
+      // P8: Jobber says what it now holds. A route place must match to the minute or the push fails (the retry ladder
+      // sends it again); a day visit only logs a difference for now (2 Calendar visits carry seconds we never send).
+      const diff = scheduleDiff(sched, s.visitEditSchedule?.visit);
+      if (diff && slot) throw new Error(`visitEditSchedule read-back: ${diff}`);
+      if (diff) console.log(`[push] schedule read-back differs for visit ${visitId} (log only): ${diff}`);
+      if (diff === null) console.log(`[push] schedule read-back missing for visit ${visitId}`);
+      did.push(slot ? "schedule:night-route" : "schedule");
       // ATTESTED: Jobber accepted our schedule, so it holds our value as of now. This is the only
       // place in the estate that knows that at millisecond resolution — record it before anything
       // else can fail. Deliberately AFTER the userErrors check and INSIDE the `wants("schedule")`
       // branch: a push that mutates nothing must never claim a Jobber observation.
-      await recordJobberScheduleAck(visitId, existingGid, visit, sched);
+      // A route visit's ack is its PLACE, which is what Jobber holds (#255), not the visit's real time.
+      await recordJobberScheduleAck(visitId, existingGid, slot ? { start_at: slot.slot_start, end_at: slot.slot_end } : visit, sched);
+      // P9: the sent record only for what Jobber confirmed (a day visit's logged difference is not recorded).
+      if (!diff && !(await recordScheduleSent(visitId, visit, sched, slot)) && slot) throw new Error("night route: the sent record could not be written");
+      if (slot && diff === null) unverifiedPlace = true;
     }
     {
       // title and instructions are INDEPENDENT: push title ONLY when title changed, instructions
@@ -672,6 +763,15 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
       }
     }
     console.log(`[push] updated Jobber visit ${existingGid} [${did.join(",") || "noop"}] (our visit ${visitId})`);
+    // P10: confirm only what is true. If the route place moved while this ran (a neighbour was dragged), the visit stays
+    // 'pending' and the 3-minute net sends the new place; it is never marked confirmed on a place it no longer has.
+    if (slot && did.includes("schedule:night-route")) {
+      const { data: again } = await db.rpc("fn_visit_jobber_slot", { p_visit_id: visitId });
+      const now = (Array.isArray(again) ? again[0] : again) as Slot | undefined;
+      const moved = !now?.slot_start || new Date(now.slot_start).getTime() !== new Date(slot.slot_start).getTime()
+        || new Date(now.slot_end).getTime() !== new Date(slot.slot_end).getTime();
+      if (moved || unverifiedPlace) return { ok: true, updated: existingGid, did, stillPending: true };
+    }
     return { ok: true, updated: existingGid, did };
    } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -729,6 +829,7 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
 
   let releaseClaim = true;
   let newGid: string;
+  let createdRead: any = null;   // #255 P8: the schedule Jobber says it created
   try {
     // The previous claimant may have linked and released between the first read and insert.
     if (await jobberGid("visit", visitId, true)) return { ok: true, note: "already-linked-race" };
@@ -745,6 +846,7 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     }
     const ce = ue(c?.visitCreate);
     newGid = responseError?.gid ?? c?.visitCreate?.createdVisits?.[0]?.id;
+    createdRead = c?.visitCreate?.createdVisits?.[0] ?? null;
     if (newGid) {
       const { data: recorded, error: recordError } = await db.from("jobber_visit_create_claims")
         .update({ jobber_gid: newGid }).eq("visit_id", visitId).eq("attempt_id", attemptId)
@@ -782,11 +884,16 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     }
   }
   // Acknowledge only after the returned Jobber GID is linked to this visit.
-  await recordJobberScheduleAck(visitId, newGid, visit, sched);
+  // A route visit's ack and sent record are its PLACE (#255); a route place Jobber did not confirm stays 'pending'.
+  await recordJobberScheduleAck(visitId, newGid, slot ? { start_at: slot.slot_start, end_at: slot.slot_end } : visit, sched);
+  const cdiff = scheduleDiff(sched, createdRead);
+  if (cdiff) console.log(`[push] create read-back differs for visit ${visitId}${slot ? "" : " (log only)"}: ${cdiff}`);
+  const sentOk = cdiff ? false : await recordScheduleSent(visitId, visit, sched, slot);
   await clearFlag(visitId);
   await syncVisitLineItems(token, visit, newGid, false);
   await stripInheritedLineItemsFixedPrice(token, job.gid, newGid);
   console.log(`[push] created Jobber visit ${newGid} on job ${job.gid} (our visit ${visitId})`);
+  if (slot && (!sentOk || cdiff === null)) return { ok: true, created: newGid, stillPending: true };
   return { ok: true, created: newGid };
 }
 
@@ -817,6 +924,11 @@ Deno.serve(async (req) => {
     // (beyond-horizon DB-only / no link to delete). Mark 'failed' when we could NOT settle it
     // (no job match / create error / a thrown error). A sync_state-only UPDATE does not re-fire the
     // push trigger (its WHEN watches visit_date/start_at/title/..., never sync_state) so no loop.
+    // #255 P10: a night route visit whose place moved while this ran stays 'pending' (the 3-minute net re-sends it).
+    if ((res as any)?.stillPending) {
+      await db.from("visits").update({ sync_state: "pending" }).eq("id", visitId);
+      return new Response(JSON.stringify(res), { status: 200, headers: { "Content-Type": "application/json" } });
+    }
     const settled = res?.ok === true && !res?.flagged;
     // Resolve any stale flag once the visit actually settles (added 2026-07-28). Without this, a flag
     // written by an earlier failed attempt survives a later success, and ops.v_calendar_push_health

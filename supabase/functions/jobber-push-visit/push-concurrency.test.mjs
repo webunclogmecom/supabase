@@ -52,6 +52,9 @@ function fixture(t, { overlap = false, createFailure = false, rejection = false,
 
   client = {
     async rpc(name) {
+      // #255: no night route place for this fixture's visit, and the sent record is written
+      if (name === 'fn_visit_jobber_slot') return { data: [], error: null }
+      if (name === 'fn_record_schedule_sent') return { data: null, error: null }
       assert.equal(name, 'fn_visit_in_jobber_scope')
       return { data: true, error: null }
     },
