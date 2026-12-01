@@ -60,6 +60,8 @@
 // ============================================================================
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { isSecretKeyCaller } from "../_shared/service-caller.ts";
+import { slackHeader, slackIdentity, slackSections } from "../_shared/slack-notify.ts";
+import { nightRouteMessage, type NightLine, type Where } from "../_shared/night-route-message.ts";
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -85,12 +87,15 @@ function bearerRole(req: Request): string | null {
   try { return JSON.parse(atob(m[1].split('.')[1])).role ?? null } catch { return null }
 }
 
-type Cand = { id: number; visit_date: string; start_at: string | null; end_at: string | null; jobber_gid: string }
+type Cand = { id: number; visit_date: string; start_at: string | null; end_at: string | null; jobber_gid: string
+  // Trello #255 (2026-12-01_1600 / _1700): what Jobber should hold (a night route place), the guard, the sent record, the push state
+  expected_start_at?: string | null; expected_end_at?: string | null; chained?: boolean; guarded?: boolean
+  sent_start_at?: string | null; sent_end_at?: string | null; sent_all_day?: boolean | null; sent_at?: string | null; sync_state?: string | null }
 // `at` is the instant WE witnessed this value, stamped per PAGE as that page's response lands.
 // It becomes `hi` in the observation ledger, so it must be the read time and not the run's start:
 // the paging loop sleeps 700ms between pages and can span tens of seconds, and a single run-level
 // timestamp would smear every page's witness onto one instant.
-type JV = { startAt: string; endAt: string | null; at: string }
+type JV = { startAt: string; endAt: string | null; at: string; allDay?: boolean }
 
 async function gql(token: string, query: string) {
   const r = await fetch('https://api.getjobber.com/api/graphql', {
@@ -137,8 +142,16 @@ function addDays(dateStr: string, n: number): string {
   const d = new Date(`${dateStr}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10)
 }
 
-function isDrift(c: Cand, jobberStartAt: string): boolean {
+function isDrift(c: Cand, jobberStartAt: string, jobberEndAt?: string | null): boolean {
   const jEt = etParts(new Date(jobberStartAt))
+  // #255: a visit in a night route is compared with its 15-minute PLACE, start and end (never its real time).
+  if (c.expected_start_at) {
+    const x = etParts(new Date(c.expected_start_at))
+    if (jEt.date !== x.date || jEt.time.slice(0, 5) !== x.time.slice(0, 5)) return true
+    if (!jobberEndAt || !c.expected_end_at) return false
+    const je = etParts(new Date(jobberEndAt)), xe = etParts(new Date(c.expected_end_at))
+    return je.date !== xe.date || je.time.slice(0, 5) !== xe.time.slice(0, 5)
+  }
   if (!c.start_at) {
     if (jEt.date === c.visit_date) return false
     if (jEt.date === addDays(c.visit_date, 1) && jEt.time.slice(0, 5) < OVERNIGHT_CUTOFF) return false  // overnight execution of the operating date
@@ -265,6 +278,76 @@ async function jobberStartAtByGid(token: string, gid: string): Promise<string | 
   return d?.visit?.startAt ?? null
 }
 
+// ================================================================================================
+// THE NIGHT PUT-BACK (Trello #255, build step 4c; plan section 6, G1 to G11). Fred's pick 4: "a night visit moved or
+// reordered in Jobber: the Calendar wins and the office is told". Only guarded or route visits reach it, and none exists
+// while night_guard_from is '' and night_chain_mode is 'off'. The post has its own switch, night_guard_slack ('off' |
+// 'test' = 112-YA events only | 'on'); while it is off an event is logged in sync_log only (plan phase 2b).
+// ================================================================================================
+type Sched = { start: string | null; end: string | null; allDay: boolean }
+type JSched = { startAt?: string | null; endAt?: string | null; allDay?: boolean } | null
+const minuteOf = (iso: string) => { const p = etParts(new Date(iso)); return `${p.date} ${p.time.slice(0, 5)}` }
+function sameSched(j: JSched, s: Sched): boolean {
+  if (!j?.startAt || !s.start) return false
+  if (j.allDay || s.allDay) return !!j.allDay && s.allDay && etParts(new Date(j.startAt)).date === etParts(new Date(s.start)).date
+  if (minuteOf(j.startAt) !== minuteOf(s.start)) return false
+  return !j.endAt || !s.end || minuteOf(j.endAt) === minuteOf(s.end)
+}
+async function jobberSchedByGid(token: string, gid: string): Promise<JSched> {
+  const d = await gql(token, `{ visit(id:"${gid}"){ startAt endAt allDay } }`)
+  return d?.visit ?? null
+}
+const clockEt = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+const dayLabel = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
+// Where Jobber has it, in the post's words: onto another stop's place, another time, another day, or no time.
+function whereInJobber(j: JSched, f: any): Where {
+  if (!j?.startAt || j.allDay) return { kind: 'none' }
+  if (f.chained) {
+    const other = (f.route ?? []).find((r: any) => r.visit_id !== f.visit_id && r.start && minuteOf(r.start) === minuteOf(j.startAt!))
+    if (other) return { kind: 'stop', stop: other.stop }
+  }
+  const jd = etParts(new Date(j.startAt)).date
+  const xd = f.expected_start ? etParts(new Date(f.expected_start)).date : f.visit_date
+  return jd !== xd ? { kind: 'day', day: dayLabel(jd) } : { kind: 'time', time: clockEt(j.startAt) }
+}
+// G6: one post per event, claimed first, as "Visit Calendar" in #apps-notifications; later events of the night in the
+// first post's thread. Returns true when Slack took it.
+async function postNightEvent(eventId: number): Promise<boolean> {
+  const { data: sw } = await supabase.from('app_config').select('value').eq('key', 'night_guard_slack').maybeSingle()
+  const mode = sw?.value ?? 'off'
+  if (mode !== 'test' && mode !== 'on') return false
+  const { data: peek } = await supabase.rpc('fn_night_route_slack_claim', { p_event_id: eventId, p_post_test: true, p_dry_run: true })
+  if (!peek || peek.skip || (mode === 'test' && !peek.test)) return false
+  const { data: facts, error } = await supabase.rpc('fn_night_route_slack_claim', { p_event_id: eventId, p_post_test: true })
+  if (error || !facts || facts.skip) return false
+  const first = (facts.visit_ids ?? [])[0]
+  const msg = nightRouteMessage({
+    test: !!facts.test, truck: facts.truck, night: dayLabel(facts.shift_date), chained: !!facts.chained,
+    link: first ? `https://calendar.unclogme.app/?visit=${first}&date=${facts.shift_date}` : undefined,
+    lines: facts.lines ?? [], verified: !!facts.verified, nth: Number(facts.nth ?? 1), threadReply: !!facts.thread_ts,
+    postedAtEtHour: Number(etParts(new Date()).time.slice(0, 2)),
+  })
+  let ts: string | null = null, err: string | null = null
+  try {
+    const token = Deno.env.get('SLACK_BOT_TOKEN')
+    if (!token) throw new Error('SLACK_BOT_TOKEN is not set')
+    const r = await fetch('https://slack.com/api/chat.postMessage', {
+      method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        channel: 'C0BJYHQKZM1', text: msg.text, ...(facts.thread_ts ? { thread_ts: facts.thread_ts } : {}),
+        ...(await slackIdentity(token, 'Visit Calendar', 'visit-calendar')),
+        blocks: [slackHeader(msg.header), ...slackSections([msg.main, ...msg.lines, msg.last].join('\n'))],
+      }),
+    })
+    const j = await r.json()
+    if (!j.ok) throw new Error(j.error ?? 'Slack refused the post')
+    ts = j.ts
+  } catch (e) { err = e instanceof Error ? e.message : String(e) }
+  await supabase.from('slack_event_posts').update({ posted_at: ts ? new Date().toISOString() : null, message_ts: ts, error: err })
+    .eq('event_kind', 'night_route_guard').eq('ref_id', eventId)
+  return !!ts
+}
+
 async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
   const startedAt = new Date().toISOString(); const startMs = Date.now()
   try {
@@ -280,9 +363,9 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
     let cursor: string | null = null, page = 0
     while (page++ < MAX_PAGES) {
       const after = cursor ? `, after: "${cursor}"` : ''
-      const data = await gql(token, `{ visits(first: 50, filter: { startAt: { after: "${afterIso}" } }${after}) { pageInfo { hasNextPage endCursor } nodes { id startAt endAt } } }`)
+      const data = await gql(token, `{ visits(first: 50, filter: { startAt: { after: "${afterIso}" } }${after}) { pageInfo { hasNextPage endCursor } nodes { id startAt endAt allDay } } }`)
       const pageAt = new Date().toISOString()
-      for (const n of data.visits.nodes) if (byGid.has(n.id)) jobberStart.set(n.id, { startAt: n.startAt, endAt: n.endAt ?? null, at: pageAt })
+      for (const n of data.visits.nodes) if (byGid.has(n.id)) jobberStart.set(n.id, { startAt: n.startAt, endAt: n.endAt ?? null, at: pageAt, allDay: !!n.allDay })
       if (jobberStart.size >= byGid.size) break
       if (!data.visits.pageInfo.hasNextPage) break
       cursor = data.visits.pageInfo.endCursor
@@ -327,7 +410,7 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
     for (const c of cands) {
       const jv = jobberStart.get(c.jobber_gid)
       if (!jv) { readFail++; continue }
-      if (isDrift(c, jv.startAt)) drifted.push(c)
+      if (isDrift(c, jv.startAt, jv.endAt)) drifted.push(c)
     }
 
     // classify by audit: our failed push (heal) / never-edited (adopt) /
@@ -347,6 +430,11 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
     // SHADOW MODE: what the last-writer-wins rule WOULD have decided on each surfaced visit.
     // Written to sync_log.details only. Nothing reads it to act.
     const lwwShadow: LwwShadow[] = []
+    // #255 (plan section 6): our own stale writes (Rule B), the night visits to put back (Rule A), and visits left for the
+    // next run (push in flight, or Rule B unreadable).
+    const staleSends: Cand[] = []
+    const putBack: Cand[] = []
+    const inFlight: number[] = []
     // null-safe instant compare (audit JSONB text vs PostgREST ISO text — formats differ, compare epochs)
     const sameInstant = (a: string | null | undefined, b: string | null | undefined): boolean =>
       (a == null && b == null) || (a != null && b != null && new Date(a).getTime() === new Date(b).getTime())
@@ -354,6 +442,17 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
       const jv = jobberStart.get(c.jobber_gid)!
       const jET = etParts(new Date(jv.startAt))
       const jDate = jET.date
+      // #255 RULE B FIRST, for every visit (plan section 6): Jobber holds the last schedule WE sent and it is not what we
+      // would send now. That is our own late or failed write: re-send it, never adopt it, never show a card. If the rule
+      // cannot be read, the visit waits for the next run rather than risk adopting our own stale value.
+      const { data: stale, error: staleErr } = await supabase.rpc('fn_schedule_is_our_stale_send', {
+        p_visit_id: c.id, p_date: jDate, p_start: jv.allDay ? null : jv.startAt, p_end: jv.allDay ? null : jv.endAt, p_all_day: !!jv.allDay })
+      if (staleErr) { inFlight.push(c.id); continue }
+      if (stale === true) { staleSends.push(c); continue }
+      // #255 RULE A: a guarded visit, or one in a night route, is only ever put back (G1 to G11, below).
+      if (c.guarded || c.chained) { putBack.push(c); continue }
+      // #255: a visit whose own push is still in flight is never adopted or shown as a card (healing it is still allowed).
+      const confirmedNow = !c.sync_state || c.sync_state === 'confirmed'
       const { data: le, error: leErr } = await supabase.rpc('visit_last_schedule_edit', { p_visit_id: c.id })
       if (leErr) {
         // audit read failed — NEVER let a transient error route an office-edited visit into the
@@ -383,6 +482,7 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
       // office-date + adopted-time value over a deliberate Jobber restore (tightened 2026-07-08).
       const dbStillOurEdit = !!last && last.new_date === c.visit_date && sameInstant(last.new_start_at, c.start_at)
       if (last && dbStillOurEdit && jobberHoldsPreEdit) healable.push(c)                             // our push failed (Jobber still holds our exact pre-edit value)
+      else if (!confirmedNow) inFlight.push(c.id)                                                   // #255: push in flight, decide next run
       else if (!last) adoptable.push(c)                                                              // we never edited it -> Jobber authoritative
       else {
         // Same-operating-date TIME refinement -> ADOPT (Jobber owns dispatch reality). Guards:
@@ -445,9 +545,68 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
       adoptFail += Math.max(0, adoptable.length - MAX_RECONCILE_PER_RUN)
     } else { healFail = healable.length; adoptFail = adoptable.length }
 
+    // #255: Rule B resends, then the night put-back (plan section 6). Detect-only runs change nothing here either.
+    let staleResent = 0, ourLateResent = 0, putBackSkipped = 0, nightEvents = 0, nightVerified = 0, nightPosts = 0
+    if (reconcile) {
+      const sendSchedule = (id: number) => supabase.rpc('fn_request_jobber_push', { p_visit_id: id, p_op: 'upsert', p_changed: ['schedule'] })
+      for (const c of staleSends.slice(0, MAX_RECONCILE_PER_RUN)) { const { error } = await sendSchedule(c.id); if (!error) staleResent++ }
+      const groups = new Map<string, { facts: any[]; seen: JSched[]; ids: number[]; gids: string[] }>()
+      for (const c of putBack.slice(0, MAX_RECONCILE_PER_RUN)) {
+        try {
+          const { data: f } = await supabase.rpc('fn_night_guard_facts', { p_visit_id: c.id })          // G1: fresh facts
+          if (!f || !f.settled) { putBackSkipped++; continue }                                         // its night is not settled
+          const j1 = await jobberSchedByGid(token, c.jobber_gid)
+          if (sameSched(j1, { start: f.expected_start, end: f.expected_end, allDay: !!f.expected_all_day })) continue   // G2
+          if (f.sent_start && sameSched(j1, { start: f.sent_start, end: f.sent_end, allDay: !!f.sent_all_day })) {       // G3
+            await sendSchedule(c.id); ourLateResent++; continue                                        // our own late write
+          }
+          if (!f.sent_at || Date.now() - new Date(f.sent_at).getTime() < 120_000) { putBackSkipped++; continue }
+          await new Promise((s) => setTimeout(s, 1500))
+          const j2 = await jobberSchedByGid(token, c.jobber_gid)
+          if (JSON.stringify(j1) !== JSON.stringify(j2)) { putBackSkipped++; continue }                // two live reads must agree
+          const key = `${f.shift_date}|${f.vehicle_id}`
+          const g = groups.get(key) ?? { facts: [], seen: [], ids: [], gids: [] }
+          g.facts.push(f); g.seen.push(j1); g.ids.push(c.id); g.gids.push(c.jobber_gid); groups.set(key, g)
+        } catch { putBackSkipped++ }
+      }
+      for (const [, g] of groups) {
+        const f0 = g.facts[0]
+        const lines: NightLine[] = g.facts.map((f, i) => ({
+          link: `https://calendar.unclogme.app/?visit=${f.visit_id}&date=${f.visit_date}`,
+          label: `${f.client_code ?? ''} ${f.client_name ?? ''}`.trim(),
+          wasStop: f.chained ? f.stop : null,
+          moved: whereInJobber(g.seen[i], f),
+          back: f.chained ? { kind: 'stop' as const, stop: f.stop } : { kind: 'time' as const, time: f.expected_start ? clockEt(f.expected_start) : 'Anytime' },
+        }))
+        const details = { shift_date: f0.shift_date, vehicle_id: f0.vehicle_id, truck: f0.truck, chained: !!f0.chained,
+          test: g.facts.every((f) => !!f.test), visit_ids: g.ids, jobber: g.seen, lines, verified: false }
+        // G4: the event first, so a run that dies after this is finished by the next one
+        const { data: ev, error: evErr } = await supabase.from('sync_log').insert({
+          sync_source: 'night_route_guard', started_at: new Date().toISOString(), status: 'attention',
+          rows_updated: g.ids.length, rows_errored: 0, details }).select('id').single()
+        if (evErr || !ev) { putBackSkipped += g.ids.length; continue }
+        nightEvents++
+        // G5: put back, schedule only, then read Jobber again: it must equal the place read after the push
+        for (const id of g.ids) await sendSchedule(id)
+        await new Promise((s) => setTimeout(s, 8000))
+        let verified = true
+        for (let i = 0; i < g.ids.length; i++) {
+          try {
+            const { data: f2 } = await supabase.rpc('fn_night_guard_facts', { p_visit_id: g.ids[i] })
+            const j3 = await jobberSchedByGid(token, g.gids[i])
+            if (!f2 || !sameSched(j3, { start: f2.expected_start, end: f2.expected_end, allDay: !!f2.expected_all_day })) verified = false
+          } catch { verified = false }
+        }
+        if (verified) nightVerified++
+        await supabase.from('sync_log').update({ status: verified ? 'success' : 'attention', finished_at: new Date().toISOString(),
+          details: { ...details, verified } }).eq('id', ev.id)
+        if (await postNightEvent(ev.id)) nightPosts++                                                  // G6, after G5
+      }
+    }
+
     const residual = healFail + adoptFail   // reconcile writes that didn't land
     const dur = Math.round((Date.now() - startMs) / 1000)
-    const needsAttention = residual > 0 || surfaced.length > 0
+    const needsAttention = residual > 0 || surfaced.length > 0 || nightEvents > nightVerified
     const status = drifted.length === 0 ? 'success' : (needsAttention ? 'attention' : 'success')
     await supabase.from('sync_log').insert({
       sync_source: 'jobber_visit_drift', started_at: startedAt, finished_at: new Date().toISOString(),
@@ -461,6 +620,10 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
         residual, read_fail: readFail,
         healable_visit_ids: healable.map((d) => d.id).slice(0, 100), adoptable_visit_ids: adoptable.map((d) => d.id).slice(0, 100),
         time_refined_visit_ids: refinedIds.slice(0, 100),
+        // #255 (plan section 6)
+        stale_resent: staleResent, stale_send_ids: staleSends.map((c) => c.id).slice(0, 100),
+        put_back_candidates: putBack.length, our_late_resent: ourLateResent, put_back_skipped: putBackSkipped,
+        night_events: nightEvents, night_verified: nightVerified, night_posts: nightPosts, in_flight_ids: inFlight.slice(0, 100),
       },
     })
     return { reconcile_enabled: reconcile, checked: cands.length, drift_found: drifted.length, healable: healable.length, healed, adoptable: adoptable.length, adopted, time_refined: refinedIds.length, jobber_origin_surfaced: surfaced.length, surfaced_visits: surfaced.slice(0, 50), lww_shadow: lwwShadow.slice(0, 50), residual, read_fail: readFail }
