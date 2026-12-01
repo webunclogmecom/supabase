@@ -1,3 +1,6 @@
+// 🛑 Trello #255 (2026-12-01): DO NOT RUN THIS ON NIGHT VISITS. From the night route on, Jobber holds a night visit at a
+// 15-minute route place, not its real time: copying Jobber's dates or times onto our rows would overwrite real times
+// with placeholders. Read Supabase/docs/reference/jobber-night-route.md first.
 // ============================================================================
 // reconcile_jobber_visits.js  —  ONE-TIME Jobber->DB visit reconciliation
 // ----------------------------------------------------------------------------
