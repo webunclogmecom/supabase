@@ -529,6 +529,17 @@ Deno.serve(async (req) => {
       `Jobber accepted the change but doesn't show it (${mismatches.join(", ")}), so nothing was saved here. Check the visit in Jobber.`,
       { applied, failed: mismatches[0] });
   }
+  // Trello #255 (plan P9): what Jobber just confirmed holding is the last schedule WE sent; the guard compares against it
+  // (Rule B). Written before the commit on purpose: if the commit fails, Jobber still holds this value, and the record must
+  // say so. Best effort: a failure is logged and never fails a save Jobber already accepted.
+  // Not yet: P14 (a night route visit's drawer save sends its route PLACE "as if" at its new time) comes with the route test.
+  if (applied.includes("schedule") && target.start_at) {
+    const { error: sentErr } = await db.rpc("fn_record_schedule_sent", {
+      p_entity_type: "visit", p_entity_id: visitId, p_start: target.start_at, p_end: target.end_at ?? null,
+      p_all_day: false, p_chain_vehicle_id: null,
+    });
+    if (sentErr) console.error(`[save-calendar-visit] sent record failed for visit ${visitId}: ${sentErr.message}`);
+  }
 
   // =========================================================================
   // 5. COMMIT — only now. Suppressed so the trigger doesn't push a second time.
