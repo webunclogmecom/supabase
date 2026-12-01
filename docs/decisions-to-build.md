@@ -44,7 +44,7 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   (title only), our copy through the 5-minute task poll (all 17 by 4:31 PM ET). Old Visit Calendar (Lovable) live about
   4:40 PM ET.
   No database change. Checks: the Schedule survey window on 112-YA with the save caught (new title), the live portal
-  before the publish as the control (old title).
+  before the publish as the control (old title). Trello: Testing / QA about 5:14 PM ET on Fred's word.
 
 **Calendar: drag a task (a survey task included) like a visit (2026-12-01 about 11:30 AM ET, Trello #256 `bTfDONN0`)**
 - Fred: "yes, create the card and let's work on it". His picks: Day view by person, a drop in another person's lane = that
