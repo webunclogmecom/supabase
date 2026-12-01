@@ -6,12 +6,14 @@ hours"*). The Calendar keeps every visit's real time; Jobber gets the route. The
 below: `Building Apps/Ops Portal/docs/specs/2026-11-30-255-night-shift-view-plan.md` (sections 2, 4, 8 and 12). Fred's picks
 are in `docs/decisions-to-build.md` (#255).
 
-**State on 2026-12-01 about 1:45 PM ET: build steps 1 to 4 of 9 are done, and everything is switched OFF.** No visit is in
-a route (`night_chain_mode` 'off'), no visit is guarded (`night_guard_from` ''), no night post is sent (`night_guard_slack`
-'off'), so Jobber still gets every visit's real date and time. Two things already act on every Calendar visit:
-`jobber-push-visit` writes the sent record after Jobber confirms a schedule, and Rule B (below) uses it. Next: step 5 (the
-night Start) and step 6 (the route on 112-YA in `test` mode). Setting the guard date and going live (step 7) need Fred's OK,
-and `scripts/checks/night_guard_ready.mjs` must pass first.
+**State on 2026-12-01 about 6:30 PM ET: build steps 1 to 4 of 9 are done, step 5 (the night Start) is built and live in the
+database, the marker save path and the old Visit Calendar, and everything is switched OFF.** No visit is in a route
+(`night_chain_mode` 'off'), no visit is guarded (`night_guard_from` ''), no night post is sent (`night_guard_slack` 'off'), no
+Start is a night Start (`night_start_mode` 'off'), so Jobber still gets every visit's real date and time and every Start is a
+day Start. Two things already act on every Calendar visit: `jobber-push-visit` writes the sent record after Jobber confirms a
+schedule, and Rule B (below) uses it. Step 5 still waits for the portal's Start text (the session named Supabase), then Fred's
+two clicks on a 112-YA test night. Next: step 6 (the route on 112-YA in `test` mode). Setting the guard date and going live
+(step 7) need Fred's OK, and `scripts/checks/night_guard_ready.mjs` must pass first.
 
 ## The switches (`public.app_config`, changed only by migration)
 
@@ -21,6 +23,7 @@ and `scripts/checks/night_guard_ready.mjs` must pass first.
 | `night_chain_from` | `''` or a date | the first shift date sent as a route in `on` mode (`''` = no limit) |
 | `night_guard_from` | `''` or a date | the first shift date whose night visits are GUARDED (Rule A); never moved back |
 | `night_guard_slack` | `off` (today), `test`, `on` | the office's post when a night visit is put back. `test`: 112-YA events only, marked [TEST]. Off: the event is logged in `sync_log` only |
+| `night_start_mode` | `off` (today), `test`, `on` | a new Start placed by truck whose first visit is a night visit becomes a NIGHT Start. `test`: only when that visit is a test client's (112-YA). Off: every Start is a day Start, exactly as before step 5 |
 
 ## The objects
 
@@ -31,6 +34,11 @@ and `scripts/checks/night_guard_ready.mjs` must pass first.
 | `sync.jobber_schedule_sent` + `public.fn_record_schedule_sent(...)` | the last schedule WE sent to Jobber and Jobber confirmed, per visit or Start (D15). Written from step 4 | service_role |
 | `ops.fn_night_chain(shift_date, vehicle_id, as_if)` | one night's route of one truck (NULL = "No truck yet"), one row per item in route order | service_role |
 | `public.fn_visit_jobber_slot(visit_id, as_if)` | what Jobber should hold for one visit. **No row = the push sends the real date and time exactly as today** | service_role |
+| `ops.v_calendar_visit.shift`, `.shift_date` | the visit's shift and shift date, from `fn_visit_shift` (columns 83 and 84 since `2026-12-01_2100`, for the portal's night view) | authenticated (the view) |
+| `ops.calendar_day_markers.shift`, `.shift_date` | a Start's shift (`day` default) and the night it belongs to (generated: a night Start before noon belongs to the evening before). The two unique rules are per (shift_date, shift) | authenticated (the Calendars read it) |
+| `ops.start_first_visit(date, truck)` | the Calendars' first visit for a Start, plus `shift` and `block_minutes` (30 day, 0 night; `public.fn_start_block_minutes`) | authenticated, service_role |
+| `ops.marker_shift_decide(values)` | the server's decision for a NEW Start: `{shift:'day'}`, or night with its date, minute (first visit of the night minus the drive, no block) and source visit | service_role |
+| `public.fn_night_start_on(visit)`, `public.fn_night_first_visit(shift_date, truck)` | is this a night Start under `night_start_mode`; the first visit of a truck's night | service_role |
 
 Minutes count from 12:00 AM ET of the shift date: 1180 is 7:40 PM, 1424 is 11:44 PM, 1590 is 2:30 AM the next morning.
 Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so none falls in a clock-change hour.
@@ -66,6 +74,27 @@ Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so non
 - **Not built yet:** the two health items (a night post missing after 15 minutes; a route visit whose sent record differs from
   its place for 45 minutes), and P14 (a route visit's drawer save sends its place). Both are needed before the route goes live.
 
+## The night Start (step 5, switched off)
+
+Fred's pick 1: a night Start is the night's first visit minus the drive from the yard, with NO 30-minute block; its Jobber task
+is 15 minutes, titled with the real time, `Night Start 9:00 PM (Moises, Fred Driver)`. Day Starts stay drive + 30, 30-minute
+task, `Day Start (...)`, exactly as before.
+- **The server decides, never the page (V14).** `save-day-marker` (and `heal-day-starts`, `jobber-push-task`, which share
+  `_shared/day-marker-task.ts`, deployed 2026-12-01 6:09 PM ET, Supabase `158a1a97`) asks `ops.marker_shift_decide` before
+  anything else on a create; a night answer replaces the page's date, minute and source visit. So the same drop gives the
+  same Start from the portal, the old Calendar or a future night view.
+- With the route on, the task sits at the route's Start place (`ops.fn_night_chain` asked for that night with the new minute);
+  otherwise at the real time. The place Jobber confirmed is recorded (`fn_record_schedule_sent`, entity
+  `calendar_day_marker`), so a held Start keeps its place; `fn_night_chain` reads the truck's night Start marker of that
+  shift date (no `as_if` needed any more).
+- The freshness judge and the healer (`fn_start_judge`, `fn_judge_starts`, `preview_start_impact`, `start_heal_candidates`)
+  look at day Starts only (`shift = 'day'`). The 7 Starts that existed stay day Starts.
+- **The Calendars' text:** each must take the block from the database (`start_first_visit.block_minutes` for a new Start, the
+  marker's `shift` for a saved one), or a night Start's "leaves" and "from X at" times read 30 minutes off. Old Visit Calendar:
+  LIVE 2026-12-01 about 6:20 PM ET (its changelog). Ops Portal: the session named Supabase (not yet on 2026-12-01 6:30 PM ET).
+- Not in step 5 (step 6): a night End or Dump gets no task (pick 3, M11), the re-pack when the Start moves (M9), the held
+  Start (M10).
+
 ## Rules worth knowing before changing anything
 
 - **Night** = an ET start at 6:00 PM or later, or before 6:00 AM. **Shift date** = the ET start minus 6 hours on the WALL
@@ -82,9 +111,10 @@ Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so non
   skipping every held place, and count back from 11:59 PM if they would run past it. More than 22 stops with a Start, or 23
   without, is not a route: real times.
 - A night is over at 6:00 AM ET of the next day; after that nothing of it is re-timed.
-- Until step 5 reads the night Start from the markers, a Start is given only through `as_if`
-  (`{"start_min": n, "start_sent_min": n}`); `{"visit": {"id": n, "start_at": "..."}}` answers as if a visit were moved
-  (the drawer saves Jobber first).
+- Since step 5 `fn_night_chain` reads the truck's night Start marker of the shift date (its minute, plus 1440 when the
+  marker's date is the day after; its held place from the sent record). `as_if` still overrides it
+  (`{"start_min": n, "start_sent_min": n}`, which the saga uses for a Start not saved yet); `{"visit": {"id": n, "start_at":
+  "..."}}` answers as if a visit were moved (the drawer saves Jobber first).
 
 ## Checks
 
@@ -101,12 +131,21 @@ Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so non
 - Offline tests with the previous body as the control (`HANDLER_SOURCE=<old index.ts>`): `jobber-push-visit/night-route.test.mjs`
   (9; the v85 body fails 7), `sync-jobber-visit-drift/night-guard.test.mjs` (7; the v54 body fails 7),
   `_shared/night-route-message.test.mjs` (11 shapes).
+- `scripts/checks/night_start_check.mjs`: the night Start in the database, S1 to S7 on 112-YA fixtures (Goliath, 2026-12-19),
+  rolled back: S1 a night Start with no block, S2 switch off = day as today, S3 test mode leaves a real client's visit day,
+  S4 the Calendars read night / block 0, S5 a saved night Start keeps its night date and is not flagged, S6 a day and a
+  night Start on one truck and date (a second night Start refused), S7 the route reads the night Start. `--control` (after
+  `--with`): the old judge makes S5 fail.
+- `_shared/day-marker-task.night.test.mjs` (offline, 5): a day Start exactly as before; a night Start's title, 15 minutes,
+  route place, after-midnight night and sent record. On the pre-step-5 file the day test passes and the 4 night tests fail.
 - `scripts/checks/night_guard_ready.mjs [date]`: the gate before the guard date. It checks the needles in every deployed
   function, the completion job's run since its change, the switches, and the night visits whose Jobber time differs today.
 
 ## Undo
 
-Newest first: `2026-12-01_rollback_push_timeout_30s.sql`, then `2026-12-01_rollback_night_guard_events.sql` and
+Newest first: `2026-12-01_2100_calendar_visit_shift_columns_rollback.sql` (keeps the two view columns, makes them NULL),
+`2026-12-01_rollback_night_start.sql` (redeploy the three marker functions from before `158a1a97` first: they call
+`marker_shift_decide`), `2026-12-01_rollback_push_timeout_30s.sql`, then `2026-12-01_rollback_night_guard_events.sql` and
 `2026-12-01_rollback_night_guard_rules.sql` (redeploy the previous edge bodies first: they call these functions), then
 `docs/migrations/2026-12-01_rollback_night_chain_foundations.sql`, which drops all of it, and refuses while any other function or
 view calls it (undo later steps first).
