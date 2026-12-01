@@ -297,7 +297,9 @@ async function jobberSchedByGid(token: string, gid: string): Promise<JSched> {
   const d = await gql(token, `{ visit(id:"${gid}"){ startAt endAt allDay } }`)
   return d?.visit ?? null
 }
-const clockEt = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso))
+// Deno's ICU writes a narrow no-break space before AM/PM (U+202F; seen in the first [TEST] post), Node's a plain one: the
+// post says "9:40 PM" with a plain space, so a search for it in Slack finds it.
+const clockEt = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/[  ]/g, ' ')
 const dayLabel = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
 // Where Jobber has it, in the post's words: onto another stop's place, another time, another day, or no time.
 function whereInJobber(j: JSched, f: any): Where {
