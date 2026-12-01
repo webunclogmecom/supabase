@@ -133,7 +133,9 @@ async function runSync(): Promise<Record<string, unknown>> {
   }
   try {
     const { token, clientSecret } = await getCreds()
-    const today = new Date(); today.setUTCHours(0, 0, 0, 0); const afterIso = today.toISOString()
+    // From now minus 12 hours (Trello #255, plan section 6): UTC midnight is 7 PM ET, so a night route place placed
+    // earlier that evening (6:00 to 7:00 PM) fell outside this safety net once the UTC date turned.
+    const afterIso = new Date(Date.now() - 12 * 3600_000).toISOString()
 
     // Pull all materialized upcoming Jobber visits (startAt >= today), paginated.
     let visits: any[] = [], cursor: string | null = null, page = 0
