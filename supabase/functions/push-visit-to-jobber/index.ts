@@ -155,12 +155,16 @@ Deno.serve(async (req) => {
       const token = await getJobberToken(db);
       const d = await jobberGql(token, `{ visit(id:"${link.source_id}"){ startAt endAt } }`);
       jobberNow = { startAt: d?.visit?.startAt ?? null, endAt: d?.visit?.endAt ?? null };
+      // Trello #255: a visit in a night route is verified against its 15-minute PLACE, never its real time.
+      const { data: sl } = await db.rpc("fn_visit_jobber_slot", { p_visit_id: visitId });
+      const place: string | null = (Array.isArray(sl) ? sl[0] : sl)?.slot_start ?? null;
+      const expectStart: string | null = place ?? v.start_at;
       if (jobberNow.startAt) {
         const jET = etParts(new Date(jobberNow.startAt));
-        if (v.start_at) {
+        if (expectStart) {
           // timed visit: Jobber must hold our ET clock date AND clock time (minute precision,
           // the same comparison the drift reconciler's heal-verify uses)
-          const ourET = etParts(new Date(v.start_at));
+          const ourET = etParts(new Date(expectStart));
           verified = jET.date === ourET.date && jET.time.slice(0, 5) === ourET.time.slice(0, 5);
         } else {
           // all-day visit: Jobber's ET midnight on our visit_date

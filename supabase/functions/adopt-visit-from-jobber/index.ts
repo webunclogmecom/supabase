@@ -142,6 +142,18 @@ Deno.serve(async (req) => {
       ? { visit_date: e.date, start_at: null as string | null, end_at: null as string | null }
       : { visit_date: e.date, start_at: jStart, end_at: (d?.visit?.endAt ?? null) as string | null };
 
+    // ---- Trello #255 (plan section 6, G7 and Rule B): the database refuses both cases too; these answer in words. ----
+    const { data: guarded } = await db.rpc("fn_visit_guarded", { p_visit_id: visitId });
+    if (guarded === true) {
+      return json({ ok: false, error: "Night visits keep the Calendar's time. Change it in the Calendar." }, 409);
+    }
+    const { data: stale } = await db.rpc("fn_schedule_is_our_stale_send", {
+      p_visit_id: visitId, p_date: target.visit_date, p_start: target.start_at, p_end: target.end_at, p_all_day: target.start_at === null,
+    });
+    if (stale === true) {
+      return json({ ok: false, error: "Jobber is still showing a time the Calendar sent earlier. The Calendar's time is being sent again, nothing to take from Jobber." }, 409);
+    }
+
     // ---- write via the existing RPC. p_enforce_expected: refuse if the row moved since we read it
     //      (someone dragged it in the Calendar while this request was in flight) rather than clobber. ----
     // 🛑 THE `_as` VARIANT: records WHICH dispatcher clicked "Sync from Jobber". This adopts
