@@ -25,6 +25,14 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**Calendar: drag a task (a survey task included) like a visit (2026-12-01 about 11:30 AM ET, Trello #256 `bTfDONN0`)**
+- Fred: "yes, create the card and let's work on it". His picks: Day view by person, a drop in another person's lane = that
+  person replaces the one it came from; a survey task moved past its form's end = the link is EXTENDED; a task with no date
+  drags from To Be Scheduled onto a day; the chip moves at once and goes back if Jobber refuses.
+- Spec and defaults: `Building Apps/Ops Portal/docs/specs/2026-12-01-256-task-drag.md`. Both Calendars (portal first, then
+  the old Visit Calendar). The link rule is a database trigger, so it covers the drawer, the Client App and a move made in
+  Jobber too.
+
 **Calendar: a night shift view, and the Jobber night chain (2026-11-30 evening ET, Trello #255 `Htly7kE8`)**
 - Fred's answers (on the card): a night = 6 PM to 6 AM, filed under the evening it starts; Day and Week views; a switch between a night-shift and a day-shift view; for Diego and the office. Reference: Yannick's prototype `acb7f51c` (its night is 17:00 to 17:00 +1; Fred's 6 PM to 6 AM wins), "more advanced, good looking, better design and that it aligns with what we have".
 - Jobber (voice note): every visit of a night goes on the SHIFT date (a 2 AM Dec 2 visit sits on Dec 1), 15 minutes each, back to back, in the Calendar's route order; only the Start time is real ("I don't want gaps. I don't want the correct hours"). His 4 picks: night Start = first visit minus the drive from the yard, no 30-minute block (day shifts keep it); a chain that cannot fit the shift date slides earlier to end by 11:59 PM, the Start task's title carries the real time; at night only the Start goes to Jobber (Dump and End stay in the Calendar); a night visit moved or reordered in Jobber: the Calendar wins and the office is told (a driver change in Jobber works as today).
