@@ -141,6 +141,33 @@ ${kase('V2 a guarded visit surfaced by a drift run is not on the card; unguarded
     UPDATE public.app_config SET value = nd::text WHERE key = 'night_guard_from';
     s := s || (SELECT count(*)::integer FROM ops.v_calendar_push_health h WHERE h.visit_id = a AND h.issue = 'drift_surfaced');
     w := ARRAY[1, 0];`)}
+${kase('F1 fresh facts (G1): route place, stop, route; settled only when no push is pending and the last send is 2 minutes old', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); b := pg_temp.ncs_mk(${at('nd', '22:00')}, T);
+    UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';
+    UPDATE public.visits SET sync_state = 'pending' WHERE id = a;
+    s := ARRAY[((public.fn_night_guard_facts(b) ->> 'chained')::boolean)::integer, (public.fn_night_guard_facts(b) ->> 'stop')::integer,
+               jsonb_array_length(public.fn_night_guard_facts(b) -> 'route'), ((public.fn_night_guard_facts(b) ->> 'settled')::boolean)::integer];
+    UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b);
+    PERFORM public.fn_record_schedule_sent('visit', a, ${at('nd', '21:00')}, ${at('nd', '21:15')}, false, T);
+    s := s || ((public.fn_night_guard_facts(b) ->> 'settled')::boolean)::integer;
+    UPDATE sync.jobber_schedule_sent SET sent_at = now() - interval '5 minutes' WHERE entity_type = 'visit' AND entity_id = a;
+    s := s || ((public.fn_night_guard_facts(b) ->> 'settled')::boolean)::integer
+           || ((public.fn_night_guard_facts(b) ->> 'test')::boolean)::integer;
+    w := ARRAY[1, 2, 2, 0, 0, 1, 1];`)}
+${kase('E1 the Slack claim: a test event skipped unless asked; once only; the 2nd event of a night counts 2 and threads under the 1st post', `
+    INSERT INTO public.sync_log (sync_source, started_at, finished_at, status, details)
+    VALUES ('night_route_guard', now(), now(), 'attention', jsonb_build_object('shift_date', nd::text, 'vehicle_id', 3, 'test', true))
+    RETURNING id INTO a;
+    INSERT INTO public.sync_log (sync_source, started_at, finished_at, status, details)
+    VALUES ('night_route_guard', now(), now(), 'attention', jsonb_build_object('shift_date', nd::text, 'vehicle_id', 3, 'test', true))
+    RETURNING id INTO b;
+    s := ARRAY[(public.fn_night_route_slack_claim(a) ->> 'skip' = 'test_client')::integer,
+               (public.fn_night_route_slack_claim(a, true) ->> 'nth')::integer];
+    UPDATE public.slack_event_posts SET posted_at = now(), message_ts = '1700000000.000100' WHERE event_kind = 'night_route_guard' AND ref_id = a;
+    s := s || (SELECT (j ->> 'nth')::integer FROM public.fn_night_route_slack_claim(b, true) j)
+           || (public.fn_night_route_slack_claim(b, true) ->> 'skip' = 'already_claimed')::integer
+           || (public.fn_night_route_slack_claim(b, false, true) ->> 'thread_ts' = '1700000000.000100')::integer;
+    w := ARRAY[1, 1, 2, 1, 1];`)}
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT ' || jsonb_build_object('cases', r)::text;
 END $fx$;
 `
