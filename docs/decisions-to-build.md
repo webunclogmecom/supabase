@@ -35,6 +35,17 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 - **Built 2026-12-01 (step 1 of 3):** the rule, the page, the notes folder and the two commands, proven on old records.
   **Open:** step 2, one test with Fred; step 3, the first real use. Held by the session named Building Apps.
 
+**Survey task title = the client's name; the Calendar shows the address under it (2026-12-01, Trello #258 `80orzzwq`)**
+- Fred: "In Jobber have only the name, and in calendar have like a subtitle with the address in the next row", then "Yes,
+  rename the 20" and, on round 1 (local page `mockups/2026-12-01-intake-task-title.html`), "S2 W1, all defaults": a grey
+  line with a pin, on every task attached to a site.
+- **BUILT 2026-12-01:** Ops Portal `1d8bc18` live about 4:15 PM ET (Calendar line + Schedule survey title); old Client App
+  (Lovable, one file) live about 4:30 PM ET; the 17 open survey tasks dated Dec 1 or later renamed in Jobber with read-back
+  (title only), our copy through the 5-minute task poll (all 17 by 4:31 PM ET). Old Visit Calendar (Lovable) live about
+  4:40 PM ET.
+  No database change. Checks: the Schedule survey window on 112-YA with the save caught (new title), the live portal
+  before the publish as the control (old title).
+
 **Calendar: drag a task (a survey task included) like a visit (2026-12-01 about 11:30 AM ET, Trello #256 `bTfDONN0`)**
 - Fred: "yes, create the card and let's work on it". His picks: Day view by person, a drop in another person's lane = that
   person replaces the one it came from; a survey task moved past its form's end = the link is EXTENDED; a task with no date
