@@ -53,10 +53,11 @@ export const ENTITY_TYPE = "calendar_day_marker";
 const TITLES: Record<string, string> = { start: "Day Start", end: "Day End", dump: "Dump" };
 const INSTRUCTIONS = "Route marker from the UnclogMe Visit Calendar. Edit it there, not here.";
 const TASK_MINUTES = 30;          // the Task's visible extent on the crew's schedule
+const NIGHT_TASK_MINUTES = 15;    // #255 M8: a night Start is one 15-minute place of its night route
 const CLAIM_SECONDS = 120;        // longer than a saga, even with Jobber throttling
 const SAVE_BUDGET_MS = 90_000;    // no new Jobber write after this: the claim could be taken over at 120 s
 const MARKER_COLS = "id, marker_date, marker_type, minutes, dump_site, vehicle_id, employee_id, " +
-  "source_visit_id, eta_minutes, eta_computed_at, stale_reason";
+  "source_visit_id, eta_minutes, eta_computed_at, stale_reason, shift, shift_date";
 // What a patch may change (the RPC enforces the same list). A marker's type, truck and dump site are fixed.
 const PATCH_KEYS = ["marker_date", "minutes", "employee_id", "source_visit_id", "eta_minutes", "eta_computed_at"];
 export const CREATE_KEYS = ["marker_type", "marker_date", "minutes", "dump_site", "vehicle_id", "employee_id",
@@ -236,7 +237,7 @@ type Marker = {
   eta_minutes: number | null; eta_computed_at: string | null; stale_reason: string | null;
   gid: string | null;                       // the linked Jobber Task, from entity_source_links
 };
-type Want = { title: string; startAt: string; endAt: string; assignedTo: string[]; assignedSent: boolean };
+type Want = { title: string; startAt: string; endAt: string; assignedTo: string[]; assignedSent: boolean; night?: boolean };
 
 // Who is on this truck on this date? (legacy rows only: Fred, 2026-08-06, "assign it to whoever is on
 // that truck that day"). Returns Jobber user ids, possibly several, possibly none; null = the lookup FAILED.
@@ -313,10 +314,25 @@ async function describe(m: Record<string, any>, isEdit: boolean): Promise<{ ok: 
     return fail(400, "invalid_input",
       `There is no ${hh === 0 ? 12 : hh > 12 ? hh - 12 : hh}:${mm} ${hh < 12 ? "AM" : "PM"} on ${m.marker_date}: the clocks jump from 2:00 to 3:00 AM that morning. Pick another time.`);
   }
-  // 30 minutes is the marker's nominal block, a visible extent on the schedule rather than a sliver.
-  const endAt = new Date(new Date(startAt).getTime() + TASK_MINUTES * 60_000).toISOString();
+  // #255 step 5: a NIGHT Start (shift decided by ops.marker_shift_decide) is a 15-minute task titled with its real time; on
+  // a night the route is on, it sits at the route's first place (ops.fn_night_chain, asked "as if" the Start were at this
+  // minute, because a new Start's task is written before its row exists). Day markers are unchanged.
+  const night = m.shift === "night" && m.marker_type === "start";
+  let taskStart = startAt;
+  if (night && m.vehicle_id) {
+    const sd = (m.shift_date as string) ?? shiftDateOf(m);   // a new Start has no row yet, so no generated column
+    const offset = Math.round((Date.parse(`${m.marker_date}T00:00:00Z`) - Date.parse(`${sd}T00:00:00Z`)) / 86_400_000) * 1440;
+    const { data: rows, error: cErr } = await ops.rpc("fn_night_chain",
+      { p_shift_date: sd, p_vehicle_id: m.vehicle_id, p_as_if: { start_min: offset + m.minutes } });
+    if (cErr) return lookupFail("night route", cErr.message);
+    const place = ((rows ?? []) as Array<{ kind: string; slot_start: string }>).find((r) => r.kind === "start");
+    if (place?.slot_start) taskStart = new Date(place.slot_start).toISOString();
+  }
+  // 30 minutes is the marker's nominal block, a visible extent on the schedule rather than a sliver (15 at night).
+  const endAt = new Date(new Date(taskStart).getTime() + (night ? NIGHT_TASK_MINUTES : TASK_MINUTES) * 60_000).toISOString();
 
-  const label = TITLES[m.marker_type] ?? m.marker_type;
+  const hh = Math.floor(m.minutes / 60), mm = String(m.minutes % 60).padStart(2, "0");
+  const label = night ? `Night Start ${hh % 12 === 0 ? 12 : hh % 12}:${mm} ${hh < 12 ? "AM" : "PM"}` : (TITLES[m.marker_type] ?? m.marker_type);
   const title = [
     label,
     m.marker_type === "dump" && m.dump_site ? `- ${m.dump_site}` : null,
@@ -333,7 +349,7 @@ async function describe(m: Record<string, any>, isEdit: boolean): Promise<{ ok: 
   // Legacy truck rows: assignedTo is sent ONLY when we actually resolved someone. Sending [] on an edit
   // would strip an assignment a dispatcher may have set by hand in Jobber.
   const assignedSent = driverModel ? (resolved.length > 0 || isEdit) : resolved.length > 0;
-  return { ok: true, want: { title, startAt, endAt, assignedTo: resolved, assignedSent } };
+  return { ok: true, want: { title, startAt: taskStart, endAt, assignedTo: resolved, assignedSent, night } };
 }
 
 function taskInput(want: Want): Record<string, unknown> {
@@ -351,6 +367,10 @@ function verify(t: any, want: Want): string[] {
   if (t.title !== want.title) bad.push(`title (sent "${want.title}", Jobber has "${t.title}")`);
   if (!t.startAt || Math.abs(new Date(t.startAt).getTime() - new Date(want.startAt).getTime()) >= 60_000) {
     bad.push(`startAt (sent ${want.startAt}, Jobber has ${t.startAt})`);
+  }
+  // #255 M8: a night Start's 15 minutes are part of its route, so its end is read back too (day tasks as before).
+  if (want.night && (!t.endAt || Math.abs(new Date(t.endAt).getTime() - new Date(want.endAt).getTime()) >= 60_000)) {
+    bad.push(`endAt (sent ${want.endAt}, Jobber has ${t.endAt})`);
   }
   // When we asserted WHO the Task is for, the read-back must agree, as a set (2026-09-16).
   if (want.assignedSent) {
@@ -585,6 +605,34 @@ async function validate(t: Record<string, unknown>): Promise<Fail | null> {
   return null;
 }
 
+// The night a marker belongs to. shortcut: mirrors the generated column ops.calendar_day_markers.shift_date (a night marker
+// before noon is the evening before); it only pre-checks the slot, the unique index stays the guard. Change both together.
+function shiftDateOf(t: Record<string, unknown>): string {
+  const d = t.marker_date as string;
+  if (t.shift !== "night" || (t.minutes as number) >= 720) return d;
+  const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10);
+}
+
+// #255 step 5: the server decides a new Start's shift (and for a night Start its date, minute and first visit) before
+// anything is checked or sent to Jobber. While night_start_mode is 'off' the answer is always 'day', as before.
+async function decideShift(values: Record<string, unknown>): Promise<Record<string, unknown> | Fail> {
+  const { data, error } = await ops.rpc("marker_shift_decide", { p_values: values });
+  if (error) return lookupFail("shift", error.message);
+  const d = (data ?? {}) as Record<string, unknown>;
+  if (d.shift !== "night") return { ...values, shift: "day" };
+  return { ...values, shift: "night", marker_date: d.marker_date, minutes: d.minutes, source_visit_id: d.source_visit_id };
+}
+
+// #255 D15: the place Jobber confirmed for a night Start (the route reads a held Start's place from it). Best effort: the
+// task is already verified and committed, so a failure here is logged, never turned into a failed save.
+async function recordSent(markerId: number, want: Want, vehicleId: unknown): Promise<void> {
+  const { error } = await db.rpc("fn_record_schedule_sent", {
+    p_entity_type: ENTITY_TYPE, p_entity_id: markerId, p_start: want.startAt, p_end: want.endAt, p_all_day: false,
+    p_chain_vehicle_id: (vehicleId as number) ?? 0,
+  });
+  if (error) console.error(`[day-marker] sent record failed for marker ${markerId}: ${error.message}`);
+}
+
 // The marker that already holds the slot `t` would take (the two unique rules), other than `selfId`.
 async function findBlocking(t: Record<string, unknown>, selfId: number | null): Promise<Record<string, unknown> | null | Fail> {
   let q;
@@ -593,8 +641,10 @@ async function findBlocking(t: Record<string, unknown>, selfId: number | null): 
       .eq("marker_date", t.marker_date as string).eq("marker_type", t.marker_type as string).is("vehicle_id", null);
     q = t.employee_id == null ? q.is("employee_id", null) : q.eq("employee_id", t.employee_id as number);
   } else if (t.marker_type === "start" && t.vehicle_id != null) {
+    // #255 step 5: one Start per truck per SHIFT (the unique index is on shift_date, shift, vehicle_id), so a day Start and
+    // a night Start never block each other.
     q = ops.from("calendar_day_markers").select(MARKER_COLS)
-      .eq("marker_date", t.marker_date as string).eq("marker_type", "start").eq("vehicle_id", t.vehicle_id as number);
+      .eq("shift_date", shiftDateOf(t)).eq("shift", (t.shift as string) ?? "day").eq("marker_type", "start").eq("vehicle_id", t.vehicle_id as number);
   } else {
     return null;                              // Dump markers repeat freely
   }
@@ -664,7 +714,7 @@ async function updateHeld(token: string, jtRef: Ctx, id: number, patch: Record<s
   if (!cur) return fail(404, "not_found", MSG.gone);
   // Replace in place: the marker in the slot must still be the kind of marker the caller is replacing.
   if (slot && (slot.marker_type !== cur.marker_type || (slot.vehicle_id ?? null) !== cur.vehicle_id
-               || slot.marker_date !== cur.marker_date
+               || slot.marker_date !== cur.marker_date || ((slot.shift as string) ?? "day") !== ((cur.shift as string) ?? "day")
                || (cur.vehicle_id == null && (slot.employee_id ?? null) !== cur.employee_id))) {
     return fail(409, "changed_elsewhere", MSG.changed);
   }
@@ -713,6 +763,7 @@ async function updateHeld(token: string, jtRef: Ctx, id: number, patch: Record<s
     }
     return out;
   }
+  if (d.want.night) await recordSent(id, d.want, target.vehicle_id);
   return { ok: true, op: "update", outcome: c.outcome, marker_id: id, marker: c.marker, jobber_task: p.gid,
            jobber_changed: true, jobber_recreated: p.created && !!cur.gid };
 }
@@ -769,9 +820,10 @@ export async function saveMarker(req: SaveRequest): Promise<Ok | Fail> {
   try {
     // ---- a new marker: no claim, nothing else can reach it yet ------------------------------------
     if (req.op === "create" && req.replaceMarkerId == null) {
-      const values = req.values ?? {};
-      const bad = await validate(values);
+      const bad = await validate(req.values ?? {});
       if (bad) return bad;
+      const values = await decideShift(req.values ?? {});
+      if (isFail(values)) return values;
       const b = await findBlocking(values, null);
       if (isFail(b)) return b;
       if (b) return alreadyExists(b);
@@ -803,6 +855,7 @@ export async function saveMarker(req: SaveRequest): Promise<Ok | Fail> {
         return c;
       }
       const id = Number(c.marker?.id);
+      if (d.want.night) await recordSent(id, d.want, values.vehicle_id);
       return { ok: true, op: "create", outcome: "saved", marker_id: id, marker: c.marker, jobber_task: p.gid, jobber_changed: true };
     }
 
@@ -817,10 +870,14 @@ export async function saveMarker(req: SaveRequest): Promise<Ok | Fail> {
     try {
       if (req.op === "create") {
         // Replace IN PLACE: the marker in the slot takes the new values; same row, same Task.
-        const v = req.values ?? {};
-        res = await updateHeld(token, jt, req.replaceMarkerId!, Object.fromEntries(PATCH_KEYS.map((k) => [k, v[k] ?? null])),
-                               null, v);
-        if (res.ok) res = { ...res, op: "create", replaced_in_place: true };
+        const bad = await validate(req.values ?? {});
+        const v = bad ? bad : await decideShift(req.values ?? {});
+        if (isFail(v)) res = v;
+        else {
+          res = await updateHeld(token, jt, req.replaceMarkerId!, Object.fromEntries(PATCH_KEYS.map((k) => [k, v[k] ?? null])),
+                                 null, v);
+          if (res.ok) res = { ...res, op: "create", replaced_in_place: true };
+        }
       } else if (req.op === "update" && req.replaceMarkerId != null) {
         // A move onto an occupied slot: the marker there takes this one's values, then this one goes.
         // In that order, so a failure half-way loses nothing.
