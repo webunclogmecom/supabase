@@ -25,6 +25,16 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**Workspace: every session writes a "where I stopped" note before a usage limit, so the work can be continued from the note (2026-12-01 about 1:30 PM ET, Trello #257 `hLMQZtux`)**
+- Fred: "A1 B1 C1 D1, all defaults." and "that limit of 85% i hope it doesn't stops the work, it just starts creating the
+  notes". A session looks at the usage itself; from 85% of the week it writes its note and keeps working; from 90% it stops
+  at its next safe point. A turn cut by a limit is read back from the conversation record.
+- Workspace tooling only: no database object, no edge function, no app. The rule is part 0 of the workspace root
+  `CLAUDE.md`; the steps, the note's parts and the two small commands are in the workspace (`docs/two-accounts-switch.md`,
+  `handoffs/`), outside this repo.
+- **Built 2026-12-01 (step 1 of 3):** the rule, the page, the notes folder and the two commands, proven on old records.
+  **Open:** step 2, one test with Fred; step 3, the first real use. Held by the session named Building Apps.
+
 **Calendar: drag a task (a survey task included) like a visit (2026-12-01 about 11:30 AM ET, Trello #256 `bTfDONN0`)**
 - Fred: "yes, create the card and let's work on it". His picks: Day view by person, a drop in another person's lane = that
   person replaces the one it came from; a survey task moved past its form's end = the link is EXTENDED; a task with no date
