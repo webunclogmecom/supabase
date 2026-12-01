@@ -135,7 +135,7 @@ async function getJobberToken() {
 async function jobberVisit(token, gid) {
   const body = JSON.stringify({
     query: `query VisitState($id: EncodedId!) {
-      visit(id: $id) { id startAt endAt completedAt visitStatus }
+      visit(id: $id) { id startAt endAt allDay completedAt visitStatus }
     }`,
     variables: { id: gid },
   });
@@ -195,6 +195,7 @@ async function fetchDbCandidates() {
   return pg(`
     SELECT v.id, v.visit_status, v.completed_at, v.visit_date,
            v.start_at, v.end_at,
+           public.fn_visit_guarded(v.id) AS guarded,   -- Trello #255: a guarded night visit keeps the Calendar time
            esl.source_id AS jobber_gid
     FROM public.visits v
     JOIN public.entity_source_links esl
@@ -263,6 +264,16 @@ function dateEq(a, b) {
     // the trigger flips back → the ±1-day oscillation bug, 2026-07-09).
     const newVisitDate = operatingDateET(jbVisit.startAt);
     const dateDrift = newVisitDate && !dateEq(v.visit_date, newVisitDate);
+    // Trello #255 (plan section 6): a GUARDED night visit (Rule A), or a Jobber value that is the last one WE sent and not
+    // ours (Rule B), never has Jobber's schedule copied over ours: status and completed_at only. A completed night stop
+    // keeps its 15-minute place in Jobber for good, and this job must never copy that place over its real time.
+    let scheduleLocked = v.guarded === true;
+    if (!scheduleLocked && (startDrift || endDrift)) {
+      const lit = (x, t) => (x ? `'${x}'::${t}` : 'NULL');
+      const rows = await pg(`select public.fn_schedule_is_our_stale_send(${v.id}, ${lit(newVisitDate, 'date')}, ${lit(jbVisit.startAt, 'timestamptz')}, ${lit(jbVisit.endAt, 'timestamptz')}, ${jbVisit.allDay === true}) as stale`);
+      scheduleLocked = rows?.[0]?.stale === true;
+    }
+    if (scheduleLocked && (startDrift || endDrift)) console.log(`  visit ${v.id}: schedule kept (#255 guard), status and completed_at only`);
 
     if (statusDrift || completedDrift || startDrift || endDrift || dateDrift) {
       drift.push({
@@ -280,14 +291,14 @@ function dateEq(a, b) {
         const updates = [];
         if (statusDrift) updates.push(`visit_status='${newStatus}'`);
         if (completedDrift) updates.push(`completed_at=${jbVisit.completedAt ? `'${jbVisit.completedAt}'::timestamptz` : 'NULL'}`);
-        if (startDrift) updates.push(`start_at=${jbVisit.startAt ? `'${jbVisit.startAt}'::timestamptz` : 'NULL'}`);
-        if (endDrift) updates.push(`end_at=${jbVisit.endAt ? `'${jbVisit.endAt}'::timestamptz` : 'NULL'}`);
+        if (startDrift && !scheduleLocked) updates.push(`start_at=${jbVisit.startAt ? `'${jbVisit.startAt}'::timestamptz` : 'NULL'}`);
+        if (endDrift && !scheduleLocked) updates.push(`end_at=${jbVisit.endAt ? `'${jbVisit.endAt}'::timestamptz` : 'NULL'}`);
         // visit_date is derived from start_at by trg_aa_reconcile_operating_date.
         // Only ever CO-WRITE it with a start_at change (keeps the pair consistent in one
         // write). NEVER write visit_date standalone: that fires the trigger's date-drag
         // branch and shoves start_at ±1 day — the oscillation root cause.
-        if (dateDrift && startDrift) updates.push(`visit_date='${newVisitDate}'::date`);
-        else if (dateDrift && !startDrift) {
+        if (dateDrift && startDrift && !scheduleLocked) updates.push(`visit_date='${newVisitDate}'::date`);
+        else if (dateDrift && !startDrift && !scheduleLocked) {
           console.log(`  visit ${v.id} date-only drift (DB ${v.visit_date} vs ET ${newVisitDate}) with matching start_at — SKIPPED (trigger owns visit_date; a standalone write would date-drag start_at)`);
         }
         if (updates.length) {
