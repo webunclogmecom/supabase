@@ -126,7 +126,8 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   the two huddles of Nov 23 (Yan, Serena). Portal only: the old Planner keeps its Nov 23 version.
   **BUILT 2026-11-30**: database `2026-11-30_1700_page_survey_no_form_and_assignees` (Supabase `55d549e1`, applied 5:46 PM
   ET), portal `05b02fb`, published about 6:05 PM ET; live check `mockups/2026-11-30-planner-244-partb-src/build-check.mjs`
-  ALL PASS (24, the card's property 71 / form 1167 included). Open: Fred's own try ("Confirm with Fred" on the card).
+  ALL PASS (24, the card's property 71 / form 1167 included). Trello: moved to Testing / QA 2026-11-30 about 9:50 PM ET on
+  Fred's word ("move #244 to Testing / QA"), every item ticked. Yan and Serena have not used part B yet.
 
 **Monthly Report: send it by email from the app, as a PDF or the Excel file (2026-11-20, Trello #238 Mr437ii0)**
 - Diego (Slack, 2026-11-20 3:33 PM ET): send the Monthly Report by email from the platform, download it as a PDF, and the
