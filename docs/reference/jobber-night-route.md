@@ -6,10 +6,12 @@ hours"*). The Calendar keeps every visit's real time; Jobber gets the route. The
 below: `Building Apps/Ops Portal/docs/specs/2026-11-30-255-night-shift-view-plan.md` (sections 2, 4, 8 and 12). Fred's picks
 are in `docs/decisions-to-build.md` (#255).
 
-**State on 2026-12-01: build step 3 of 9 is done. Everything below exists in Prod, is switched OFF, and nothing reads it
-yet.** No edge function calls it, no view uses it, and Jobber still gets every visit's real date and time. Steps 4 (the
-protection and the Slack message) and 5 (the night Start) wire it in; step 6 tests the route on 112-YA in `test` mode;
-step 7 (go live) needs Fred's OK.
+**State on 2026-12-01 about 1:45 PM ET: build steps 1 to 4 of 9 are done, and everything is switched OFF.** No visit is in
+a route (`night_chain_mode` 'off'), no visit is guarded (`night_guard_from` ''), no night post is sent (`night_guard_slack`
+'off'), so Jobber still gets every visit's real date and time. Two things already act on every Calendar visit:
+`jobber-push-visit` writes the sent record after Jobber confirms a schedule, and Rule B (below) uses it. Next: step 5 (the
+night Start) and step 6 (the route on 112-YA in `test` mode). Setting the guard date and going live (step 7) need Fred's OK,
+and `scripts/checks/night_guard_ready.mjs` must pass first.
 
 ## The switches (`public.app_config`, changed only by migration)
 
@@ -17,7 +19,8 @@ step 7 (go live) needs Fred's OK.
 |---|---|---|
 | `night_chain_mode` | `off` (today), `test`, `on` | `off`: no route anywhere. `test`: a route only when every visit in it is a 112-YA visit. `on`: every night from `night_chain_from` |
 | `night_chain_from` | `''` or a date | the first shift date sent as a route in `on` mode (`''` = no limit) |
-| `night_guard_from` | `''` or a date | from step 4: the first shift date whose night visits Jobber may not re-time in our database |
+| `night_guard_from` | `''` or a date | the first shift date whose night visits are GUARDED (Rule A); never moved back |
+| `night_guard_slack` | `off` (today), `test`, `on` | the office's post when a night visit is put back. `test`: 112-YA events only, marked [TEST]. Off: the event is logged in `sync_log` only |
 
 ## The objects
 
@@ -31,6 +34,32 @@ step 7 (go live) needs Fred's OK.
 
 Minutes count from 12:00 AM ET of the shift date: 1180 is 7:40 PM, 1424 is 11:44 PM, 1590 is 2:30 AM the next morning.
 Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so none falls in a clock-change hour.
+
+## The guard (step 4): two rules, one place each
+
+- **Rule A, `public.fn_visit_guarded(visit)`:** Calendar-owned, timed, night, shift date on or after `night_guard_from`.
+  Jobber's time is never copied over ours, whatever the status or the mode (it stays after completion and after the kill
+  switch). Readers: the adopt function, the drift run, the completion job, `jobber-push-visit` (a guarded finished visit keeps
+  Jobber's time), the push-health card, and the "Use Jobber's schedule" button ("Night visits keep the Calendar's time.
+  Change it in the Calendar."). Granted to `authenticated` because the push-health view calls it.
+- **Rule B, `public.fn_schedule_is_our_stale_send(visit, date, start, end, all_day)`:** Jobber holds the LAST schedule we sent
+  (`sync.jobber_schedule_sent`, minute precision; all-day at ET midnight, the instant Jobber reports) and it differs from what
+  we would send now. That is our own late write: never adopted, never filled into an empty hour, re-sent instead. Applies to
+  every Calendar-owned visit, switch or no switch.
+- **Every path from Jobber to our times** (plan section 6):
+  - `adopt_visit_schedule_from_jobber` refuses A and B.
+  - The drift run (`sync-jobber-visit-drift` v55) checks B first and only ever puts A (and route) visits back: fresh facts
+    (`fn_night_guard_facts`), a settled night, two live reads, the event row (`sync_log`, `night_route_guard`) first, the put
+    back and its read-back, then the post through `fn_night_route_slack_claim`. It never adopts or cards a visit whose push is
+    in flight, and compares a route visit with its place.
+  - `webhook-jobber` v155 never fills an empty hour with B, and fills only while ours is still empty.
+  - The completion job keeps the schedule of A and B (status and `completed_at` only).
+  - The Keep button verifies a route visit against its place; the drawer save writes the sent record.
+  - The upcoming-visits poll starts 12 hours back; both push requests wait 30 s.
+- **The post's words** live in `supabase/functions/_shared/night-route-message.ts`, every shape tested: Diego tagged from 7 AM
+  to 10 PM ET only (pick D3); a test marked [TEST] and tagging nobody; later events of a night in the first post's thread.
+- **Not built yet:** the two health items (a night post missing after 15 minutes; a route visit whose sent record differs from
+  its place for 45 minutes), and P14 (a route visit's drawer save sends its place). Both are needed before the route goes live.
 
 ## Rules worth knowing before changing anything
 
@@ -61,7 +90,18 @@ Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so non
 - The migrations' own VERIFY blocks run the pure cases (1 to 8, 10, 11, 13, a sweep, the shift boundaries) and refuse two
   broken copies (no slide, no overflow).
 
+- `scripts/checks/night_guard_paths.mjs`: Rules A and B on the adopt function, the drift candidates, the push-health card, the
+  fresh facts and the Slack claim, 11 cases on 112-YA, rolled back. `--control` puts the old adopt function and view back: A1,
+  B1, B2 and V2 must fail.
+- Offline tests with the previous body as the control (`HANDLER_SOURCE=<old index.ts>`): `jobber-push-visit/night-route.test.mjs`
+  (9; the v85 body fails 7), `sync-jobber-visit-drift/night-guard.test.mjs` (7; the v54 body fails 7),
+  `_shared/night-route-message.test.mjs` (11 shapes).
+- `scripts/checks/night_guard_ready.mjs [date]`: the gate before the guard date. It checks the needles in every deployed
+  function, the completion job's run since its change, the switches, and the night visits whose Jobber time differs today.
+
 ## Undo
 
-`docs/migrations/2026-12-01_rollback_night_chain_foundations.sql` drops all of it, and refuses while any other function or
+Newest first: `2026-12-01_rollback_push_timeout_30s.sql`, then `2026-12-01_rollback_night_guard_events.sql` and
+`2026-12-01_rollback_night_guard_rules.sql` (redeploy the previous edge bodies first: they call these functions), then
+`docs/migrations/2026-12-01_rollback_night_chain_foundations.sql`, which drops all of it, and refuses while any other function or
 view calls it (undo later steps first).
