@@ -1040,13 +1040,28 @@ async function handleVisit(numericId: string, topic: string): Promise<{ entity_i
       // them to an hour in Jobber; fill-if-empty captures that without clobbering a
       // Calendar-set time (an already-timed visit's re-time or date move stays the */30
       // drift reconciler's job). Same value flows back via the push -> Jobber unchanged.
-      if (existing.start_at == null && v.allDay === false && v.startAt) {
-        compRow.start_at = v.startAt
-        compRow.end_at = v.endAt ?? null
+      // Trello #255 (plan section 6, Rule B): never fill our empty hour with the last time WE sent. A night stop dragged
+      // to Anytime leaves its 15-minute route place in Jobber until the push lands; that is our own stale write, not an
+      // hour Diego chose. A real hour typed in Jobber is still taken. If the rule cannot be read, nothing is filled.
+      let fillHour = existing.start_at == null && v.allDay === false && !!v.startAt
+      if (fillHour) {
+        const { data: stale, error: staleErr } = await supabase.rpc('fn_schedule_is_our_stale_send', {
+          p_visit_id: entityId, p_date: null, p_start: v.startAt, p_end: v.endAt ?? null, p_all_day: false })
+        if (staleErr || stale === true) {
+          fillHour = false
+          console.log(`[handleVisit] visit ${entityId}: Jobber's hour is our own last send (or unreadable), not filled`)
+        }
       }
       if (Object.keys(compRow).length > 0) {
         const { error } = await supabaseJobber.from('visits').update(compRow).eq('id', entityId)
         if (error) throw new Error(`Visit completion/hour-sync failed: ${error.message}`)
+      }
+      // The fill is its own update, applied only while our hour is STILL empty (#255): a time set in the Calendar
+      // between our read above and this write is never overwritten.
+      if (fillHour) {
+        const { error } = await supabaseJobber.from('visits').update({ start_at: v.startAt, end_at: v.endAt ?? null })
+          .eq('id', entityId).is('start_at', null)
+        if (error) throw new Error(`Visit hour fill failed: ${error.message}`)
       }
       // Stage 2 (2026-06-27): mirror Jobber's crew into visit_team so the Calendar drawer
       // shows the real driver (these DB-mastered supabase_cron/calendar visits are exactly
