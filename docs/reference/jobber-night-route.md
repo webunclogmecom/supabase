@@ -56,6 +56,11 @@ Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so non
   - The completion job keeps the schedule of A and B (status and `completed_at` only).
   - The Keep button verifies a route visit against its place; the drawer save writes the sent record.
   - The upcoming-visits poll starts 12 hours back; both push requests wait 30 s.
+- **Proven live once (Fred: "yes, test post", 2026-12-01 about 2:13 PM ET):** migration `_1900` guarded the test night Fri
+  2027-01-29 (no real night visit) and set the post to `test`; a 112-YA visit moved by hand in Jobber to 9:40 PM was put back
+  to 9:00 PM by one drift run (event `sync_log` 185186, verified, nothing adopted), and the post reached #apps-notifications
+  as "Visit Calendar", [TEST], tagging nobody. `_1910` switched both off again about 4 minutes later; the visit was removed.
+  Deno writes a narrow no-break space before AM/PM; the drift run (v56) turns it into a plain space.
 - **The post's words** live in `supabase/functions/_shared/night-route-message.ts`, every shape tested: Diego tagged from 7 AM
   to 10 PM ET only (pick D3); a test marked [TEST] and tagging nobody; later events of a night in the first post's thread.
 - **Not built yet:** the two health items (a night post missing after 15 minutes; a route visit whose sent record differs from
