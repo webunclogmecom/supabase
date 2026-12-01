@@ -25,6 +25,16 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**Workspace: Fred reads the memory notes and these docs in Obsidian; Graphify not now; the rules files get their own card (2026-12-02 about 12:00 AM ET)**
+- Fred, on the research page of 2026-12-01: "A1 B2 C1 E1, all defaults" (D, Yan's side, set aside: "not right now").
+  B2 = Obsidian opens the REAL folders (the root memory folder and this repo's `docs/`), not a copy.
+- **Built 2026-12-02:** `.obsidian/` is in each repo's local `.git/info/exclude` (never committed; this repo is public), a user
+  settings deny rule stops every Claude session editing any `.obsidian/` (tested: both writes refused), and each folder's
+  `.obsidian/app.json` opens notes in Reading view. Workspace tooling only: no database object, no app.
+- **Open:** Fred installs Obsidian (`winget install --id Obsidian.Obsidian -e`) and opens the two folders with "Open folder
+  as vault". Graphify: Trello #260 `0fQxALNn` (look again from Mar 1, 2027). Rules files: Trello #261 `rgu8ys5y` (Ideas &
+  Backlog, worked only when Fred picks it).
+
 **Workspace: every session writes a "where I stopped" note before a usage limit, so the work can be continued from the note (2026-12-01 about 1:30 PM ET, Trello #257 `hLMQZtux`)**
 - Fred: "A1 B1 C1 D1, all defaults." and "that limit of 85% i hope it doesn't stops the work, it just starts creating the
   notes". A session looks at the usage itself; from 85% of the week it writes its note and keeps working; from 90% it stops
