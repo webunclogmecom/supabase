@@ -21,6 +21,7 @@
  "pg_cron | calendar-task-poll | 1-59/5 * * * *",
  "pg_cron | call-first-reminder | 0 15,16 * * *",
  "pg_cron | city-email-sweep | 7 * * * *",
+ "pg_cron | cron-history-trim | 47 * * * *",
  "pg_cron | daily-cleanup | 0 3 * * *",
  "pg_cron | db-backup-health | 25 13 * * *",
  "pg_cron | derm-required-rederive | 20 7 * * *",

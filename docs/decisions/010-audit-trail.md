@@ -31,8 +31,16 @@ Implement a **three-layer audit trail** on Prod:
 Captures statement-level activity that triggers can't see: DDL (CREATE/ALTER/DROP), role/permission grants, function executions, bulk writes. Output goes to Supabase Logs.
 
 Configured at the **role level** (Supabase recommendation):
-- `authenticator`: `ddl, role, function, write`
-- `service_role`: `ddl, role, function, write, misc`
+- `authenticator`: `ddl, role, write` (until 2026-12-02 also `function`)
+- `service_role`: `ddl, role, write, misc` (until 2026-12-02 also `function`)
+- both: `log_statement_once = on` since 2026-12-02 (a statement's text is written once, not again per sub-statement)
+
+🛑 **Since 2026-12-02 (`2026-12-02_2000_db_upkeep_pgaudit_idle_tx_cron_trim`, Fred's pick C1) function calls are NOT
+logged.** Measured that day: the `function` class wrote 1,109,062 lines and 566 MB of the Postgres log in 24 hours, 96%
+of it, one line per helper call with the whole query text, even once per row inside a view (derm._img_etag 311,948 lines,
+ops.fn_visit_pump_kinds 157,360, public.fn_request_gate 99,456 on Dec 1). The planned "bounded by role-scoping" volume
+below did not hold, logs were 28.95 GB in 30 days, and the database server writes every line while it works. Nothing in
+this ADR's purpose needs them: row changes are layer 2, and writes, DDL and role changes are still logged here.
 - `postgres`: `ddl, role`
 - `anon`: **not logged** (would flood logs with Field Portal customer reads)
 

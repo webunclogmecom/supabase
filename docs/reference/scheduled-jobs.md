@@ -1,7 +1,7 @@
 # Scheduled jobs
 
 > **Generated, do not edit by hand.** Written by `node scripts/checks/timed-jobs-inventory.mjs --write`,
-> generated on 2026-12-02 12:54 ET. Re-run it after any schedule change and commit the result.
+> generated on 2026-12-02 15:58 ET. Re-run it after any schedule change and commit the result.
 > A printout: [a daily GitHub job](https://github.com/webunclogmecom/supabase/blob/main/.github/workflows/scheduled-jobs-doc-drift.yml) runs `--check` (runtime, job name
 > and schedule) against the record [scripts/checks/scheduled-jobs.json](https://github.com/webunclogmecom/supabase/blob/main/scripts/checks/scheduled-jobs.json), not this page,
 > and, on every run while they differ, fails and posts the differences to #viktor-supabase.
@@ -34,6 +34,7 @@ Background: [timed jobs on Railway](https://github.com/webunclogmecom/supabase/b
 | pg_cron | calendar-task-poll | `1-59/5 * * * *` | interval, same in ET | `public.fn_request_calendar_task_poll`, edge fn `poll-calendar-tasks` | `cron.job_run_details` jobid 31 |
 | pg_cron | call-first-reminder | `0 15,16 * * *` | 11:00, 12:00 EDT / 10:00, 11:00 EST | `public.fn_request_call_first_reminder`, edge fn `call-first-reminder` | `cron.job_run_details` jobid 163 |
 | pg_cron | city-email-sweep | `7 * * * *` | hourly at :07, same in ET | `public.fn_request_city_email_sweep`, edge fn `send-derm-email` | `cron.job_run_details` jobid 33 |
+| pg_cron | cron-history-trim | `47 * * * *` | hourly at :47, same in ET | `in` | `cron.job_run_details` jobid 195 |
 | pg_cron | daily-cleanup | `0 3 * * *` | 23:00 EDT / 22:00 EST | `public.fn_daily_cleanup` | `cron.job_run_details` jobid 125 |
 | pg_cron | db-backup-health | `25 13 * * *` | 09:25 EDT / 08:25 EST | `public.log_db_backup_health` | `cron.job_run_details` jobid 124 |
 | pg_cron | derm-required-rederive | `20 7 * * *` | 03:20 EDT / 02:20 EST | `public.rederive_visits_derm_required` | `cron.job_run_details` jobid 6 |
@@ -99,4 +100,4 @@ Background: [timed jobs on Railway](https://github.com/webunclogmecom/supabase/b
 | GitHub | `scheduled-jobs-doc-drift.yml` | `40 11 * * *` | 07:40 EDT / 06:40 EST | `scripts/checks/timed-jobs-inventory.mjs` | Actions history (`gh run list -w scheduled-jobs-doc-drift.yml`) |
 | GitHub | `weekly-dedup-audit.yml` | `0 14 * * 0` | Sun 10:00 EDT / Sun 09:00 EST | `scripts/sync/weekly_dedup_audit.js` | Actions history (`gh run list -w weekly-dedup-audit.yml`) |
 
-Totals: pg_cron 62 (0 paused), Railway 3, GitHub 9 schedules in 9 workflows.
+Totals: pg_cron 63 (0 paused), Railway 3, GitHub 9 schedules in 9 workflows.

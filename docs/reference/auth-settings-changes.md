@@ -10,6 +10,21 @@ newest first. The Auth settings are not in any migration and have no audit trail
 3. PATCH only those keys. Then read every setting again and compare: only the named keys may differ.
 4. Check Auth health (`/v1/projects/{ref}/health?services=auth`), and whatever the change touches.
 
+## 2026-12-02 · Leaked password protection on (the Supabase check, default "leaked-pw")
+
+Fred, on `mockups/2026-12-02-supabase-check.html`: "A1 B1 C1 D1 E1 F1 G1 H1, all defaults" (the default: "Turn on leaked
+password protection for staff sign-ins", listed by the security advisor). Applied about 4:05 PM ET.
+
+| key | before | after |
+|---|---|---|
+| `password_hibp_enabled` | `false` | `true` |
+
+- Checked: PATCH 200; read back `password_min_length` 8, `sessions_timebox` 720, `sessions_inactivity_timeout` 168,
+  `disable_signup` true, unchanged. ⚠ Only those keys were compared, not the whole set, and no full copy went to
+  `backups/` first (step 1 above was skipped): a one-key change, but the next change should follow the steps.
+- Effect: a NEW password (sign-up, reset, change) that appears in a known leak is refused; existing passwords keep working.
+- Undo: PATCH `{"password_hibp_enabled": false}`.
+
 ## 2026-11-04 · Ops Portal hosts on the redirect allow-list (Trello #161)
 
 Fred: *"I want a monolith. I want everything merged."* Applied about 21:45 ET, before any DNS change. Plan `Building Apps/Ops Portal/docs/specs/2026-11-04-phase-0-1-ground-and-shell.md`. Added both forms, because `/**` does not match a bare origin.
