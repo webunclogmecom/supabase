@@ -150,7 +150,10 @@ const rpcDb = createClient(SUPABASE_URL, SERVICE_KEY, {
 });
 
 const ENTITY_TYPE = "calendar_task";
-const PAGE = 100;                       // Jobber's measured hard cap; asking for more is silently 100
+// The instructions every route marker's Jobber Task carries: INSTRUCTIONS in _shared/day-marker-task.ts, copied (importing that
+// module would build its clients here). _shared/day-marker-task.night.test.mjs fails if the two differ.
+const MARKER_INSTRUCTIONS = "Route marker from the UnclogMe Visit Calendar. Edit it there, not here.";
+const PAGE = 100;                      // Jobber's measured hard cap; asking for more is silently 100
 const MAX_PAGES = 60;                   // 6,000 tasks. A runaway cursor must end, loudly.
 const REOPEN_WINDOW_DAYS = 30;          // how far back a completed task stays watched (see below)
 const DELETE_CAP = 10;                  // mirrored deletions per cycle; the rest wait (section 4)
@@ -821,6 +824,10 @@ Deno.serve(async (req) => {
     for (const [gid, node] of discovered) {
       if (allTaskGids.has(gid) || taskByGid.has(gid)) continue;
       if (markerGids.has(gid)) { discoveredMarkers++; continue; }
+      // #255 (2026-12-02): a route marker's own Task seen BEFORE its marker link is written (a night Start's saga links it
+      // only after it re-sends the route) is still never a Calendar task: every marker Task carries this exact text.
+      // Before, it was imported as a second card beside the green Start chip (task 530, Fred: "just keep the green one").
+      if (String(node?.instructions ?? "").trim() === MARKER_INSTRUCTIONS) { discoveredMarkers++; continue; }
       if (discoveredNew >= DISCOVERY_CAP) { discoveredSkippedCap++; continue; }
       const d = derive(node);
       if (d === null) { errors.push(`discovery: ${gid} not representable (blank title or unreadable date); skipped`); continue; }

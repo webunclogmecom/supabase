@@ -13,6 +13,8 @@
 // Places are minutes from 12:00 AM of the shift date: 1180 = 7:40 PM, 1424 = 11:44 PM, 1590 = 2:30 AM the next morning.
 // Pure arithmetic cases (1 to 8, 13, 22 sweep) are also in the migration's own VERIFY; here they run on real visit rows.
 // Not here yet: 20 (a Start placed from its drive time: step 5), 23 to 25 (ripple and day Start: later steps).
+// Since 2026-12-02_1300 (Fred, after his clicks: "Visits at their own time") the stops begin at the first stop's real time and
+// the Start keeps its own minute in front (case 1 changed; 26 to 29 added). On the older body 1, 26, 27, 28 and 29 FAIL.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -54,6 +56,9 @@ END $f$;
 CREATE FUNCTION pg_temp.ncs_slot(p_id bigint, p_asif jsonb DEFAULT NULL) RETURNS integer LANGUAGE sql AS $f$
   SELECT (extract(epoch FROM ((s.slot_start AT TIME ZONE 'America/New_York') - s.shift_date::timestamp)) / 60)::integer
   FROM public.fn_visit_jobber_slot(p_id, p_asif) s $f$;
+CREATE FUNCTION pg_temp.ncs_start(p_asif jsonb) RETURNS integer LANGUAGE sql AS $f$
+  SELECT (extract(epoch FROM ((z.slot_start AT TIME ZONE 'America/New_York') - date '2026-12-19'::timestamp)) / 60)::integer
+  FROM ops.fn_night_chain(date '2026-12-19', 3, p_asif) z WHERE z.kind = 'start' $f$;
 CREATE FUNCTION pg_temp.ncs_sent(p_id bigint, p_day date, p_min integer, p_chain bigint) RETURNS void LANGUAGE sql AS $f$
   SELECT public.fn_record_schedule_sent('visit', p_id, (p_day + make_interval(mins => p_min)) AT TIME ZONE 'America/New_York',
     (p_day + make_interval(mins => p_min + 15)) AT TIME ZONE 'America/New_York', false, p_chain) $f$;
@@ -84,8 +89,25 @@ ${kase('1 Fred example: Start 7:40 PM, visits from 8:00 PM', `
     a := pg_temp.ncs_mk(${at('nd', '20:00')}, T); b := pg_temp.ncs_mk(${at('nd', '21:00')}, T);
     c := pg_temp.ncs_mk(${at('nd', '22:00')}, T); d := pg_temp.ncs_mk(${at('nd', '23:00')}, T);
     q := '{"start_min":1180}';
-    s := ARRAY[pg_temp.ncs_slot(a, q), pg_temp.ncs_slot(b, q), pg_temp.ncs_slot(c, q), pg_temp.ncs_slot(d, q)];
-    w := ARRAY[1195, 1210, 1225, 1240];`)}
+    s := ARRAY[pg_temp.ncs_start(q), pg_temp.ncs_slot(a, q), pg_temp.ncs_slot(b, q), pg_temp.ncs_slot(c, q), pg_temp.ncs_slot(d, q)];
+    w := ARRAY[1180, 1200, 1215, 1230, 1245];   -- since 2026-12-02: the stops from 8:00 PM, the Start at 7:40 PM`)}
+${kase('26 Fred 12-02 clicks: Start 8:32 PM, stops 9:00 / 9:30 / 10:00 PM: the stops at 9:00, 9:15, 9:30, the Start at 8:32', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); b := pg_temp.ncs_mk(${at('nd', '21:30')}, T); c := pg_temp.ncs_mk(${at('nd', '22:00')}, T);
+    q := '{"start_min":1232}';
+    s := ARRAY[pg_temp.ncs_start(q), pg_temp.ncs_slot(a, q), pg_temp.ncs_slot(b, q), pg_temp.ncs_slot(c, q)]; w := ARRAY[1232, 1260, 1275, 1290];`)}
+${kase('27 a drive under 15 minutes: Start 8:50 PM, stop 9:00 PM: the Start ends by the stop, at 8:45', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T);
+    q := '{"start_min":1250}';
+    s := ARRAY[pg_temp.ncs_start(q), pg_temp.ncs_slot(a, q)]; w := ARRAY[1245, 1260];`)}
+${kase('28 a Start before 6 PM is a route: Start 5:40 PM, stop 6:10 PM', `
+    a := pg_temp.ncs_mk(${at('nd', '18:10')}, T);
+    q := '{"start_min":1060}';
+    s := ARRAY[pg_temp.ncs_start(q), pg_temp.ncs_slot(a, q)]; w := ARRAY[1060, 1090];`)}
+${kase('29 Start sent 8:32 and stop A finished: B and C keep the places they were sent (9:15, 9:30), not pulled onto the Start', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); b := pg_temp.ncs_mk(${at('nd', '21:30')}, T); c := pg_temp.ncs_mk(${at('nd', '22:00')}, T);
+    PERFORM pg_temp.ncs_sent(b, nd, 1275, T); PERFORM pg_temp.ncs_sent(c, nd, 1290, T); PERFORM pg_temp.ncs_done(a, nd, 1260, T);
+    q := '{"start_min":1232,"start_sent_min":1232}';
+    s := ARRAY[pg_temp.ncs_slot(b, q), pg_temp.ncs_slot(c, q)]; w := ARRAY[1275, 1290];`)}
 ${kase('2 no Start, 3 visits from 8:30 PM', `
     a := pg_temp.ncs_mk(${at('nd', '20:30')}, T); b := pg_temp.ncs_mk(${at('nd', '21:30')}, T); c := pg_temp.ncs_mk(${at('nd', '22:30')}, T);
     s := ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_slot(b), pg_temp.ncs_slot(c)];
@@ -209,7 +231,8 @@ ${kase('22 every real route next 60 days, switch on: start before end, increasin
                                      FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL) z WHERE z.pending) y WHERE y.prev >= y.slot_start)
            OR (SELECT count(z.slot_start) <> count(DISTINCT z.slot_start) FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL) z)
            OR EXISTS (SELECT 1 FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL) z WHERE z.pending
-                        AND (z.slot_start < (g.shift_date + time '18:00') AT TIME ZONE 'America/New_York'
+                        -- a Start may sit before 6 PM at its own real minute since 2026-12-02 (case 28); a stop may not
+                        AND ((z.kind <> 'start' AND z.slot_start < (g.shift_date + time '18:00') AT TIME ZONE 'America/New_York')
                           OR z.slot_end > (g.shift_date + time '23:59') AT TIME ZONE 'America/New_York')) THEN
           bad := bad + 1;
         END IF;

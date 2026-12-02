@@ -163,3 +163,16 @@ test('M10: a night Start cannot be placed once a stop of its night is finished; 
   assert.match(r.message, /already finished/)
   assert.equal(calls.created, null)
 })
+
+// #255 (2026-12-02): poll-calendar-tasks imported a night Start's own Task as a Calendar task (task 530) because it ran before
+// the marker link was written. It now knows a marker Task by its instructions, so its copy of the text must equal this module's.
+//   POLL_SOURCE=<older poll-calendar-tasks/index.ts> node --test ...   the control: the poll before the fix FAILS.
+test('the task poll never imports a marker Task: same instructions text, skipped before the import', () => {
+  const ours = /const INSTRUCTIONS = "([^"]+)";/.exec(source)?.[1]
+  const poll = readFileSync(process.env.POLL_SOURCE || new URL('../poll-calendar-tasks/index.ts', import.meta.url), 'utf8')
+  assert.ok(ours, 'INSTRUCTIONS not found in day-marker-task.ts')
+  assert.equal(/const MARKER_INSTRUCTIONS = "([^"]+)";/.exec(poll)?.[1], ours)
+  const discovery = poll.slice(poll.indexOf('for (const [gid, node] of discovered)'), poll.indexOf('fn_record_calendar_task", { p, p_actor_email: null });   // machine actor, NO DEFAULT\n', poll.indexOf('for (const [gid, node] of discovered)')))
+  assert.match(discovery, /node\?\.instructions[^\n]*=== MARKER_INSTRUCTIONS\) \{ discoveredMarkers\+\+; continue; \}/)
+  assert.ok(discovery.indexOf('MARKER_INSTRUCTIONS') < discovery.indexOf('discoveredNew >= DISCOVERY_CAP'), 'the skip must come before the import')
+})

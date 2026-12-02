@@ -115,14 +115,14 @@ ${kase('S6 a day Start and a night Start on one truck and date; a second night S
     EXCEPTION WHEN unique_violation THEN s := s || 1;
     END;
     w := ARRAY[1, 1];`)}
-${kase('S7 the route reads the real night Start: its place first, the visit after', `
+${kase('S7 the route reads the real night Start: its place first, the visit at its own time (since 2026-12-02_1300)', `
     a := pg_temp.ncs_mk(((nd) + time '21:20') AT TIME ZONE 'America/New_York', T);
     mk := ${mkStart(1260, 'night', 'gid-nsc-5')};
     UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';
     s := ARRAY(SELECT (extract(epoch FROM ((z.slot_start AT TIME ZONE 'America/New_York') - nd::timestamp)) / 60)::integer
                  FROM ops.fn_night_chain(nd, T, NULL) z ORDER BY (z.kind = 'start') DESC, z.stop_no)
          || ARRAY(SELECT (z.item_id = mk)::integer FROM ops.fn_night_chain(nd, T, NULL) z WHERE z.kind = 'start');
-    w := ARRAY[1260, 1275, 1];`)}
+    w := ARRAY[1260, 1280, 1];   -- Start 9:00 PM, the 9:20 PM visit at 9:20 (Fred 12-02: "Visits at their own time"; was 1275)`)}
 ${kase('S8 a night whose first visit is 12:20 AM, drive 30: the Start is 11:50 PM the evening before, whatever date the page sends', `
     a := pg_temp.ncs_mk(((nd + 1) + time '00:20') AT TIME ZONE 'America/New_York', T);
     s := ARRAY(SELECT x.block_minutes FROM ops.start_first_visit(nd + 1, T) x);

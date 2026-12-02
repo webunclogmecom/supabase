@@ -12,7 +12,9 @@
 //   recompute  a DERIVED Start flagged 'first visit changed': minute = the first visit's ET minute - ETA
 //              from the depot (ops.v_depot) - 30, and that visit's driver, exactly as the Calendar's Recompute (13p).
 //              The minute is planned in SQL (ops.apply_start_heal with p_dry_run); this function only
-//              fetches the ETA.
+//              fetches the ETA. A typed Start heals too since 2026-11-30 (#245). A NIGHT Start since 2026-12-02
+//              (#255, 2026-12-02_1300): its night's first visit minus the ETA, no 30, possibly on the other date
+//              of its night (apply returns to_marker_date, sent in the patch only when it changes).
 // 🛑 JOBBER FIRST (2026-09-24_2100, Fred: "that it first confirms the data was changed in jobber being
 // reflected in the app/db"). Every heal goes through saveMarker() in ../_shared/day-marker-task.ts, the
 // same saga as a person's save: claim the marker, change the Task, read it back, then commit through
@@ -134,7 +136,9 @@ async function healOne(r: Candidate, eta: number | null): Promise<Record<string,
     save = await saveMarker({
       op: "update", markerId: r.marker_id, holder: "heal-day-starts",
       patch: { minutes: pl.to_minutes, employee_id: pl.to_employee_id, source_visit_id: r.first_visit_id,
-               eta_minutes: eta, eta_computed_at: new Date().toISOString() },
+               eta_minutes: eta, eta_computed_at: new Date().toISOString(),
+               // #255 (2026-12-02): a NIGHT Start follows its first visit and may move to the other date of its night
+               ...(pl.to_marker_date && pl.to_marker_date !== r.marker_date ? { marker_date: pl.to_marker_date } : {}) },
       heal: { kind: "recompute", first_visit_id: r.first_visit_id, first_start_at: r.first_start_at,
               driver_id: r.driver_id, eta_minutes: eta },
     });
