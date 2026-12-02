@@ -25,6 +25,10 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**Ops Portal: the sidebar's collapse button moves INTO the sidebar, and the night switch moves to the filter row (2026-12-02 about 3:20 PM ET)**
+- Fred, with three pictures: *"1st image, lets move these tabs to where the 2nd image is pointing at."* and *"3rd image, move the collapse sidebar icon to be in the sidebar, see how that works usually in the sidebars that have them inside and make a mockup for me to decide"*; on the round page `mockups/2026-12-02-sidebar-collapse.html` (local): **"go with T1 and all defaults"**.
+- TO BUILD (the session named Supabase, the only one that builds the portal; asked in WORKING-NOW 2026-12-02): (1) the collapse button in the sidebar's top row at the right of the UnclogMe logo, 28 px, quiet grey like the menu items and lit on hover; folded (64 px rail), the same button right under the logo, pointing the other way. Defaults: the tooltip keeps "Collapse the sidebar" / "Expand the sidebar"; the top bar loses its button (the title moves to the bar's left edge); the open/folded choice is still remembered per browser; phone and tablet unchanged. (2) the "All hours | Night shift" switch at the right end of the "No filters active. Every visit is showing." row (hidden until #255 step 8, as today). Brief: `mockups/2026-12-02-sidebar-collapse-src/00-fred-brief-2026-12-02.md`.
+
 **Workspace: Fred reads the memory notes and these docs in Obsidian; Graphify not now; the rules files get their own card (2026-12-01 about 6:05 PM ET)**
 - Fred, on the research page of 2026-12-01: "A1 B2 C1 E1, all defaults" (D, Yan's side, set aside: "not right now").
   B2 = Obsidian opens the REAL folders (the root memory folder and this repo's `docs/`), not a copy.
