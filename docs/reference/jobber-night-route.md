@@ -169,6 +169,45 @@ to 9:02 PM (its Task "Night Start 9:02 PM") about 15 seconds later; the Start re
 never ran while that Start existed, so fix 3 was proven live separately: two unlinked Tasks on the test night, one with the
 marker text and a control without it; the 12:56 PM run imported the control and left the marker one out; both removed.
 
+## Step 7 preparation and the pre-go-live audit (2026-12-02)
+
+Fred: "go ahead with step 7", then *"make sure everything works ... all the tests and everything possible ... like commands,
+code, actions, reactions, responses, everything"*. Built for step 7: `ops.night_chain_sweep(p_dry_run)` (`2026-12-02_1400`, the
+go-live sweep AND the kill switch, planned in section 11 and missing until then; check `night_sweep_check.mjs` 5/5), the switch
+migrations `2026-12-02_1430_night_guard_on` and `_1431_night_route_on` (prepared, rehearsed, applied only after Fred's message to
+Diego, Serena and Viktor goes out), the kill switch `2026-12-02_rollback_night_route_on`, and the read-back
+`scripts/checks/night_route_jobber_readback.mjs` (Jobber against what it should hold, `--backup` before a switch).
+
+The audit: six independent auditors (route logic, Start healer, edge functions, go-live and kill switch, both Calendars and every
+reader of visit times, alerts and posts), each finding re-checked by an adversarial verifier, then a completeness critic; 13
+agents, 511 tool calls, everything read-only or rolled back. Every standing check passed plain and with the go-live migrations;
+the go-live sweep queued exactly the 28 schedule pushes and nothing else; no blocker. Fixed the same afternoon:
+- **S2 / CAL-3** (major): the Calendars' Recompute and day-drag read the clock date's first visit, so a night Start could be moved
+  onto the night before (and removed) or onto a day. The marker save now refuses moving a night Start to another night
+  (`night_start_other_night`, in words); within its night, across midnight too, it still moves. save-day-marker v32,
+  heal-day-starts v32, jobber-push-task v48.
+- **S3** (major): a moved night Start's task place was asked for its OLD night (stale `shift_date`); now from the values sent.
+- **S1** (minor): `public.fn_queue_start_recheck` (`2026-12-02_1500`) matches a night Start by either date of its night.
+- Offline tests 13/13 (the code before fails the 2 new), `night_start_follow_check.mjs` 8/8 (the old queue fails F7).
+Also the same afternoon, at the request of the session named Supabase: rule V11 in `public.ripple_reschedule_visit`, the two
+`late_status` lines, and `ops.night_route_slots(from, to)` for the portal night view (`2026-12-02_1600`, check
+`night_ripple_late_check.mjs` 8/8).
+
+**Not built, known and accepted for go-live (each a later item, none puts a wrong time in Jobber or reaches a client):**
+- A1 / A2 / GL-3: a route push that fails at night tells nobody that night (the plan's "could not send" post, P11, is not built;
+  `night_chain_stale` runs once a day at 8:13 AM ET and only for visits still scheduled). The visit stays at its real time and the
+  Calendar shows the red dot. Mitigation tonight: the read-back after the switch and again in the evening.
+- A3: the put-back check waits a fixed 8 s; a slow put-back is posted as "differs in Jobber" (no wrong time; nobody tagged at night).
+- A4: no health item for a 3rd put-back in one night (G8) or a night too long to be a route (J10).
+- EDGE-1: a put-back post whose Slack call fails is not retried (`night_post_missing` reports it after 15 minutes).
+- EDGE-3: `adopt-visit-from-jobber` shows "changed while you were looking" when its night-rule reads fail (the database still refuses).
+- S4: `ops.preview_start_impact` does not warn about night Starts. S5: the Start health items say "Start of day" for a night Start.
+- CAL-2: the Ops Portal still refuses a night Start whose first stop is just after midnight (hand-off section 3, the session named
+  Supabase). C2: a visit deleted in Jobber also queues a delete push back (pre-#255 behaviour). C3: a route stop after midnight sits
+  on the evening's date in Jobber (by design: one route on the shift date).
+- Prod stalled twice during the audit (pg_cron "job startup timeout"); apply switches with no check running, never at HH:17 UTC on
+  even hours or at :35, and read Jobber back after.
+
 ## Rules worth knowing before changing anything
 
 - **Night** = an ET start at 6:00 PM or later, or before 6:00 AM. **Shift date** = the ET start minus 6 hours on the WALL
@@ -230,7 +269,10 @@ marker text and a control without it; the 12:56 PM run imported the control and 
 
 ## Undo
 
-Newest first: `2026-12-02_rollback_night_start_follows_route_own_time.sql` (the seven previous bodies, md5-guarded, then the
+Newest first: the KILL SWITCH `2026-12-02_rollback_night_route_on.sql` (route and night Start off, real times sent back by the
+sweep, then `night_route_jobber_readback.mjs` must show 0 differences; the guard date stays),
+`2026-12-02_rollback_night_ripple_late_route_read.sql`, `2026-12-02_rollback_night_start_recheck_queue.sql`,
+`2026-12-02_rollback_night_chain_sweep.sql` (only with the route off), `2026-12-02_rollback_night_start_follows_route_own_time.sql` (the seven previous bodies, md5-guarded, then the
 three helpers dropped; `heal-day-starts` v31 and `poll-calendar-tasks` v39 are harmless with it, redeploy the previous ones only
 to undo the task-poll skip), `2026-12-01_2210_night_chain_asif_any_date_rollback.sql`, `2026-12-01_rollback_night_chain_repack.sql` (redeploy
 `save-day-marker`, `heal-day-starts`, `jobber-push-task` and `save-calendar-visit` from before `4704c9e0` first: they call its
