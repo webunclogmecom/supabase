@@ -43,6 +43,39 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   `CLAUDE.md` fixed, checks that fail loudly; then a full rehearsal on copies; then move day with the sessions idle. Plan page
   `mockups/2026-12-01-vault-move-plan.html` (workspace root); 5 picks open. Nothing has moved. 🛑 When it ships, THIS repo's
   docs and migrations leave it: every session's migration path changes.
+- **Cleaning first, in the local folders (2026-12-02 about 10:30 AM ET):** Fred asked for a full, critical inspection before
+  anything moves ("let's take the chance to do some cleaning first we even move stuff"). Read only: 3,282 files judged, every
+  non-keep verdict challenged. His answer on the cleanup page (`mockups/2026-12-01-vault-cleanup.html`, workspace root):
+  "S1 F1 B1 C3 X1 D1 O1, all defaults", and "this is to clean our docs and data first before moving into the Vaults, so this
+  is still in the local folders". S1: client data out of this public repo the same day (`1af3c9ac`). F1: Trello #263
+  `YTIRbHjN` (the Field Portal signs in with a client code alone). B1: the memory setting goes in the workspace's own
+  settings. C3: the timed-jobs check compares the live schedules with the schedules in the code directly, and
+  `docs/reference/scheduled-jobs.md` becomes a printout. X1: a drop whose reasons quote Fred or a decision is archived
+  instead. D1: the four entries below. O1: the big non-note root folders stay out of the vault. Defaults: archived files keep
+  their sub-path under `docs/_archive/`, files code still opens stay until step 0, client data and lock box values never
+  enter the vault repo. **Open:** the cleanup itself (drop, archive, memory, retired-system docs), then step 0.
+
+**Samsara geofencing, two-way with the Client App (agreed 2026-08-07, NOT BUILT; tracked here 2026-12-02 by pick D1)**
+- Fred: "what i'd like for now it's the Geolocation + Geofencing to be a two-way pattern with the Clients App + Samsara".
+  His answers: manage sites from the Client App (pin, radius, site details), re-ingest the 117 real polygons first and
+  protect them, satellite map read-only for now. The plan: `docs/reference/samsara-geofencing-plan.md` ("Nothing here is
+  built yet"). Found untracked by the vault cleanup inspection.
+- **Open:** Fred decides to build it (and where: the Ops Portal Map of #241 now shows sites) or to close it.
+
+**Visit Calendar: retry a failed push to Jobber by itself, plus a manual retry (approved 2026-07-29, PARTLY BUILT; tracked 2026-12-02 by pick D1)**
+- Spec `docs/superpowers/specs/2026-07-29-calendar-retry-push-design.md` ("approved by Fred, not yet built"). Built:
+  `visit_sync_flags` (`c865608`). Not built: the automatic retry and the manual "Retry push" button.
+- **Open:** Fred decides to finish it (the Ops Portal Calendar would carry the button) or to close it.
+
+**Stamp Studio: the printed-rule phase flip, the root cause behind a measured page with no rules (asked 2026-09-02, NOT BUILT; tracked 2026-12-02 by pick D1)**
+- Fred: "we need to solve the root cause, so it doesn't happen again." `2026-09-02_0200` fixed the symptom only. Spec
+  `docs/superpowers/specs/2026-09-02-printed-rule-phase-flip-design.md` ("spec only. Nothing here is built"); deferred twice.
+- **Open:** Fred decides to build it or to close it.
+
+**GDO report bot: stop the 400 when a result carries neither a screenshot nor a reason (item 5b, 2026-08-24, NOT BUILT; tracked 2026-12-02 by pick D1)**
+- `docs/specs/2026-08-24-gdo-evidence-endpoint-plan.md`: the endpoint shipped the same day, but its section 5b is still
+  open: `rpa-derm-result` answers 400 when a POST has neither. It never blocked the bot (it always sends a reason).
+- **Open:** Fred decides to build it (the bot is ours since 10-08) or to close it.
 
 **Workspace: every session writes a "where I stopped" note before a usage limit, so the work can be continued from the note (2026-12-01 about 1:30 PM ET, Trello #257 `hLMQZtux`)**
 - Fred: "A1 B1 C1 D1, all defaults." and "that limit of 85% i hope it doesn't stops the work, it just starts creating the
