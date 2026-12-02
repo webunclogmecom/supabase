@@ -4,7 +4,7 @@
 he does, why? how should we do it, what about his approach."*
 Thread: Slack `C0BD3VDPB9S`, parent `1790060091.252309`, two replies. His written contract lives in
 his repo at `docs/REQUIREMENTS_TRACKER_SSO.md`, which we have not seen; this reviews the Slack summary.
-Our side of the same integration: [`postman/README.md`](../../postman/README.md) sections 2, 4c, 4d and
+Our side of the same integration: [`postman/README.md`](https://github.com/webunclogmecom/supabase/blob/main/postman/README.md) sections 2, 4c, 4d and
 5, [`docs/integration.md`](../integration.md), and the design in
 [`docs/specs/2026-08-24-lwt-monthly-endpoint-design.md`](../specs/2026-08-24-lwt-monthly-endpoint-design.md).
 

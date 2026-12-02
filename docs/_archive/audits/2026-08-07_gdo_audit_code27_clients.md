@@ -206,7 +206,7 @@ does have its PDF.
 **1101 BRICKELL AVE (101)**, and the bot resolved it explicitly: searching 1101 Brickell Avenue
 returns `pdf_address_confirmed: true`, searching 1100 Brickell Bay Drive returns `false`.
 
-A GDO attaches to a **physical location, not a business** ([CLAUDE.md, GDO permits](../../../CLAUDE.md)),
+A GDO attaches to a **physical location, not a business** ([CLAUDE.md, GDO permits](https://github.com/webunclogmecom/supabase/blob/main/CLAUDE.md)),
 so which property row it hangs off is the whole point of the record.
 
 Claudie already has a second property row, **501, "1101 Brickell Avenue s 113"**, which matches

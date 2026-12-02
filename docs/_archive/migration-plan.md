@@ -144,7 +144,7 @@ Edge cases:
 
 ### Execution plan
 
-Full details: [scripts/migrate/README.md](../../scripts/migrate/README.md).
+Full details: [scripts/migrate/README.md](https://github.com/webunclogmecom/supabase/blob/main/scripts/migrate/README.md).
 
 **Architecture constraints found during build:**
 

@@ -164,4 +164,4 @@ When asked "is our DB solid?", point to these:
 - [Industry best practices research](../research/2026-05-18_postgres_warehouse_best_practices.md)
 - [Raw audit JSON](../../audits/prod_full_audit_2026-05-18_raw.json)
 - [ADR 010 — Audit trail](../../decisions/010-audit-trail.md)
-- [Supabase CLAUDE.md — 8 rules](../../../CLAUDE.md)
+- [Supabase CLAUDE.md — 8 rules](https://github.com/webunclogmecom/supabase/blob/main/CLAUDE.md)

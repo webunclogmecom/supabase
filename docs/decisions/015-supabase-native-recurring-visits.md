@@ -120,8 +120,8 @@ Per-candidate-date check: any existing visit at `(same client, same service_type
 
 - `scripts/sync/cron_generate_recurring_visits.js`: the cron (deleted 2026-10-07; read it from git history)
 - `.github/workflows/generate-recurring-visits.yml`: the schedule (deleted 2026-10-07)
-- [supabase/functions/webhook-jobber/index.ts](../../supabase/functions/webhook-jobber/index.ts) — `handleVisit` promotion logic, search "PROMOTE"
-- [scripts/migrations/add_visits_source_and_inactive_wipe_2026_05_12.sql](../../scripts/migrations/add_visits_source_and_inactive_wipe_2026_05_12.sql) — schema migration
+- [supabase/functions/webhook-jobber/index.ts](https://github.com/webunclogmecom/supabase/blob/main/supabase/functions/webhook-jobber/index.ts) — `handleVisit` promotion logic, search "PROMOTE"
+- [scripts/migrations/add_visits_source_and_inactive_wipe_2026_05_12.sql](https://github.com/webunclogmecom/supabase/blob/main/scripts/migrations/add_visits_source_and_inactive_wipe_2026_05_12.sql) — schema migration
 - Commit [`0b4ad9d`](https://github.com/webunclogmecom/supabase/commit/0b4ad9d) — initial deploy
 
 ## Addendum — 2026-05-30 (live + self-maintaining)
@@ -145,7 +145,7 @@ hardening changes landed 2026-05-30:
 
 **Division of cleanup responsibility (no overlap):**
 - This generator owns **`source='supabase_cron'`** stale placeholders (item 3).
-- [`cron_jobber_reconcile_anomalies.js`](../../scripts/sync/cron_jobber_reconcile_anomalies.js)
+- [`cron_jobber_reconcile_anomalies.js`](https://github.com/webunclogmecom/supabase/blob/main/scripts/sync/cron_jobber_reconcile_anomalies.js)
   (nightly `daily-jobber-anomaly-reconcile.yml`, 09:15 UTC) owns **`source='jobber'`**
   orphans (Visit-not-found → soft-delete), scheduled-date drift, and flags
   inverted timelines for ops review. Live + green as of 2026-05-30.

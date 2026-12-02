@@ -103,9 +103,9 @@ After Jan 1 → May 3 telemetry backfill (4 months) and full property geocoding:
 
 ## References
 
-- [scripts/sync/derive_visit_vehicle_id.js](../../scripts/sync/derive_visit_vehicle_id.js)
-- [.github/workflows/derive-visit-vehicle-id.yml](../../.github/workflows/derive-visit-vehicle-id.yml)
-- [scripts/sync/backfill_samsara_telemetry.js](../../scripts/sync/backfill_samsara_telemetry.js) — historical telemetry pull
+- [scripts/sync/derive_visit_vehicle_id.js](https://github.com/webunclogmecom/supabase/blob/main/scripts/sync/derive_visit_vehicle_id.js)
+- [.github/workflows/derive-visit-vehicle-id.yml](https://github.com/webunclogmecom/supabase/blob/main/.github/workflows/derive-visit-vehicle-id.yml)
+- [scripts/sync/backfill_samsara_telemetry.js](https://github.com/webunclogmecom/supabase/blob/main/scripts/sync/backfill_samsara_telemetry.js) — historical telemetry pull
 - ADR 013 — tiered property geocoding (the dependency that unlocked client-fallback matching)
 
 ---

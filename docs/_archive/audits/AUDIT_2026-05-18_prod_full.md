@@ -3,7 +3,7 @@
 **Project:** `wbasvhvvismukaqdnouk` (Unclogme LLC, Supabase Pro)
 **Audited by:** Claude (Supabase session)
 **Raw JSON:** [`prod_full_audit_2026-05-18_raw.json`](../../audits/prod_full_audit_2026-05-18_raw.json)
-**Script:** [`scripts/probes/full_prod_audit_2026_05_18.js`](../../../scripts/probes/full_prod_audit_2026_05_18.js)
+**Script:** [`scripts/probes/full_prod_audit_2026_05_18.js`](https://github.com/webunclogmecom/supabase/blob/main/scripts/probes/full_prod_audit_2026_05_18.js)
 
 ---
 

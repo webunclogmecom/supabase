@@ -37,7 +37,7 @@ A **continuously-refreshed mirror** of Prod's client-domain tables, for Yannick 
 every Prod access in the pipeline is read-only (Management-API reads use `read_only: true`;
 data reads are plain REST GETs).
 
-- **Refresh**: [`scripts/sync/refresh_client_mirror.js`](../../scripts/sync/refresh_client_mirror.js),
+- **Refresh**: [`scripts/sync/refresh_client_mirror.js`](https://github.com/webunclogmecom/supabase/blob/main/scripts/sync/refresh_client_mirror.js),
   run hourly by [`client-mirror-refresh.yml`](../../.github/workflows/client-mirror-refresh.yml)
   (cron `23 * * * *` + manual `workflow_dispatch`). Full-snapshot upsert per table (self-healing) +
   **scoped delete-missing** + column-drift healing + parity check. Non-zero exit on any parity

@@ -15,7 +15,7 @@
 > edge function `record-manual-gdo-report` plus the DERM Tracker's "Record a manual filing" modal. It
 > does not carry the name proposed here, so a search for `rpa_mark_filed_manually` reports it missing.
 
-Companion to the API reference at [`postman/README.md`](../../../postman/README.md) (also the Postman
+Companion to the API reference at [`postman/README.md`](https://github.com/webunclogmecom/supabase/blob/main/postman/README.md) (also the Postman
 collection's own documentation). Output of a 4-lens brainstorm
 (integrator DX / ops-safety / security-privacy / observability) + an adversarial YAGNI critic,
 2026-07-21. Judged against the real shape: **2 endpoints, one trusted server-to-server consumer, 3

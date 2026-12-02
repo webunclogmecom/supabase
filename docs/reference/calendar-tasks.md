@@ -11,7 +11,7 @@ the objects are today and which invariants must not regress. The **app-facing** 
 
 | where | what it covers |
 |---|---|
-| [`Building Apps/Visit Calendar/CLAUDE.md`](../../../Building%20Apps/Visit%20Calendar/CLAUDE.md) rule 11 (11a to 11d) | the app rules: tasks never enter the visits array, every write goes through the saga, NULL date = tray, today at open, no drag yet |
+| [`Building Apps/Visit Calendar/CLAUDE.md`](https://github.com/webunclogmecom/ops-portal/blob/main/Visit%20Calendar/CLAUDE.md) rule 11 (11a to 11d) | the app rules: tasks never enter the visits array, every write goes through the saga, NULL date = tray, today at open, no drag yet |
 | [`.../docs/08-changelog.md`](../../../Building%20Apps/Visit%20Calendar/docs/08-changelog.md) 2026-08-27 and 2026-09-16 (h) | the feature history and the measured smoke results |
 | [`.../docs/specs/2026-08-25-calendar-tasks-design.md`](../../../Building%20Apps/Visit%20Calendar/docs/specs/2026-08-25-calendar-tasks-design.md) | the approved v2 design (saga, poll, rule 6) |
 | [`.../docs/specs/2026-09-16-calendar-tasks-create-two-way-design.md`]../Building%20Apps/Visit%20Calendar/docs/_archive/specs/2026-09-16-calendar-tasks-create-two-way-design.md) | the delta: unscheduled state, poll widened plus discovery, tray colours, date at open |

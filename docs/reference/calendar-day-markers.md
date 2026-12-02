@@ -10,7 +10,7 @@ belongs, in `Building Apps/Visit Calendar/` (root `CLAUDE.md` §4b) — do not d
 
 | where | what it covers |
 |---|---|
-| [`Building Apps/Visit Calendar/CLAUDE.md`](../../../Building%20Apps/Visit%20Calendar/CLAUDE.md) | the app rules (per-truck, never call the edge fn, `marker_value` not `label`, marker-row-before-visit) |
+| [`Building Apps/Visit Calendar/CLAUDE.md`](https://github.com/webunclogmecom/ops-portal/blob/main/Visit%20Calendar/CLAUDE.md) | the app rules (per-truck, never call the edge fn, `marker_value` not `label`, marker-row-before-visit) |
 | [`.../docs/02-architecture.md`](../../../Building%20Apps/Visit%20Calendar/docs/02-architecture.md) | the write surface |
 | [`.../docs/04-connections.md`](../../../Building%20Apps/Visit%20Calendar/docs/04-connections.md) | the two push paths, drawn out |
 | [`.../docs/06-features-and-routes.md`](../../../Building%20Apps/Visit%20Calendar/docs/06-features-and-routes.md) | the feature description |

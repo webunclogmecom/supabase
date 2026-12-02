@@ -2,7 +2,7 @@
 
 **Supabase project:** `wbasvhvvismukaqdnouk` · **Version:** v2 · **Last full review:** 2026-04-30 (post-repop + post-cleanup). **Source facts corrected 2026-12-02** (Airtable retired, Fillout live, `service_configs` dropped, anon reads nothing); the table count and the row counts were NOT re-measured, so read the catalogue for those. Sections added after April (employees, hr, permits, leads, RLS) carry their own dates.
 
-Full DDL lives in [`../schema/v2_schema.sql`](../schema/v2_schema.sql). The early migrations after the baseline live in [`../scripts/migrations/`](../scripts/migrations/); every migration since 2026-05-14 lives in [`migrations/`](migrations/) (naming: [migrations/NAMING.md](migrations/NAMING.md)). This doc is the human-readable column reference, authoritative for column names, types, and intent.
+Full DDL lives in [`../schema/v2_schema.sql`](https://github.com/webunclogmecom/supabase/blob/main/schema/v2_schema.sql). The early migrations after the baseline live in [`../scripts/migrations/`](https://github.com/webunclogmecom/supabase/tree/main/scripts/migrations); every migration since 2026-05-14 lives in [`migrations/`](migrations/) (naming: [migrations/NAMING.md](migrations/NAMING.md)). This doc is the human-readable column reference, authoritative for column names, types, and intent.
 
 - **25 tables at the 2026-04-30 review**, 20 business + 5 system/ops (5 dormant tables DROPPED on 2026-04-30, see "Dropped tables" section). Many tables and schemas were added since (`derm`, `ops`, `client`, `customer`, `hr`, `leads`): enumerate them from `pg_class`, not from this line.
 - **7 public views at that review** (see "Views" below for the other schemas)
@@ -836,7 +836,7 @@ ticket 830673 / visit 6756 broke on 2026-07-29. `rpa-derm-monthly` surfaces it a
 
 ### ops schema views (8 operational reporting views)
 
-Defined in [`../scripts/ops_views/`](../scripts/ops_views/). Read by the operations team for daily reporting.
+Defined in [`../scripts/ops_views/`](https://github.com/webunclogmecom/supabase/tree/main/scripts/ops_views). Read by the operations team for daily reporting.
 
 | View | Rows | Purpose |
 |---|---|---|

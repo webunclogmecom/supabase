@@ -102,7 +102,7 @@ non-sensitive; same model as DERM manifests. Migration
 `storage.buckets 'gdo-permits' public=true`. `permit_document_path` stays a bucket-relative path; the
 frontend builds `https://wbasvhvvismukaqdnouk.supabase.co/storage/v1/object/public/gdo-permits/<path>`.
 
-**Built + ran.** [`scripts/sync/cron_gdo_permit_pdf_ingest.js`](../../../scripts/sync/cron_gdo_permit_pdf_ingest.js)
+**Built + ran.** [`scripts/sync/cron_gdo_permit_pdf_ingest.js`](https://github.com/webunclogmecom/supabase/blob/main/scripts/sync/cron_gdo_permit_pdf_ingest.js)
 resolves each missing permit from (a) the Phase-2 bot result JSONs then (b) a **live Miami-Dade DERM
 Strategy-0 case-number lookup** (`POST api-ecmrer.miamidade.gov/derm/documents`, integer-digit case match
 to avoid misattribution), downloads, uploads, sets `permit_document_path`. Idempotent, guarded, dry-run

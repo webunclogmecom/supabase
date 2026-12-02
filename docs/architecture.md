@@ -1,6 +1,6 @@
 # Architecture
 
-**Version:** v2. **Last full review (historical):** 2026-04-29 (post-repop / source-of-truth canonicalization). **Stale facts corrected 2026-12-02** (Airtable, Odoo.sh, Fillout, the Jobber feed). This document combines current code notes with historical design records. See the [README](../README.md) for current integration status.
+**Version:** v2. **Last full review (historical):** 2026-04-29 (post-repop / source-of-truth canonicalization). **Stale facts corrected 2026-12-02** (Airtable, Odoo.sh, Fillout, the Jobber feed). This document combines current code notes with historical design records. See the [README](https://github.com/webunclogmecom/supabase/blob/main/README.md) for current integration status.
 
 > **Current state (2026-12-02), read this before any "historical" section below:**
 > - **Jobber** feeds the DB through real webhooks (`webhook-jobber`) AND a 5-minute poll (`sync-jobber-poll`), with drift-reconcile jobs as a safety net. Jobber is still live: neither the May 2026 sunset nor the later "~Aug-Sep 2026" expectation happened.
@@ -14,7 +14,7 @@
 
 ## One-paragraph summary
 
-Jobber webhooks, five-minute polling, and reconciliation jobs feed the Supabase warehouse. Samsara sends webhook events, and the repository includes telemetry polling code. Fillout provides shift inspections. The [README](../README.md) documents scheduled work in pg_cron and Railway, the retirement of Airtable, and the decision to drop Odoo.sh. Cross-system identifiers are stored in `entity_source_links`.
+Jobber webhooks, five-minute polling, and reconciliation jobs feed the Supabase warehouse. Samsara sends webhook events, and the repository includes telemetry polling code. Fillout provides shift inspections. The [README](https://github.com/webunclogmecom/supabase/blob/main/README.md) documents scheduled work in pg_cron and Railway, the retirement of Airtable, and the decision to drop Odoo.sh. Cross-system identifiers are stored in `entity_source_links`.
 
 ---
 
@@ -51,13 +51,13 @@ The original design described this five-step pattern. Handler behavior varies by
 4. **Upsert to the normalized table** (idempotent, `ON CONFLICT` on natural keys)
 5. **Upsert an entity link** where needed. The shared helper defaults `match_method` to `webhook`.
 
-The [shared webhook logger](../supabase/functions/_shared/responses.ts) attempts to insert a row with the status supplied by the caller, defaulting to `received`. The Jobber handler supplies `processed` or `failed` for processing outcomes. For serialized JSON above 65,536 UTF-8 bytes, the helper replaces the payload with a marker containing `original_bytes`. Logging is best-effort.
+The [shared webhook logger](https://github.com/webunclogmecom/supabase/blob/main/supabase/functions/_shared/responses.ts) attempts to insert a row with the status supplied by the caller, defaulting to `received`. The Jobber handler supplies `processed` or `failed` for processing outcomes. For serialized JSON above 65,536 UTF-8 bytes, the helper replaces the payload with a marker containing `original_bytes`. Logging is best-effort.
 
 ---
 
 ## Historical source-system notes
 
-This section records earlier integration decisions and point-in-time details. See the [README](../README.md) for current source ownership and scheduling. The Airtable lines in the box below are history: Airtable was fully retired on 2026-07-24, and the inspections it held come from the Fillout forms through `fillout-inspection` (the DB is the system of record since 2026-10-05).
+This section records earlier integration decisions and point-in-time details. See the [README](https://github.com/webunclogmecom/supabase/blob/main/README.md) for current source ownership and scheduling. The Airtable lines in the box below are history: Airtable was fully retired on 2026-07-24, and the inspections it held come from the Fillout forms through `fillout-inspection` (the DB is the system of record since 2026-10-05).
 
 > **Trust hierarchy as of 2026-04-29** (see [ADR 011](decisions/011-source-of-truth-canonicalization-2026-04-29.md)):
 > - **Jobber + Samsara = 100% canonical.** Every overlapping field, Jobber/Samsara wins.
@@ -183,7 +183,7 @@ entity_source_links
 Common lookup and write patterns include:
 1. **Inbound resolve:** `source_id` → `entity_id`
 2. **Outbound resolve:** `entity_id` → `source_id` (for replying / enrichment)
-3. **Link upsert:** the [shared helpers](../supabase/functions/_shared/entity-links.ts) default `match_method` to `webhook`. Callers can override the default. The Samsara handler uses `webhook_new` or `webhook_update`.
+3. **Link upsert:** the [shared helpers](https://github.com/webunclogmecom/supabase/blob/main/supabase/functions/_shared/entity-links.ts) default `match_method` to `webhook`. Callers can override the default. The Samsara handler uses `webhook_new` or `webhook_update`.
 
 See examples in [docs/schema.md#entity_source_links](schema.md#entity_source_links--10117-rows).
 
@@ -191,7 +191,7 @@ See examples in [docs/schema.md#entity_source_links](schema.md#entity_source_lin
 
 ## Historical integration timeline
 
-This records the proposed May 2026 migration, which did not happen as drawn: Odoo.sh was dropped on 2026-07-08 and Airtable was fully retired on 2026-07-24. The table after the drawing gives the status as of 2026-12-02. See the [README](../README.md) for the current source list.
+This records the proposed May 2026 migration, which did not happen as drawn: Odoo.sh was dropped on 2026-07-08 and Airtable was fully retired on 2026-07-24. The table after the drawing gives the status as of 2026-12-02. See the [README](https://github.com/webunclogmecom/supabase/blob/main/README.md) for the current source list.
 
 ```
                      ┌─────── webhooks active ───────┐
@@ -234,7 +234,7 @@ The first architecture was a 5-script nightly cron pipeline running in GitHub Ac
 | Failure surface | Red CI email, nobody acts | `webhook_events_log` row with `status='failed'` |
 | Cost | 60 min of runner time × 365 | ~1M Edge Function invocations/mo, well inside free tier |
 
-The comparison above reflects the original decision. The later Jobber poll and reconciliation jobs are documented in the [README](../README.md).
+The comparison above reflects the original decision. The later Jobber poll and reconciliation jobs are documented in the [README](https://github.com/webunclogmecom/supabase/blob/main/README.md).
 
 ---
 
@@ -256,7 +256,7 @@ supabase/functions/
     responses.ts          ← standardized HTTP responses
 ```
 
-- The [shared Supabase client](../supabase/functions/_shared/supabase-client.ts) bypasses row-level security and disables session persistence and automatic token refresh.
+- The [shared Supabase client](https://github.com/webunclogmecom/supabase/blob/main/supabase/functions/_shared/supabase-client.ts) bypasses row-level security and disables session persistence and automatic token refresh.
 - Deployed with `supabase functions deploy <name>` (see [docs/integration.md](integration.md#deploying-an-edge-function))
 - Environment variables injected from the project's Edge Function secrets — not from `.env`
 - Signature validation uses source-specific secrets also stored as Edge Function secrets

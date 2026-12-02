@@ -58,9 +58,9 @@ The tool-layer restriction is the primary control. No additional Postgres-level 
 
 ### 1.3 What about a dedicated read-only Postgres role?
 
-An earlier version of this doc (2026-04-20 morning) set up a `viktor_readonly` Postgres login role with SELECT-only grants, intended for a direct PG connection. That role was **dropped the same day** when we discovered Viktor's native integration is the correct path — see [`scripts/migrations/drop_viktor_readonly_role.sql`](../scripts/migrations/drop_viktor_readonly_role.sql).
+An earlier version of this doc (2026-04-20 morning) set up a `viktor_readonly` Postgres login role with SELECT-only grants, intended for a direct PG connection. That role was **dropped the same day** when we discovered Viktor's native integration is the correct path — see [`scripts/migrations/drop_viktor_readonly_role.sql`](https://github.com/webunclogmecom/supabase/blob/main/scripts/migrations/drop_viktor_readonly_role.sql).
 
-Rationale: unused credentials rot. A password that's delivered once via Slack DM and never used is a liability, not a safety net. If a future non-Viktor client ever needs read-only access (BI tool, analytics dashboard), we'll recreate the role at that time using [`scripts/migrations/create_viktor_readonly_role.sql`](../scripts/migrations/create_viktor_readonly_role.sql) as a template.
+Rationale: unused credentials rot. A password that's delivered once via Slack DM and never used is a liability, not a safety net. If a future non-Viktor client ever needs read-only access (BI tool, analytics dashboard), we'll recreate the role at that time using [`scripts/migrations/create_viktor_readonly_role.sql`](https://github.com/webunclogmecom/supabase/blob/main/scripts/migrations/create_viktor_readonly_role.sql) as a template.
 
 ---
 
@@ -113,5 +113,5 @@ Decision to be made at merge time.
 - [`_archive/building-new-apps.md`](_archive/building-new-apps.md), what Yan + Viktor do to set up the new Supabase project (archived)
 - [`reference/viktor-visit-truck.md`](reference/viktor-visit-truck.md), Viktor's one write (the truck on a completed visit)
 - [`docs/security.md`](security.md) — overall credential management
-- [`scripts/migrations/create_viktor_readonly_role.sql`](../scripts/migrations/create_viktor_readonly_role.sql) — PG role template (currently unused; kept as reference)
-- [`scripts/migrations/drop_viktor_readonly_role.sql`](../scripts/migrations/drop_viktor_readonly_role.sql) — drop migration, applied 2026-04-20
+- [`scripts/migrations/create_viktor_readonly_role.sql`](https://github.com/webunclogmecom/supabase/blob/main/scripts/migrations/create_viktor_readonly_role.sql) — PG role template (currently unused; kept as reference)
+- [`scripts/migrations/drop_viktor_readonly_role.sql`](https://github.com/webunclogmecom/supabase/blob/main/scripts/migrations/drop_viktor_readonly_role.sql) — drop migration, applied 2026-04-20

@@ -8,8 +8,8 @@ For a new engineer (human or AI agent) joining this project. Structured as three
 
 **Goal:** understand what this project *is* and read yourself in without running any code.
 
-1. **Read [`README.md`](../README.md)** — elevator pitch + link map.
-2. **Read [`CLAUDE.md`](../CLAUDE.md)**, the non-negotiable rules. Most important sections: source-agnostic schema, 3NF standing check, the audit-trail check, and the collaboration rules (Viktor is contacted only when Fred asks).
+1. **Read [`README.md`](https://github.com/webunclogmecom/supabase/blob/main/README.md)** — elevator pitch + link map.
+2. **Read [`CLAUDE.md`](https://github.com/webunclogmecom/supabase/blob/main/CLAUDE.md)**, the non-negotiable rules. Most important sections: source-agnostic schema, 3NF standing check, the audit-trail check, and the collaboration rules (Viktor is contacted only when Fred asks).
 3. **Skim [`docs/architecture.md`](architecture.md)** — how data flows. One paragraph at the top covers 80% of it.
 4. **Skim [`docs/schema.md`](schema.md)** — relationship map at the top. You don't need to memorize 28 tables; know which tables exist and where to look.
 5. **Open the Supabase dashboard** (https://supabase.com/dashboard/project/wbasvhvvismukaqdnouk) — tour the tables, views, and Edge Functions. Click around; don't change anything.

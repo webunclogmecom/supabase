@@ -1,7 +1,7 @@
 # Service Agreement Status Report
 
 **Artifact:** `Clients_SA_Status_<YYYY-MM-DD>.pdf` (delivered to the user's `~/Downloads`)
-**Generator:** [`scripts/reports/sa_status_report.py`](../../scripts/reports/sa_status_report.py)
+**Generator:** [`scripts/reports/sa_status_report.py`](https://github.com/webunclogmecom/supabase/blob/main/scripts/reports/sa_status_report.py)
 **Owner intent:** operational snapshot for Fred / ops / Yan. First produced 2026-06-24.
 
 ---
