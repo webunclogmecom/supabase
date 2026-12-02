@@ -53,6 +53,7 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   - **A1 portal half + the 6 portal bugs:** portal `41d9b4c`, published about 4:06 PM ET, BA changelog `677df74`.
   - **D1:** spend cap off. Fred did it himself on the billing page ("spend cap is off", about 4:15 PM ET).
   - **E1:** Postgres 17.6.1.104 to 17.12.0.002, 4:17 to 4:25 PM ET (Fred: "you can do it now", "all the sessions are idle, so go ahead and start"); SSL enforcement on at 4:29 PM ET. Record: `docs/audits/2026-12-02_postgres_upgrade_and_ssl.md`.
+- RECORD of the crash, the 7-day log analysis, the picks and the server-size estimate from the logs (Fred: "this can be estimated ... with the logs"; stay on Medium): `docs/audits/2026-12-02_prod_db_crash_and_supabase_check.md`.
 - CARDS: B1 = Trello #264, G1 = Trello #265 (Approved).
 - OPEN:
   - **A1** old Visit Calendar and old DERM Tracker prompts, and **H1**: after Supabase 2 releases #255.
