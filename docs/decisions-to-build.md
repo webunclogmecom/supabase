@@ -51,7 +51,7 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   `YTIRbHjN` (the Field Portal signs in with a client code alone). B1: the memory setting goes in the workspace's own
   settings. C3: the timed-jobs check compares the live schedules with the schedules in the code directly, and
   `docs/reference/scheduled-jobs.md` becomes a printout. X1: a drop whose reasons quote Fred or a decision is archived
-  instead. D1: the entries below (checked the same afternoon against the migrations: the Calendar retry push was BUILT in July and the phase flip was already tracked under "Stamp Studio / DERM sheets", so those two entries were corrected). O1: the big non-note root folders stay out of the vault. Defaults: archived files keep
+  instead. D1: the entries below (checked the same morning against the migrations: the Calendar retry push was BUILT in July and the phase flip was already tracked under "Stamp Studio / DERM sheets", so those two entries were corrected). O1: the big non-note root folders stay out of the vault. Defaults: archived files keep
   their sub-path under `docs/_archive/`, files code still opens stay until step 0, client data and lock box values never
   enter the vault repo. **Open:** the cleanup itself (drop, archive, memory, retired-system docs), then step 0.
 
