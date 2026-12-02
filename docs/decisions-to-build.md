@@ -51,11 +51,11 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   - **C1** pgaudit, the **idle-tx** default and **F1** part 1 (`cron-history-trim`): migration `2026-12-02_2000`, Supabase `2e07b863`.
   - **leaked-pw:** Auth, recorded in `auth-settings-changes.md`.
   - **A1 portal half + the 6 portal bugs:** portal `41d9b4c`, published about 4:06 PM ET, BA changelog `677df74`.
+  - **D1:** spend cap off. Fred did it himself on the billing page ("spend cap is off", about 4:15 PM ET).
+  - **E1:** Postgres 17.6.1.104 to 17.12.0.002, 4:17 to 4:25 PM ET (Fred: "you can do it now", "all the sessions are idle, so go ahead and start"); SSL enforcement on at 4:29 PM ET. Record: `docs/audits/2026-12-02_postgres_upgrade_and_ssl.md`.
 - CARDS: B1 = Trello #264, G1 = Trello #265 (Approved).
 - OPEN:
-  - **D1:** the dashboard says toggling triggers an invoice with unshown prorated charges, so Fred clicks it himself.
   - **A1** old Visit Calendar and old DERM Tracker prompts, and **H1**: after Supabase 2 releases #255.
-  - **E1:** Fred names a window, and the direct client SSL list comes first.
   - **cron-spread**, and the **index-review** about 2026-12-30.
   - **F1** audit.logs archive: first due May 2027.
 
