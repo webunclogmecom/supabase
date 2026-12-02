@@ -25,6 +25,29 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 ## 2. Agreed, not built (or only partly)
 
+**Supabase setup after the 2026-12-02 crash: load fixes, log trim, safety, upkeep, watchdog (2026-12-02 about 4:00 PM ET)**
+- Fred on the round page `mockups/2026-12-02-supabase-check.html` (local, version 4): **"A1 B1 C1 D1 E1 F1 G1 H1, all defaults"**. Evidence: 7 days of logs, two reviews (`mockups/2026-12-02-supabase-skills-fit.md`, `mockups/2026-12-02-ops-portal-audit.md`). Memory: `project_supabase_check_2026_12_02`, `reference_parallel_agents_crashed_prod_db_2026_12_02`.
+- TO BUILD:
+  - **A1 Reload throttle:** the first broadcast reloads at once, then at most every 5 s plus a trailing reload; a read in flight is reused; a hidden tab reloads on show; no retry on timeout 57014; grease and hours estimates are not reloaded on focus. Portal (the session named Supabase, in progress), old Visit Calendar and old DERM Tracker by Lovable prompt (a bug fix).
+  - **B1:** a Trello card to make `ops.calendar_grease_estimates` fast. Time it first; past days read the stored estimate; prove the same numbers on every 2026 day.
+  - **C1 pgaudit:** drop `function` on the app roles (authenticator and the one used by the API); service_role keeps `misc`; `log_statement_once` on; correct ADR 010.
+  - **D1:** spend cap off. The billing page still read "enabled" at about 2:35 PM ET.
+  - **E1:** the Postgres 17.6 to 17.12 update in a window Fred names; SSL enforcement after every direct client is checked.
+  - **F1 Retention:** `cron.job_run_details` keeps 14 days (failures 90); audit.logs keeps 12 months, older monthly partitions copied to a private bucket then dropped (the first May 2027); sync_log KEPT (D9); truck and tank readings kept, looked at again in Jan 2027.
+  - **G1 Watchdog:** a Railway check every 5 min (free memory under 15%, swap, more than 100 connections, a service unhealthy) to #apps-notifications, and a daily digest in the health email: timeouts by read, 5xx by app, the slowest reads, a pg_stat_statements snapshot table.
+  - **H1:** `ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` (no schema named), after listing the functions open today, plus a standing check. Not while #255 go-live migrations are being applied.
+  - **Defaults:**
+    - at most 3 agents on Prod (DONE, CLAUDE.md 3);
+    - Realtime settings saved only out of hours;
+    - no checks for 10 min after a restart;
+    - `idle_in_transaction_session_timeout` 5 min;
+    - spread the 8 on-the-hour cron jobs;
+    - leaked password protection on;
+    - index review in 4 weeks (about 2026-12-30);
+    - no bigger server now (re-measure a week after A, B and C);
+    - Realtime pools 5 and 4, PITR off, disk and pools unchanged.
+  - **The 6 Ops Portal must-fix bugs** (not picks; Fred: "can they be forked"): endless lookup, reload storm, Dump drag, stale Admin Review draft, monthly report last edit, GDO digits search. Three forks, then one merge and publish.
+
 **Ops Portal: the sidebar's collapse button moves INTO the sidebar, and the night switch moves to the filter row (2026-12-02 about 3:20 PM ET)**
 - Fred, with three pictures: *"1st image, lets move these tabs to where the 2nd image is pointing at."* and *"3rd image, move the collapse sidebar icon to be in the sidebar, see how that works usually in the sidebars that have them inside and make a mockup for me to decide"*; on the round page `mockups/2026-12-02-sidebar-collapse.html` (local): **"go with T1 and all defaults"**.
 - TO BUILD (the session named Supabase, the only one that builds the portal; asked in WORKING-NOW 2026-12-02): (1) the collapse button in the sidebar's top row at the right of the UnclogMe logo, 28 px, quiet grey like the menu items and lit on hover; folded (64 px rail), the same button right under the logo, pointing the other way. Defaults: the tooltip keeps "Collapse the sidebar" / "Expand the sidebar"; the top bar loses its button (the title moves to the bar's left edge); the open/folded choice is still remembered per browser; phone and tablet unchanged. (2) the "All hours | Night shift" switch at the right end of the "No filters active. Every visit is showing." row (hidden until #255 step 8, as today). Brief: `mockups/2026-12-02-sidebar-collapse-src/00-fred-brief-2026-12-02.md`.
