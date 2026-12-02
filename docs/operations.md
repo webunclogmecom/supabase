@@ -249,6 +249,22 @@ When writing analytics queries, decide which cohort you want. For "what happened
 
 ---
 
+## Statement timeouts per role (the 57014 error)
+
+A request that runs too long fails with Postgres `57014` "canceling statement due to statement timeout" (HTTP 500 in
+the app). Supabase's role defaults: `anon` 3 s, `authenticated` and `authenticator` 8 s, `service_role` none of its
+own (through PostgREST it inherits the login role's 8 s, measured in `2026-07-29h_blackout_targets_memoize.sql`).
+
+- Prod's `anon` was raised 3 s -> 15 s on 2026-05-23 (`2026-05-23a_visit_calendar_ops_wiring.sql`, step 5), after
+  an anon batch upsert of 14 photos (FK checks + RLS + triggers) hit 3 s on 2026-05-15 while the same upsert as
+  `service_role` took 907 ms.
+- For a NEW Supabase project that hosts an anon-write app, set it at setup:
+  `ALTER ROLE anon SET statement_timeout = '15s'; NOTIFY pgrst, 'reload config';`
+- A call that is "marginal" (7.5 to 7.9 s against an 8 s ceiling) passes when the DB is quiet and fails when it is
+  busy; shaving 20% off is not a fix (`2026-07-29h`).
+- DDL on a view an app reads makes its readers wait for the whole transaction and fail at the 8 s ceiling: see
+  `CLAUDE.md`, "DDL ON A VIEW AN APP READS LOCKS OUT ITS READERS".
+
 ## What you should NOT do
 
 - **Don't hardcode credentials.** Ever. Read `docs/security.md`.
