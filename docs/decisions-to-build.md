@@ -50,7 +50,7 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 - BUILT 2026-12-02:
   - **C1** pgaudit, the **idle-tx** default and **F1** part 1 (`cron-history-trim`): migration `2026-12-02_2000`, Supabase `2e07b863`.
   - **leaked-pw:** Auth, recorded in `auth-settings-changes.md`.
-  - **A1 portal half + the 6 portal bugs:** portal `41d9b4c`, published about 4:35 PM ET, BA changelog `677df74`.
+  - **A1 portal half + the 6 portal bugs:** portal `41d9b4c`, published about 4:06 PM ET, BA changelog `677df74`.
 - CARDS: B1 = Trello #264, G1 = Trello #265 (Approved).
 - OPEN:
   - **D1:** the dashboard says toggling triggers an invoice with unshown prorated charges, so Fred clicks it himself.
