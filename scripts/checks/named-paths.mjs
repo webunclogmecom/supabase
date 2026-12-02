@@ -38,7 +38,7 @@ function bases(rf) {
 // a docs path resolves in the vault after the move (mirror), everything else in the workspace
 const at = (rel) => (/(^|\/)docs\//.test(rel) || rel.startsWith('handoffs/') ? [VAULT + rel, W + rel] : [W + rel])
 const DOC_PARENTS = ['Supabase/', 'Building Apps/', '',
-  ...fs.readdirSync(W + 'Building Apps', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `Building Apps/${d.name}/`)]
+  ...fs.readdirSync(W + 'Building Apps', { withFileTypes: true }).filter((d) => fs.statSync(W + 'Building Apps/' + d.name).isDirectory()).map((d) => `Building Apps/${d.name}/`)]
 function resolve(rf, tok) {
   // drop leading words one by one: "the Supabase/docs/x.md" -> "Supabase/docs/x.md"
   if (/^Users\//.test(tok) && exists('C:/' + tok)) return { ok: true } // an absolute path, cut at its drive letter
@@ -70,10 +70,10 @@ function* walk(d) {
   }
 }
 const rules = ['CLAUDE.md', 'Supabase/CLAUDE.md', 'Building Apps/CLAUDE.md',
-  ...fs.readdirSync(W + 'Building Apps', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `Building Apps/${d.name}/CLAUDE.md`)]
+  ...fs.readdirSync(W + 'Building Apps', { withFileTypes: true }).filter((d) => fs.statSync(W + 'Building Apps/' + d.name).isDirectory()).map((d) => `Building Apps/${d.name}/CLAUDE.md`)]
   .filter((f) => exists(W + f))
 const docRoots = ['Supabase/docs', 'Building Apps/docs', 'docs',
-  ...fs.readdirSync(W + 'Building Apps', { withFileTypes: true }).filter((d) => d.isDirectory() && d.name !== 'Ops Portal')
+  ...fs.readdirSync(W + 'Building Apps', { withFileTypes: true }).filter((d) => fs.statSync(W + 'Building Apps/' + d.name).isDirectory() && d.name !== 'Ops Portal')
     .map((d) => `Building Apps/${d.name}/docs`)]
 const groups = {
   rules: rules.map((f) => [f, W + f]),
