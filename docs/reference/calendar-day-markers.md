@@ -142,6 +142,13 @@ belongs, in `Building Apps/Visit Calendar/` (root `CLAUDE.md` §4b) — do not d
 >   the Start's `source_visit_id`. 🛑 A hand-typed Start's minute is never judged, so on it 'driver changed'
 >   can hide a DIFFERENT first visit; the review reproduced it being handed to that visit's driver and
 >   marked fresh. It now stays flagged for a person. A first visit with no driver also stays flagged.
+> - 🛑 **A NIGHT Start is judged and healed too since 2026-12-02** (Trello #255, `2026-12-02_1300`; Fred, after his clicks: the
+>   night Start "didn't" follow its first visit). Its first visit is its NIGHT's (`public.fn_marker_first_visit` ->
+>   `public.fn_night_first_visit`), there is no block (minute = first visit minus the ETA), the heal may move it to the other
+>   date of its night (`apply_start_heal` returns `to_marker_date`), and it is frozen once its time passes or a stop of its night
+>   is finished (`public.fn_start_frozen_any`). The verdict is `public.fn_start_verdict_shift`; a day Start goes through
+>   `fn_start_verdict` exactly as before. Check `scripts/checks/night_start_follow_check.mjs`; details in
+>   `jobber-night-route.md`, "After Fred's clicks".
 > - **`'first visit changed'` (worked out, and typed since 2026-11-29 ET): RECOMPUTED** (a typed Start comes back
 >   worked out; `ops.start_heal_candidates` and `ops.apply_start_heal` no longer require an ETA, and
 >   `heal-day-starts` never checked it, though its header comment still says "a DERIVED Start") by the edge fn `heal-day-starts`, kicked by

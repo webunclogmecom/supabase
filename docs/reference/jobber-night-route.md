@@ -6,6 +6,10 @@ hours"*). The Calendar keeps every visit's real time; Jobber gets the route. The
 below: `Building Apps/Ops Portal/docs/specs/2026-11-30-255-night-shift-view-plan.md` (sections 2, 4, 8 and 12). Fred's picks
 are in `docs/decisions-to-build.md` (#255).
 
+**State on 2026-12-02 about 1:05 PM ET: steps 1 to 6 are built, Fred's clicks are done (two rounds on a 112-YA test
+night), the three things they found are fixed and live (section "After Fred's clicks" below), and everything is switched OFF
+again. Next: step 7, going live, only with Fred's OK.** The paragraph below is the state of 2026-12-01 evening.
+
 **State on 2026-12-01 about 7:30 PM ET: build steps 1 to 6 of 9 are built, and everything is switched OFF.** Step 6 (the route
 follows every change, below) was smoke-tested on live Jobber with 112-YA from 7:13 to 7:27 PM ET and switched off again.
 Earlier the same evening: step 5 (the night Start) is built and live in the database, the marker save path and the old Visit
@@ -130,8 +134,40 @@ v87 (`d2062888`). Nothing acts while `night_chain_mode` is 'off'.
   post was due (the switch 'on', or 'test' and a test event) and did not go out, after 15 minutes.
 - **Smoke test, live Jobber, 112-YA, Sat Dec 19 night on David:** A 9:00, B 9:30, C 10:00 PM went to Jobber as 9:00 / 9:15 /
   9:30 PM; A moved to 10:30 PM gave B 9:30, C 9:45, A 10:00; D added at 11:00 PM was created once, straight at 10:15 PM;
-  removal deleted all four in Jobber. 4 re-packs, 0 errors, 0 stale. Still to run with a person: a night Start from each
-  Calendar (step 5's two clicks), a night End with no task, a drawer save of a night visit, a real drag.
+  removal deleted all four in Jobber. 4 re-packs, 0 errors, 0 stale. Run with a person on 2026-12-02 (next section): a night
+  Start from each Calendar, a night End with no task, drawer saves of night visits. A real drag of a night visit is still not
+  done by a person.
+
+## After Fred's clicks (2026-12-02): three fixes, LIVE
+
+Fred's first round, 11:06 to 11:12 AM ET, live Jobber, 112-YA, Sat Dec 19 night on David (recorder
+`mockups/2026-12-01-night-shift-mockups-src/clicks_watch.log`): a night Start from the Ops Portal (8:32 PM, its Task "Night
+Start 8:32 PM (David, Fred Driver)"), removed, placed again from the old Visit Calendar, a night End at 11 PM with no Task,
+two drawer saves, the Start and End removed. Every change reached Jobber within 20 seconds. He found three things:
+1. *"they're not perfect"*: the stops were packed right after the Start's 15-minute Task (8:47, 9:02, 9:17). He picked
+   **"Visits at their own time"**: with a night Start the stops begin at the first stop's real time and follow in 15-minute
+   places; the Start keeps its own minute in front (it ends by the first stop's place: a drive under 15 minutes, or stops
+   counted back from 11:59 PM, moves it earlier, and its title keeps the real time); the drive is a gap. A held Start keeps its
+   place and no longer pulls the stops onto it (the origin of the free places is the stops' own first sent place). One
+   consequence on purpose: a night Start before 6 PM now makes a route (before, that night went at real times).
+2. The night Start *"didn't"* follow its first visit: the Start healer (#245) took day Starts only (`m.shift = 'day'` in six
+   places). It now judges and heals a night Start against its NIGHT's first visit (`public.fn_night_first_visit`), no block, and
+   may move it to the other date of its night (`ops.apply_start_heal` returns `to_marker_date`; `heal-day-starts` v31 sends it).
+   A held night Start (its time passed, or a stop finished, M10) is frozen. Day Starts are unchanged (compared case by case).
+3. A second card beside the green chip: `poll-calendar-tasks` had imported the night Start's own Jobber Task as a Calendar task
+   (task 530), because its run came before the marker link was written. v39 skips any Task carrying the marker instructions
+   text. He picked **"Keep it in Jobber"**: the night Start keeps its Task for the driver; the Calendar shows only the chip.
+
+Built in `2026-12-02_1300_night_start_follows_route_own_time` (Supabase `64c0b2d3`, rollback beside it, rehearsed): edits
+`ops.fn_night_chain`, `ops.fn_start_judge`, `ops.fn_judge_starts`, `ops.start_heal_candidates`, `ops.apply_start_heal`,
+`ops.save_day_marker_step`, `public.log_start_flags_health`; new `public.fn_marker_first_visit`, `public.fn_start_frozen_any`,
+`public.fn_start_verdict_shift` (service_role; a day Start goes through the day functions as they are).
+
+Round 2, 12:51 to 12:52 PM ET (`clicks_watch2.log`): the night Start placed at 8:32 PM with no extra card, Jobber Start 8:32,
+A 9:00, B 9:15, C 9:30; A moved to 10:30 PM: Jobber B 9:30, C 9:45, A 10:00 within 16 seconds, and the healer moved the Start
+to 9:02 PM (its Task "Night Start 9:02 PM") about 15 seconds later; the Start removed, its Task gone in Jobber. The task poll
+never ran while that Start existed, so fix 3 was proven live separately: two unlinked Tasks on the test night, one with the
+marker text and a control without it; the 12:56 PM run imported the control and left the marker one out; both removed.
 
 ## Rules worth knowing before changing anything
 
@@ -144,8 +180,9 @@ v87 (`d2062888`). Nothing acts while `night_chain_mode` is 'off'.
   the sent record, 0 = "No truck yet"), not to its current truck or real time. The GPS truck job and the completion job
   change those afterwards; grouping by them made the stops still to do move mid-route (found by check case 15, fixed by
   `2026-12-01_1500` before anything read it).
-- Nothing held: the route begins at the Start's real minute (or the first stop's real start, Fred's C1) or earlier just
-  enough to end by 11:59 PM. Something held: the stops still to do take the free places from the route's first sent place,
+- Nothing held: the stops begin at the first stop's real start (Fred's C1, and since 2026-12-02 also with a night Start: "Visits
+  at their own time") or earlier just enough to end by 11:59 PM; a night Start keeps its own minute, ending by the first stop's
+  place (before 2026-12-02 the route began at the Start's minute and the stops were packed right after it). Something held: the stops still to do take the free places from the route's first sent place,
   skipping every held place, and count back from 11:59 PM if they would run past it. More than 22 stops with a Start, or 23
   without, is not a route: real times.
 - A night is over at 6:00 AM ET of the next day; after that nothing of it is re-timed.
@@ -177,14 +214,25 @@ v87 (`d2062888`). Nothing acts while `night_chain_mode` is 'off'.
 - `scripts/checks/night_repack_check.mjs`: step 6, R1 to R11 on rolled-back 112-YA fixtures; the pushes are read from pg_net's
   queue inside the transaction, so nothing is sent. Controls: the old stamp trigger fails R7 (`--control`), the body before
   `_2210` failed R11.
-- `_shared/day-marker-task.night.test.mjs` (offline, 9 since step 6; the step 5 body fails the 4 step 6 cases): a day Start exactly as before; a night Start's title, 15 minutes,
+- `scripts/checks/night_start_follow_check.mjs` (2026-12-02): the Start healer on a night Start, F1 to F6 rolled back: F1 Fred's
+  case (the first visit moves, the Start is flagged and healed to the new first visit minus the drive), F2 a move across
+  midnight (the Start moves to the next date, same night), F3 a held night is never healed, F4 a matching Start stays fresh,
+  F5 the healed values are fresh and the same minute on the old date is another night, F6 day Starts give the same verdict
+  and first visit as the day functions (every truck Start on record and every truck-day of the next 30 days). Control: on
+  the bodies before `2026-12-02_1300` F1, F2, F3 and F5 fail. `night_chain_slots.mjs` cases 1 and 26 to 29 cover the route
+  change (the older body fails all five); `night_start_check.mjs` S7 now expects the stop at its own time.
+- `_shared/day-marker-task.night.test.mjs` (offline, 10 since 2026-12-02; the step 5 body fails the 4 step 6 cases): a day Start exactly as before; a night Start's title, 15 minutes,
   route place, after-midnight night and sent record. On the pre-step-5 file the day test passes and the 4 night tests fail.
+  Test 10 pins `poll-calendar-tasks`'s copy of the marker instructions text and its skip before the import
+  (`POLL_SOURCE=<older index.ts>` fails it).
 - `scripts/checks/night_guard_ready.mjs [date]`: the gate before the guard date. It checks the needles in every deployed
   function, the completion job's run since its change, the switches, and the night visits whose Jobber time differs today.
 
 ## Undo
 
-Newest first: `2026-12-01_2210_night_chain_asif_any_date_rollback.sql`, `2026-12-01_rollback_night_chain_repack.sql` (redeploy
+Newest first: `2026-12-02_rollback_night_start_follows_route_own_time.sql` (the seven previous bodies, md5-guarded, then the
+three helpers dropped; `heal-day-starts` v31 and `poll-calendar-tasks` v39 are harmless with it, redeploy the previous ones only
+to undo the task-poll skip), `2026-12-01_2210_night_chain_asif_any_date_rollback.sql`, `2026-12-01_rollback_night_chain_repack.sql` (redeploy
 `save-day-marker`, `heal-day-starts`, `jobber-push-task` and `save-calendar-visit` from before `4704c9e0` first: they call its
 functions), `2026-12-01_2100_calendar_visit_shift_columns_rollback.sql` (keeps the two view columns, makes them NULL),
 `2026-12-01_rollback_night_start.sql` (redeploy the three marker functions from before `158a1a97` first: they call
