@@ -621,7 +621,12 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
   // A guarded visit that is no longer scheduled never has its schedule pushed (P12): the time Jobber holds stays.
   let skipSchedule = false;
   if (CAL_MASTERED) {
-    const { data: sl, error: slErr } = await db.rpc("fn_visit_jobber_slot", { p_visit_id: visitId });
+    // #255 P4 (step 6): a visit being CREATED is not yet a member of its route (members are linked visits), so it asks for
+    // its place "as if" it were one (ops.fn_night_chain counts that one visit); without this a new night visit went to Jobber
+    // at its real time (found by the step 6 smoke test). A linked visit asks plainly, as before.
+    const { data: sl, error: slErr } = await db.rpc("fn_visit_jobber_slot", {
+      p_visit_id: visitId, p_as_if: existingGid ? null : { visit: { id: visitId, start_at: visit.start_at } },
+    });
     if (slErr) {
       if (isNightStart(visit)) throw new Error(`night route place could not be read: ${slErr.message}`);
       console.error(`[push] night route place not read for day visit ${visitId}: ${slErr.message} (real time sent)`);
