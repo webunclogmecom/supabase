@@ -34,6 +34,15 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 - **Open:** Fred installs Obsidian (`winget install --id Obsidian.Obsidian -e`) and opens the two folders with "Open folder
   as vault". Graphify: Trello #260 `0fQxALNn` (look again from Mar 1, 2027). Rules files: Trello #261 `rgu8ys5y` (Ideas &
   Backlog, worked only when Fred picks it).
+- **SUPERSEDED IN PART the same night (Trello #262 `opUCiISq`, planning):** Fred: "i think i still want to move the files to
+  vaults", then "Everything, folders as they are" and "i want to change them first to make sure the links and references ...
+  will work when migrated, and fix any kind of issue". Decided: the memory notes and EVERY docs folder (this repo's `docs/`
+  with `docs/migrations/` included, each Building Apps docs folder, the workspace docs) move into ONE vault; the docs go to a
+  new PRIVATE GitHub repo; the memory notes stay on this computer only. Step 0 first: one address book per repo for the
+  docs location, every script on it, links into the code as GitHub links, the 17 paths already broken in this repo's
+  `CLAUDE.md` fixed, checks that fail loudly; then a full rehearsal on copies; then move day with the sessions idle. Plan page
+  `mockups/2026-12-01-vault-move-plan.html` (workspace root); 5 picks open. Nothing has moved. 🛑 When it ships, THIS repo's
+  docs and migrations leave it: every session's migration path changes.
 
 **Workspace: every session writes a "where I stopped" note before a usage limit, so the work can be continued from the note (2026-12-01 about 1:30 PM ET, Trello #257 `hLMQZtux`)**
 - Fred: "A1 B1 C1 D1, all defaults." and "that limit of 85% i hope it doesn't stops the work, it just starts creating the
