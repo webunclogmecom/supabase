@@ -1,4 +1,4 @@
-// night_start_check.mjs - Trello #255 step 5: the night Start in the database (2026-12-01_2000_night_start.sql), with the
+// night_start_check.mjs - Trello #255 step 5: the night Start in the database (S8, the after-midnight first visit, added 12-01 evening) (2026-12-01_2000_night_start.sql), with the
 // switch night_start_mode set to 'test' inside the run. One request, rolled back by its last statement (P0099 carries the
 // results); each case in its own savepoint. Fixtures: a 112-YA visit on Sat 2026-12-19 9:20 PM on Goliath (truck 4, inactive,
 // so no real visit shares its day), made with the Jobber send held back and a made-up Jobber link.
@@ -123,6 +123,20 @@ ${kase('S7 the route reads the real night Start: its place first, the visit afte
                  FROM ops.fn_night_chain(nd, T, NULL) z ORDER BY (z.kind = 'start') DESC, z.stop_no)
          || ARRAY(SELECT (z.item_id = mk)::integer FROM ops.fn_night_chain(nd, T, NULL) z WHERE z.kind = 'start');
     w := ARRAY[1260, 1275, 1];`)}
+${kase('S8 a night whose first visit is 12:20 AM, drive 30: the Start is 11:50 PM the evening before, whatever date the page sends', `
+    a := pg_temp.ncs_mk(((nd + 1) + time '00:20') AT TIME ZONE 'America/New_York', T);
+    s := ARRAY(SELECT x.block_minutes FROM ops.start_first_visit(nd + 1, T) x);
+    FOREACH j IN ARRAY ARRAY[jsonb_build_object('marker_date', nd, 'minutes', 1430), jsonb_build_object('marker_date', nd + 1, 'minutes', 0)] LOOP
+      j := ops.marker_shift_decide(j || jsonb_build_object('marker_type', 'start', 'vehicle_id', T, 'source_visit_id', a, 'eta_minutes', 30));
+      s := s || ARRAY[(j ->> 'shift' = 'night')::integer, (j ->> 'minutes')::integer, ((j ->> 'marker_date')::date = nd)::integer,
+                      ((j ->> 'shift_date')::date = nd)::integer, (j ->> 'source_visit_id' = a::text)::integer];
+    END LOOP;
+    mk := (ops.save_day_marker('create', NULL, NULL, '{}'::jsonb,
+      jsonb_build_object('marker_type', 'start', 'marker_date', nd, 'minutes', 1430, 'vehicle_id', T, 'employee_id', 59,
+                         'source_visit_id', a, 'eta_minutes', 30, 'eta_computed_at', now(), 'shift', 'night'),
+      jsonb_build_object('gid', 'gid-nsc-8', 'title', 'check'), NULL) -> 'marker' ->> 'id')::bigint;
+    s := s || ARRAY(SELECT (m.shift_date = nd AND m.shift = 'night')::integer FROM ops.calendar_day_markers m WHERE m.id = mk);
+    w := ARRAY[0, 1, 1430, 1, 1, 1, 1, 1430, 1, 1, 1, 1];`)}
   RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT ' || jsonb_build_object('cases', r)::text;
 END $fx$;
 `
