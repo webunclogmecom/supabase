@@ -88,6 +88,7 @@ const MSG = {
   taken: "Another marker already holds this spot.",
   dirty: "The change could not be confirmed with Jobber, so the calendar keeps the version it had. Jobber is checked again and corrected automatically within a few minutes.",
   slow: "Jobber is too slow right now, so nothing more was changed. Try again in a minute.",
+  held: "This night Start is held: its time has passed or a stop of its night is finished, so it stays as it is in Jobber. You can still remove it.",
 };
 
 // ============================================================================================
@@ -620,7 +621,28 @@ async function decideShift(values: Record<string, unknown>): Promise<Record<stri
   if (error) return lookupFail("shift", error.message);
   const d = (data ?? {}) as Record<string, unknown>;
   if (d.shift !== "night") return { ...values, shift: "day" };
+  if (d.blocked) return fail(409, "night_started", String(d.blocked));   // #255 M10: a stop of the night is finished
   return { ...values, shift: "night", marker_date: d.marker_date, minutes: d.minutes, source_visit_id: d.source_visit_id };
+}
+
+// #255 M11 (Fred's pick 3): at night only the Start goes to Jobber, so a night End or Dump has no Jobber Task. The database
+// decides (public.fn_marker_has_task, the rule the commit step and the health check read too); 'off' = every marker has one.
+async function needsTask(t: Record<string, unknown>): Promise<boolean | Fail> {
+  const { data, error } = await db.rpc("fn_marker_has_task", {
+    p_type: t.marker_type, p_date: t.marker_date, p_minutes: t.minutes,
+    p_vehicle_id: t.vehicle_id ?? null, p_employee_id: t.employee_id ?? null,
+  });
+  if (error) return lookupFail("task rule", error.message);
+  return data !== false;
+}
+
+// #255 M10: a night Start is held once its time has passed or a stop of its night is finished: it is not moved and its task
+// is not re-sent (public.fn_night_start_held). Removing it stays possible.
+async function startHeld(m: Record<string, unknown>): Promise<boolean | Fail> {
+  if (m.marker_type !== "start" || m.shift !== "night") return false;
+  const { data, error } = await db.rpc("fn_night_start_held", { p_marker_id: m.id });
+  if (error) return lookupFail("held Start", error.message);
+  return data === true;
 }
 
 // #255 D15: the place Jobber confirmed for a night Start (the route reads a held Start's place from it). Best effort: the
@@ -678,12 +700,34 @@ async function reconcileHeld(token: string, jt: string, id: number, deadline = D
       return isFail(c) ? { ...c, dirty: true }
         : { ok: true, op: "reconcile", outcome: "gone", marker_id: id, marker: null, jobber_task: null, jobber_changed: false };
     }
+    // #255 M10: a held night Start keeps the task Jobber has; nothing is re-sent
+    const held = await startHeld(cur);
+    if (isFail(held)) return { ...held, dirty: true };
+    if (held) return { ok: true, op: "reconcile", outcome: "held", marker_id: id, marker: cur, jobber_task: cur.gid, jobber_changed: false };
+    // #255 M11: a marker that needs no Task (a night End or Dump) loses the one it has, then its link (relink with none)
+    const nt = await needsTask(cur);
+    if (isFail(nt)) return { ...nt, dirty: true };
+    if (!nt) {
+      if (cur.gid) {
+        const del = await deleteAndVerify(jt, cur.gid);
+        if (!del.gone) return fail(502, del.kind === "unanswered" ? "jobber_unavailable" : "jobber_rejected",
+                                   del.kind === "unanswered" ? MSG.unavailable : MSG.rejected, { dirty: true });
+      }
+      const c0 = await commit("relink", id, token, expectOf(cur), null, null, null);
+      if (!isFail(c0)) {
+        return { ok: true, op: "reconcile", outcome: cur.gid ? "removed" : "no_task", marker_id: id, marker: c0.marker,
+                 jobber_task: null, jobber_changed: !!cur.gid };
+      }
+      if (c0.code !== "changed_elsewhere") return { ...c0, dirty: true };
+      continue;
+    }
     const d = await describe(cur, !!cur.gid);
     if (!d.ok) return { ...d, dirty: true };
     const p = await pushTask(jt, cur.gid, d.want);
     if (!p.ok) return { ...p, dirty: true };
     const c = await commit("relink", id, token, expectOf(cur), null, { gid: p.gid, title: d.want.title }, null);
     if (!isFail(c)) {
+      if (d.want.night) await recordSent(id, d.want, cur.vehicle_id);   // #255 M9: the re-pack compares with this
       return { ok: true, op: "reconcile", outcome: p.created ? "created" : "edited", marker_id: id,
                marker: c.marker, jobber_task: p.gid, jobber_changed: true };
     }
@@ -725,6 +769,35 @@ async function updateHeld(token: string, jtRef: Ctx, id: number, patch: Record<s
     const b = await findBlocking(target, id);
     if (isFail(b)) return b;
     if (b) return alreadyExists(b);
+  }
+
+  // #255 M10: a held night Start is not moved (its task stays as Jobber has it)
+  if (visibleChange(target, cur)) {
+    const held = await startHeld(cur);
+    if (isFail(held)) return held;
+    if (held) return fail(409, "night_start_held", MSG.held);
+  }
+  // #255 M11: a marker that needs no Task (a night End or Dump): delete the one it has in Jobber first, then commit with
+  // none (the commit step drops the link). A failed commit gives the committed row its Task back, as below.
+  const nt = await needsTask(target);
+  if (isFail(nt)) return nt;
+  if (!nt) {
+    if (cur.gid) {
+      if (!jtRef.t) { const t = await jobberToken(); if (isFail(t)) return t; jtRef.t = t; }
+      if (Date.now() > jtRef.deadline) return fail(503, "too_slow", MSG.slow);
+      const del = await deleteAndVerify(jtRef.t, cur.gid);
+      if (!del.gone) {
+        return del.kind === "unanswered" ? fail(502, "jobber_unavailable", MSG.unavailable, { dirty: true })
+                                         : fail(502, "jobber_rejected", MSG.rejected, { detail: del.reason });
+      }
+    }
+    const c0 = await commit("update", id, token, expectOf(cur), patch, null, heal);
+    if (isFail(c0)) {
+      if (c0.code === "commit_unknown" || !cur.gid || !jtRef.t) return c0;
+      return await putBack(token, jtRef.t, id, c0, jtRef.deadline);
+    }
+    return { ok: true, op: "update", outcome: c0.outcome, marker_id: id, marker: c0.marker, jobber_task: null,
+             jobber_changed: !!cur.gid };
   }
 
   // Nothing Jobber can see changes (the drive time, the source visit): the database only.
@@ -827,6 +900,21 @@ export async function saveMarker(req: SaveRequest): Promise<Ok | Fail> {
       const b = await findBlocking(values, null);
       if (isFail(b)) return b;
       if (b) return alreadyExists(b);
+      // #255 M11: a night End or Dump stays in the Calendar only: no Jobber Task, the row alone
+      const nt = await needsTask(values);
+      if (isFail(nt)) return nt;
+      if (!nt) {
+        const c0 = await commit("create", null, null, null, values, null, null);
+        if (isFail(c0)) {
+          if (c0.code === "already_exists") {
+            const again = await findBlocking(values, null);
+            if (!isFail(again) && again) return alreadyExists(again);
+          }
+          return c0;
+        }
+        return { ok: true, op: "create", outcome: "saved", marker_id: Number(c0.marker?.id), marker: c0.marker,
+                 jobber_task: null, jobber_changed: false };
+      }
       const d = await describe(values, false);
       if (!d.ok) return d;
       const t = await jobberToken(); if (isFail(t)) return t;

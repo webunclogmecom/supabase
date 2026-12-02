@@ -403,6 +403,9 @@ Deno.serve(async (req) => {
     applied.push(group);
   };
 
+  // Trello #255 P14: what Jobber is sent for the schedule (a night route visit gets its route PLACE, set below), verified and
+  // recorded as sent. null = the real start and end, as before.
+  let sendStart: string | null = null, sendEnd: string | null = null, chainVehicle: number | null = null;
   try {
     if (pushable.some((k) => ["visit_date", "start_at", "end_at"].includes(k))) {
       const startIso = target.start_at ?? null;
@@ -437,8 +440,23 @@ Deno.serve(async (req) => {
         }
       }
 
-      const input: any = { startAt: etLocal(startIso) };
-      if (target.end_at) input.endAt = etLocal(target.end_at);
+      // #255 P14: a night visit in a route is sent its PLACE at its new time ("as if" it were already there), never its real
+      // time; our row keeps the real time and its commit re-packs the neighbours (the fan-out trigger). P7: if the place cannot
+      // be read, a night time stops the save (nothing sent), a day time goes on as before.
+      sendStart = startIso; sendEnd = target.end_at ?? null;
+      const { data: slotRows, error: slotErr } = await db.rpc("fn_visit_jobber_slot", {
+        p_visit_id: visitId, p_as_if: { visit: { id: visitId, start_at: startIso } },
+      });
+      if (slotErr) {
+        const hour = Number(etLocal(startIso).time.slice(0, 2));
+        if (hour >= 18 || hour < 6) throw { code: "bad_request", group: "schedule", why: `the night route place could not be read (${slotErr.message})` };
+        console.error(`[save-calendar-visit] slot lookup failed for day visit ${visitId}, sending the real time: ${slotErr.message}`);
+      } else {
+        const slot = (slotRows ?? [])[0];
+        if (slot?.chained) { sendStart = slot.slot_start; sendEnd = slot.slot_end; chainVehicle = slot.chain_vehicle_id ?? 0; }
+      }
+      const input: any = { startAt: etLocal(sendStart!) };
+      if (sendEnd) input.endAt = etLocal(sendEnd);
       await push("schedule", () => gql(token, M_EDIT_SCHED, { id: gid, input }), (d) => d?.visitEditSchedule);
     }
     const attrs: Record<string, unknown> = {};
@@ -493,7 +511,7 @@ Deno.serve(async (req) => {
   }
   const mismatches: string[] = [];
   if (applied.includes("schedule") && target.start_at) {
-    const want = new Date(target.start_at).getTime();
+    const want = new Date(sendStart ?? target.start_at).getTime();   // #255 P14: what was sent (a route place at night)
     const got = jv?.startAt ? new Date(jv.startAt).getTime() : NaN;
     if (want !== got) mismatches.push("schedule");
   }
@@ -502,8 +520,8 @@ Deno.serve(async (req) => {
   // writes that value to BOTH Jobber and our DB -- so if Jobber disagrees about the end, we would
   // commit a divergence while reporting success. Nothing downstream would catch it either:
   // sync-jobber-visit-drift's isDrift() compares startAt only.
-  if (applied.includes("schedule") && target.end_at) {
-    const wantEnd = new Date(String(target.end_at)).getTime();
+  if (applied.includes("schedule") && (sendEnd ?? target.end_at)) {
+    const wantEnd = new Date(String(sendEnd ?? target.end_at)).getTime();
     const gotEnd = jv?.endAt ? new Date(jv.endAt).getTime() : NaN;
     if (wantEnd !== gotEnd) mismatches.push("end time");
   }
@@ -532,11 +550,11 @@ Deno.serve(async (req) => {
   // Trello #255 (plan P9): what Jobber just confirmed holding is the last schedule WE sent; the guard compares against it
   // (Rule B). Written before the commit on purpose: if the commit fails, Jobber still holds this value, and the record must
   // say so. Best effort: a failure is logged and never fails a save Jobber already accepted.
-  // Not yet: P14 (a night route visit's drawer save sends its route PLACE "as if" at its new time) comes with the route test.
+  // #255 P14: a route visit records the PLACE it was sent, with its route's truck (the re-pack and the guard compare with it).
   if (applied.includes("schedule") && target.start_at) {
     const { error: sentErr } = await db.rpc("fn_record_schedule_sent", {
-      p_entity_type: "visit", p_entity_id: visitId, p_start: target.start_at, p_end: target.end_at ?? null,
-      p_all_day: false, p_chain_vehicle_id: null,
+      p_entity_type: "visit", p_entity_id: visitId, p_start: sendStart ?? target.start_at, p_end: sendEnd ?? target.end_at ?? null,
+      p_all_day: false, p_chain_vehicle_id: chainVehicle,
     });
     if (sentErr) console.error(`[save-calendar-visit] sent record failed for visit ${visitId}: ${sentErr.message}`);
   }

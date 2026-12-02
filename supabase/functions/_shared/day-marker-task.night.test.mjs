@@ -25,6 +25,8 @@ globalThis.__markerFixture = {
       in() { return q }, insert() { return q }, update() { return q }, delete() { return q }, upsert() { return Promise.resolve({ error: null }) },
       then(res) { if (table === 'calendar_day_markers') calls.blocking.push({ ...eq }); return res({ data: [], error: null }) },
       async maybeSingle() {
+        if (table === 'calendar_day_markers' && cfg.marker) return { data: { ...cfg.marker } }
+        if (table === 'entity_source_links' && eq.entity_type === 'calendar_day_marker') return { data: cfg.gid ? { source_id: cfg.gid } : null }
         if (table === 'vehicles') return { data: { id: 4, name: 'Goliath' } }
         if (table === 'employees') return { data: { id: 59, full_name: 'Fred Driver' } }
         if (table === 'entity_source_links') return { data: { source_id: 'user-59' } }
@@ -40,6 +42,9 @@ globalThis.__markerFixture = {
     if (name === 'fn_night_chain') { calls.chainArgs = args; return { data: cfg.chain ?? [], error: null } }
     if (name === 'save_day_marker') { calls.commit = args; return { data: { outcome: 'saved', marker: { id: 900 } }, error: null } }
     if (name === 'fn_record_schedule_sent') { calls.sent = args; return { error: null } }
+    if (name === 'fn_marker_has_task') return { data: cfg.hasTask ?? true, error: null }
+    if (name === 'fn_night_start_held') return { data: cfg.held ?? false, error: null }
+    if (name === 'claim_day_marker') return { data: 'tok', error: null }
     return { data: null, error: null }
   },
 }
@@ -48,10 +53,12 @@ hook.deregister()
 
 function setup(t, c) {
   cfg = c
-  calls = { rpc: [], blocking: [], created: null, commit: null, sent: null, chainArgs: null }
+  calls = { rpc: [], blocking: [], created: null, commit: null, sent: null, chainArgs: null, deleted: null }
   t.mock.method(globalThis, 'fetch', async (_u, req) => {
     const { query, variables } = JSON.parse(req.body)
     if (query.includes('taskCreate(')) { calls.created = variables.in; return Response.json({ data: { taskCreate: { task: { id: 'task-1' }, userErrors: [] } } }) }
+    if (query.includes('taskDelete(')) { calls.deleted = variables.ids; return Response.json({ data: { taskDelete: { userErrors: [] } } }) }
+    if (query.includes('task(id') && calls.deleted?.includes(variables.id)) return Response.json({ data: { task: null } })
     if (query.includes('task(id')) {
       const i = calls.created
       return Response.json({ data: { task: { id: 'task-1', title: i.title, startAt: i.startAt, endAt: i.endAt, assignedUsers: { nodes: (i.assignedTo ?? []).map((id) => ({ id })) } } } })
@@ -112,4 +119,47 @@ test('a night Start after midnight belongs to the evening before: slot checked a
   assert.equal(calls.blocking[0]?.shift_date, '2026-12-19')
   assert.deepEqual([calls.chainArgs?.p_shift_date, calls.chainArgs?.p_as_if?.start_min], ['2026-12-19', 1470])
   assert.equal(calls.created.title, 'Night Start 12:30 AM (Goliath, Fred Driver)')
+})
+
+// ---- step 6 (2026-12-01_2200): M10 and M11 ----------------------------------------------------------------------------
+const nightEnd = { marker_type: 'end', marker_date: '2026-12-19', minutes: 1260, vehicle_id: null, employee_id: 59 }
+
+test('M11: a night End is saved with no Jobber Task (the database rule says none), and Jobber is not called', async (t) => {
+  setup(t, { decide: { shift: 'day' }, hasTask: false })
+  const r = await saveMarker({ op: 'create', values: { ...nightEnd }, holder: 'test' })
+  assert.equal(r.ok, true)
+  assert.equal(calls.created, null)
+  assert.equal(calls.commit.p_task, null)
+  assert.equal(r.jobber_task, null)
+})
+
+test('M11: an End moved into the night loses its Task: deleted in Jobber first, then committed with none', async (t) => {
+  setup(t, { hasTask: false, gid: 'task-old',
+             marker: { id: 5, marker_type: 'end', marker_date: '2026-12-19', minutes: 840, vehicle_id: null, employee_id: 59,
+                       dump_site: null, shift: 'day', shift_date: '2026-12-19' } })
+  const r = await saveMarker({ op: 'update', markerId: 5, patch: { minutes: 1260 }, holder: 'test' })
+  assert.equal(r.ok, true)
+  assert.deepEqual(calls.deleted, ['task-old'])
+  assert.deepEqual([calls.commit.p_op, calls.commit.p_task], ['update', null])
+  assert.equal(calls.created, null)
+})
+
+test('M10: a held night Start is not moved and Jobber is not called', async (t) => {
+  setup(t, { held: true, gid: 'task-s',
+             marker: { id: 6, marker_type: 'start', marker_date: '2026-12-19', minutes: 1260, vehicle_id: 4, employee_id: 59,
+                       dump_site: null, shift: 'night', shift_date: '2026-12-19' } })
+  const r = await saveMarker({ op: 'update', markerId: 6, patch: { minutes: 1250 }, holder: 'test' })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'night_start_held')
+  assert.equal(calls.commit, null)
+  assert.equal(calls.created, null)
+})
+
+test('M10: a night Start cannot be placed once a stop of its night is finished; the server says why', async (t) => {
+  setup(t, { decide: { shift: 'night', blocked: 'A stop of this night is already finished, so its Start can no longer be placed.' } })
+  const r = await create()
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'night_started')
+  assert.match(r.message, /already finished/)
+  assert.equal(calls.created, null)
 })
