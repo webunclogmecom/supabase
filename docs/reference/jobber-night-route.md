@@ -6,8 +6,10 @@ hours"*). The Calendar keeps every visit's real time; Jobber gets the route. The
 below: `Building Apps/Ops Portal/docs/specs/2026-11-30-255-night-shift-view-plan.md` (sections 2, 4, 8 and 12). Fred's picks
 are in `docs/decisions-to-build.md` (#255).
 
-**State on 2026-12-01 about 6:30 PM ET: build steps 1 to 4 of 9 are done, step 5 (the night Start) is built and live in the
-database, the marker save path and the old Visit Calendar, and everything is switched OFF.** No visit is in a route
+**State on 2026-12-01 about 7:30 PM ET: build steps 1 to 6 of 9 are built, and everything is switched OFF.** Step 6 (the route
+follows every change, below) was smoke-tested on live Jobber with 112-YA from 7:13 to 7:27 PM ET and switched off again.
+Earlier the same evening: step 5 (the night Start) is built and live in the database, the marker save path and the old Visit
+Calendar. No visit is in a route
 (`night_chain_mode` 'off'), no visit is guarded (`night_guard_from` ''), no night post is sent (`night_guard_slack` 'off'), no
 Start is a night Start (`night_start_mode` 'off'), so Jobber still gets every visit's real date and time and every Start is a
 day Start. Two things already act on every Calendar visit: `jobber-push-visit` writes the sent record after Jobber confirms a
@@ -71,8 +73,8 @@ Every place falls on the evening of the shift date (6:00 PM to 11:59 PM), so non
   Deno writes a narrow no-break space before AM/PM; the drift run (v56) turns it into a plain space.
 - **The post's words** live in `supabase/functions/_shared/night-route-message.ts`, every shape tested: Diego tagged from 7 AM
   to 10 PM ET only (pick D3); a test marked [TEST] and tagging nobody; later events of a night in the first post's thread.
-- **Not built yet:** the two health items (a night post missing after 15 minutes; a route visit whose sent record differs from
-  its place for 45 minutes), and P14 (a route visit's drawer save sends its place). Both are needed before the route goes live.
+- **Built in step 6 (2026-12-01):** the two health items (a night post missing after 15 minutes; a route visit whose sent
+  record differs from its place for 45 minutes) and P14 (a route visit's drawer save sends its place). See the step 6 section.
 
 ## The night Start (step 5, switched off)
 
@@ -94,6 +96,42 @@ task, `Day Start (...)`, exactly as before.
   LIVE 2026-12-01 about 6:20 PM ET (its changelog). Ops Portal: the session named Supabase (not yet on 2026-12-01 6:30 PM ET).
 - Not in step 5 (step 6): a night End or Dump gets no task (pick 3, M11), the re-pack when the Start moves (M9), the held
   Start (M10).
+
+## The route follows every change (step 6, switched off)
+
+Migrations `2026-12-01_2200_night_chain_repack` and `_2210_night_chain_asif_any_date` (Supabase `4704c9e0`), `jobber-push-visit`
+v87 (`d2062888`). Nothing acts while `night_chain_mode` is 'off'.
+- **The re-pack, `ops.request_night_chain_push(shift_date, truck, skip, with_start)`:** for each place still to send whose slot
+  differs from the SENT record, one schedule-only push (the visit marked pending first). Never over a person's own move in
+  Jobber after our last send (left for the drift run, which puts it back and tells the office); never a row another writer
+  holds; never an unlinked visit; one writer per truck-night (advisory lock, 3 s). Logged in `sync_log` as `night_chain_repack`.
+- **Who calls it (P4):** `trg_zz_night_chain_fanout` (statement trigger after an UPDATE of `public.visits`: the old and new
+  truck-nights of a Calendar visit whose date, times, truck, status, deletion or source changed; a row whose own trigger
+  already sent its schedule, or written under `app.suppress_jobber_push`, is skipped); `trg_zz_night_chain_link_fanout` (a
+  visit's first Jobber link makes it a member, so its neighbours follow); `trg_zz_night_start_fanout` (a night Start placed,
+  moved or removed). No INSERT trigger on visits: a new visit is not a member until linked. 🛑 A NEW night visit asks its place
+  "as if" it were a member (`jobber-push-visit` passes `p_as_if` when creating, v87): before that it went to Jobber at its real
+  time (found by the smoke test).
+- **M9:** the re-pack touches a night Start through `app.marker_chain_repack`, which `ops.fn_marker_push_stamp` honours, so the
+  retry net carries a failed send; the net (`syncMarkerTask`) records the Start's sent place.
+- **M10 (held):** `public.fn_night_start_held` (its time has passed, or a stop of its night is finished,
+  `public.fn_night_has_finished_stop`): not moved ("This night Start is held ... You can still remove it."), not re-sent by the
+  net; a new night Start is refused once a stop of the night is finished (`marker_shift_decide` 'blocked': "A stop of this night
+  is already finished, so its Start can no longer be placed."). Health item 4 got the frozen test.
+- **M11 (pick 3):** `public.fn_marker_has_task(type, date, minutes, truck, person)`: a night End or Dump (by its own minute) has
+  no Jobber Task; 'test' = a night holding 112-YA visits only. The saga creates it with no Task, removes the Task of one moved
+  into the night (Jobber first), the commit step lets it commit and drops the link, health item 2 leaves it out.
+- **P14 (drawer save, `save-calendar-visit` v48):** a night route visit is sent, verified and recorded at its route PLACE "as if"
+  at its new time; our row keeps the real time; the commit re-packs the neighbours. `_2210`: the "as if" visit counts from any
+  stored date (a move from another day). A slot that cannot be read stops a night save only. Known gap: a save that changes a
+  night visit's time AND truck at once leaves its Jobber place for the drift run's Rule B (within 30 minutes).
+- **Health:** `night_chain_stale` (in `log_jobber_sync_health`, from `public.fn_night_chain_stale_items(as_of)`): a route visit
+  whose last send differs from its place for 45 minutes. `night_post_missing` (notification health): a put-back whose Slack
+  post was due (the switch 'on', or 'test' and a test event) and did not go out, after 15 minutes.
+- **Smoke test, live Jobber, 112-YA, Sat Dec 19 night on David:** A 9:00, B 9:30, C 10:00 PM went to Jobber as 9:00 / 9:15 /
+  9:30 PM; A moved to 10:30 PM gave B 9:30, C 9:45, A 10:00; D added at 11:00 PM was created once, straight at 10:15 PM;
+  removal deleted all four in Jobber. 4 re-packs, 0 errors, 0 stale. Still to run with a person: a night Start from each
+  Calendar (step 5's two clicks), a night End with no task, a drawer save of a night visit, a real drag.
 
 ## Rules worth knowing before changing anything
 
@@ -136,14 +174,19 @@ task, `Day Start (...)`, exactly as before.
   S4 the Calendars read night / block 0, S5 a saved night Start keeps its night date and is not flagged, S6 a day and a
   night Start on one truck and date (a second night Start refused), S7 the route reads the night Start. `--control` (after
   `--with`): the old judge makes S5 fail.
-- `_shared/day-marker-task.night.test.mjs` (offline, 5): a day Start exactly as before; a night Start's title, 15 minutes,
+- `scripts/checks/night_repack_check.mjs`: step 6, R1 to R11 on rolled-back 112-YA fixtures; the pushes are read from pg_net's
+  queue inside the transaction, so nothing is sent. Controls: the old stamp trigger fails R7 (`--control`), the body before
+  `_2210` failed R11.
+- `_shared/day-marker-task.night.test.mjs` (offline, 9 since step 6; the step 5 body fails the 4 step 6 cases): a day Start exactly as before; a night Start's title, 15 minutes,
   route place, after-midnight night and sent record. On the pre-step-5 file the day test passes and the 4 night tests fail.
 - `scripts/checks/night_guard_ready.mjs [date]`: the gate before the guard date. It checks the needles in every deployed
   function, the completion job's run since its change, the switches, and the night visits whose Jobber time differs today.
 
 ## Undo
 
-Newest first: `2026-12-01_2100_calendar_visit_shift_columns_rollback.sql` (keeps the two view columns, makes them NULL),
+Newest first: `2026-12-01_2210_night_chain_asif_any_date_rollback.sql`, `2026-12-01_rollback_night_chain_repack.sql` (redeploy
+`save-day-marker`, `heal-day-starts`, `jobber-push-task` and `save-calendar-visit` from before `4704c9e0` first: they call its
+functions), `2026-12-01_2100_calendar_visit_shift_columns_rollback.sql` (keeps the two view columns, makes them NULL),
 `2026-12-01_rollback_night_start.sql` (redeploy the three marker functions from before `158a1a97` first: they call
 `marker_shift_decide`), `2026-12-01_rollback_push_timeout_30s.sql`, then `2026-12-01_rollback_night_guard_events.sql` and
 `2026-12-01_rollback_night_guard_rules.sql` (redeploy the previous edge bodies first: they call these functions), then
