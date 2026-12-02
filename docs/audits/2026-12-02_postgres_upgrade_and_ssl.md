@@ -47,7 +47,7 @@ visits, 19 database requests, all 200).
 
 Connection logging is off, so the logs cannot list who connects. From the code, two outside clients open Postgres
 connections; everything else uses the HTTP APIs, which are always TLS:
-- **db-backup** (Railway): `PGSSLMODE` defaults to `require` in `services/db-backup/backup.sh`.
+- **db-backup** (Railway): `PGSSLMODE` defaults to `require` in `services/db-backup/backup.sh`. Its 5:17 PM ET run, the first after enforcement, succeeded in 7 s (`sync_log` `db_backup`).
 - **`sync-jobber-poll`** (edge function, Deno postgres `Client(SUPABASE_DB_URL)`): TLS first by default. Its run at
   4:31 PM ET, after enforcement, succeeded; it writes that row only after its own connection opened.
 
