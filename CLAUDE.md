@@ -742,10 +742,23 @@ Yan owns strategy, budget, business rules. Fred owns architecture + implementati
   repository secret `POSTMAN_API_KEY`, uid pinned in the workflow), so no re-import is needed; a push
   blanks the INITIAL value of `rpaBotKey`, which therefore lives in the `UnclogMe - RPA (Prod)` environment.
 - **Any schedule change (a pg_cron job, `services/timed-jobs/services.json`, a workflow `- cron:`): run
-  `node scripts/checks/timed-jobs-inventory.mjs --write` and commit `docs/reference/scheduled-jobs.md` in the same
-  cycle.** `.github/workflows/scheduled-jobs-doc-drift.yml` runs `--check` daily (runtime, job name, schedule) and
-  posts to #viktor-supabase on every run while they differ or the check cannot run. It reads what the generator reads,
-  so a schedule edited in the Railway dashboard shows only in `services/timed-jobs/apply.js`.
+  `node scripts/checks/timed-jobs-inventory.mjs --write` and commit `scripts/checks/scheduled-jobs.json` (the record)
+  and `docs/reference/scheduled-jobs.md` (its printout) in the same cycle.** `.github/workflows/scheduled-jobs-doc-drift.yml`
+  runs `--check` daily (runtime, job name, schedule) against the RECORD, never the docs (since 2026-12-02, Trello #262
+  pick C3: the docs move to a private vault the runner cannot read), and posts to #viktor-supabase on every run while
+  they differ or the check cannot run. It reads what the generator reads, so a schedule edited in the Railway dashboard
+  shows only in `services/timed-jobs/apply.js`. ⚠ It was red every day from 2026-11-25 to 12-02 because
+  `2026-11-24_1340` made `note-photo-sync-health` hourly without a `--write`: a red run nobody reads is no check.
+- 🛑 **A script that opens a doc while it runs gets the path from `scripts/lib/docs-root.js`, never from its own
+  `../../docs` (2026-12-02, Trello #262, the vault move).** `docPath('migrations', '<file>')` for a file,
+  `docsDir('<folder>', <at least N entries>)` for a folder (it refuses a missing or nearly empty one, so a wrong
+  address fails instead of checking less: on the Dec 1 rehearsal `orphaned-prose.mjs` checked 24 spots instead of 29
+  with no error). Unset, it answers this repo's `docs/`; `UNCLOGME_VAULT=<folder>` answers `<folder>/Supabase/docs`
+  (the vault mirrors the workspace). A link from a doc into the code is a GitHub link (pick D1); between docs, a
+  relative one. `node scripts/checks/named-paths.mjs` lists every docs path a CLAUDE.md, a memory note or a live doc
+  names that does not exist, and fails on a CLAUDE.md one (2026-12-02: rules 0, memory 17, docs 62, mostly another
+  repo's files or plans). Not on it yet: `night_guard_paths.mjs`, `night_repack_check.mjs`, `night_start_check.mjs`
+  (Supabase 2's #255 files, one line each when it is free) and the one-off `scripts/probes/`.
 - **Fred records his asks.** When he types `/speech-to-text`, follow the root `CLAUDE.md`, section 3b
   (the workspace manual every session loads): it has the tool names, the never-call-it-twice rule and
   how to get the transcript. His transcript is the spec: quote it in the migration header and the docs.
