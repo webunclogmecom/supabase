@@ -7,7 +7,7 @@
 -- address existed in our database but not in Jobber: webhook-jobber writes
 -- `email: primaryEmail ?? null` onto the client record whenever Jobber has an email or a phone, so the
 -- first phone added in Jobber would have blanked our client-record email, leaving row 488 as the only
--- live copy. At 09:3x ET the address (marcel@puravidamiami.com) was added to the 170-PV Jobber client
+-- live copy. At 09:3x ET the address (REDACTED-A) was added to the 170-PV Jobber client
 -- as its primary email (clientEdit via the jobber_write app, verified by a separate read), and a sync
 -- afterwards left our client-record row with the same address. So the reason to keep 488 is gone.
 --
@@ -22,7 +22,7 @@ declare n_deleted int; n_prefs bigint; v_before jsonb; v_after jsonb;
 begin
   -- the premise this delete depends on: our client record still holds the address
   if not exists (select 1 from public.client_contacts cr where cr.client_id = 382 and cr.property_id is null
-                   and cr.contact_role = 'primary' and lower(btrim(cr.email)) = 'marcel@puravidamiami.com') then
+                   and cr.contact_role = 'primary' and lower(btrim(cr.email)) = 'REDACTED-A') then
     raise exception 'client record of 170-PV no longer holds the address; nothing deleted';
   end if;
 

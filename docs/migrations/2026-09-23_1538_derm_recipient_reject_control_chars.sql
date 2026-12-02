@@ -12,7 +12,7 @@
 -- A newline inside an address is the shape of a mail-header injection, so this is a guard, not
 -- tidiness.
 --
--- Found from 176-SOU, whose second contact card holds `E'\nWhatsoupmiami@gmail.com\n'` -- legacy
+-- Found from 176-SOU, whose second contact card holds `E'\nREDACTED-B\n'` -- legacy
 -- import data that exists only on our side (Jobber has zero contacts on that client). Fleet-wide
 -- there are TEN such rows in two DISJOINT sets of five: five space-padded (which `btrim` does
 -- catch) and five carrying newlines (which it does not). None currently holds a communication
@@ -98,7 +98,7 @@ begin
 
   -- the row that started this: 176-SOU's second contact
   select count(*) into n_sou from public.client_contacts
-   where id = 260 and email = 'Whatsoupmiami@gmail.com';
+   where id = 260 and email = 'REDACTED-B';
 
   raise notice 'dirty=% newline=% ya_recipients=% ctrl_bad=% ctrl_ok=% sou_clean=%',
     n_dirty, n_nl, n_ya, ctrl_bad, ctrl_ok, n_sou;

@@ -5,8 +5,8 @@
 -- 🛑 WHY THE INVOICE RULE WAS WRONG. It was justified as "one invoice, one payer". That is
 -- false, and our own data says so: Jobber's `defaultEmails(emailType: INVOICE_SENT)` is an ARRAY,
 -- and of 34 clients read on 2026-09-23, **25 hold one address, 8 hold two, and 1 holds three** -
--- `accounts@stfoan.com` + `admin@stfoan.com`, `gaston@cookunity.com` + `invoices@cookunity.com`,
--- `info@mrspasta.com` + `david@mrspasta.com`, and 030-KGC with three. The office adds recipients in
+-- two addresses at client A, two at client B,
+-- two at client C, and a fourth client with three (values removed 2026-12-02, public repo). The office adds recipients in
 -- Jobber's Send window and Jobber remembers all of them. (Those 34 are the clients with a distinct
 -- accounting contact, NOT a random sample, so treat 9-of-34 as an existence proof and not a rate.)
 --

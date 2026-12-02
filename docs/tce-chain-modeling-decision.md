@@ -21,7 +21,7 @@ invoice identity and Airtable is canonical only for DERM + inspections.
 **Each location is a fully self-contained silo** — every cross-sharing check came back empty (no shared
 gid/rec, no shared invoice, no DERM spanning >1 TCE client). **Billing is genuinely per-location:**
 distinct invoice counts/totals (061-TCE: 36 inv/$9.1K · 092-TCE: 33/$10.5K · 169-TCE: 3/$930), **23
-distinct AP inboxes** `{store}accounting@carrotexpress.com`, per-location price (mostly $300; Aventura
+distinct AP inboxes** `{store}<the client accounting address, removed 2026-12-02>`, per-location price (mostly $300; Aventura
 Mall $375), one Jobber/QuickBooks customer per location.
 
 **This is the INVERSE of Wynd 28 / Casa Neos** (one Jobber client, many sub-sites, shared billing). TCE

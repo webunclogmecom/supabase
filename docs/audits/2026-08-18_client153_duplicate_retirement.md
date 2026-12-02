@@ -80,7 +80,7 @@ sweep above is the detector; it does not run on a schedule.
   verified against Samsara, so nothing here justifies touching it.
 - **Job 1566** (#99900786, archived, 0 visits) and **contact 207**. Business data; rule 6.
   The contact carries no information client 152 does not already hold — same email
-  `arepasbynoni@gmail.com`, and 152's copy also has the phone number.
+  `<a client email, removed 2026-12-02>`, and 152's copy also has the phone number.
 
 ## Verified after
 

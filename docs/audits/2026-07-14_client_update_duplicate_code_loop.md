@@ -34,7 +34,7 @@ was hitting the INSERT path in the burst.
 
 Verified live against Jobber GraphQL — **the dupe is real in Jobber, not a DB artifact:**
 `clients(searchTerm: "Noni")` → **totalCount 2**, both `isArchived: false`, same email
-`arepasbynoni@gmail.com`, same billing `17030 West Dixie Highway, North Miami Beach FL 33160`, both
+`<a client email, removed 2026-12-02>`, same billing `17030 West Dixie Highway, North Miami Beach FL 33160`, both
 with jobs. So the DB faithfully mirrors Jobber (no sync staleness).
 
 **Why it's easy to miss + the real tangle:** the two records are crossed vs our codes —

@@ -11,12 +11,12 @@ Airtable Drivers & Team, and our DB** down to the **6 real current crew** (per F
 **The 6 crew (ACTIVE, renamed to first names; Jobber name in parens):**
 | Display | id | Jobber name / email | Visits |
 |---|---|---|---|
-| Grecia | 1 | "Grecia" (greciacuestas@gmail.com) | 473 |
+| Grecia | 1 | "Grecia" (<a personal address>) | 473 |
 | Fred | 2 | "Fred" (fred@ayache.com) | 3 |
 | Aaron | 26 | **"Aaron Driver"** (aaron@unclogme.com) | 72 |
 | Yannick | 27 | **"Yannick Ayache"** (yannick@ayache.com) | 2 |
 | Diego | 28 | **"Diego HERNANDEZ COLLA"** | 8 |
-| Mark | 35 | **"Mark Noltion"** (marknoltion872@gmail.com) — synced 2026-06-24 | 0 (new) |
+| Mark | 35 | **"Mark Noltion"** (<a personal address>) — synced 2026-06-24 | 0 (new) |
 
 ## Former drivers — kept INACTIVE (real history preserved, out of the dropdown)
 Kevis Bell (371 refs), Steven (198), Ishad Knight (184), Jeffry (177), Andres (106 insp),

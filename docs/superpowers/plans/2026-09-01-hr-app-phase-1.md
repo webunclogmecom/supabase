@@ -160,7 +160,7 @@ BEGIN
   END IF;
 
   -- a field technician must be refused
-  PERFORM set_config('request.jwt.claims', '{"email":"michaelescobar1606@gmail.com"}', true);
+  PERFORM set_config('request.jwt.claims', '{"email":"driver.personal@example.com"}', true);
   IF hr.caller_is_admin() THEN
     RAISE EXCEPTION 'VERIFY 2 FAILED: a field technician was admitted';
   END IF;
@@ -940,7 +940,7 @@ DECLARE v_n integer;
 BEGIN
   -- 🛑 THE CONTROL THAT MATTERS: a non-admin caller must be refused by every RPC. Without this,
   -- the SECDEF bypass is untested and these functions are an open write path to pay.
-  PERFORM set_config('request.jwt.claims', '{"email":"michaelescobar1606@gmail.com"}', true);
+  PERFORM set_config('request.jwt.claims', '{"email":"driver.personal@example.com"}', true);
 
   BEGIN
     PERFORM hr.upsert_pay_rate(2, 99, NULL, NULL, NULL, NULL, false);

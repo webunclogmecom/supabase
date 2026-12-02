@@ -13,8 +13,8 @@
 -- Retrieved live as role anon during the 2026-07-28 audit:
 --
 --   ops.v_ar_aging  ->  client_name        | primary_email                  | primary_phone | balance_due
---                       Casa Neos          | ali@rivieradininggroup.com     | 3057446038    | 5297.28
---                       Pura Vida Bakery   | marcel@puravidamiami.com       | (null)        | 3999.96
+--                       <client A>         | <an email>                     | <a phone>     | <a balance>
+--                       <client B>         | <an email>                     | (null)        | <a balance>
 --
 -- That is customer NAME + EMAIL + PHONE + OUTSTANDING BALANCE. Also reachable:
 --   ops.properties          817  street, city, zip, latitude, longitude
