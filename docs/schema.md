@@ -131,7 +131,7 @@ webhook_tokens                — system/ops tables
 
 ### `client_locations` — 404 rows · the service unit (universalized 2026-06-08)
 
-One client → N **locations** — the service unit that owns the **manhole/GDO** and (via `visit_locations`) its **visits**. Per Fred 2026-06-08, **every client has ≥1 location**: single-site clients carry a default `'Main'`; multi-area clients (Casa Neos = Kitchens/Bars/Lounge) carry one per manhole. A visit attaches to location(s) through `visit_locations` (M:N) — reach the client *through* the location, not directly. **Identity only** — frequency / price / billing stay on their own tables, referenced never copied. Brand grouping = `client_groups` (chains: TCE, Pura Vida…). Spec + audit: `docs/superpowers/specs/2026-05-31-client-locations-multitenant-design.md`, `docs/audits/2026-06-08_client_location_gdo_audit.md`.
+One client → N **locations** — the service unit that owns the **manhole/GDO** and (via `visit_locations`) its **visits**. Per Fred 2026-06-08, **every client has ≥1 location**: single-site clients carry a default `'Main'`; multi-area clients (Casa Neos = Kitchens/Bars/Lounge) carry one per manhole. A visit attaches to location(s) through `visit_locations` (M:N) — reach the client *through* the location, not directly. **Identity only** — frequency / price / billing stay on their own tables, referenced never copied. Brand grouping = `client_groups` (chains: TCE, Pura Vida…). Spec + audit: `docs/superpowers/specs/2026-05-31-client-locations-multitenant-design.md`, `docs/_archive/audits/2026-06-08_client_location_gdo_audit.md`.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -281,7 +281,7 @@ Exposed to PostgREST, but no table or view is granted to anon, authenticated or 
 policy. RLS: forced on `hr.pay_rates` and `hr.bonus_events` since 2026-10-18; on (not forced) for every other `hr` table
 since `2026-10-28_1804` (nine of them had RLS off until then, closed only by the missing grants). The
 app reaches it only through four SECURITY DEFINER functions: `hr.update_employee`, `hr.get_employee_record`,
-`hr.get_pay_summary`, `hr.set_pay_rates`. Spec: `docs/superpowers/specs/2026-10-18-hr-app-record-pay-bonus-history-design.md`.
+`hr.get_pay_summary`, `hr.set_pay_rates`. Spec: `docs/_archive/superpowers/specs/2026-10-18-hr-app-record-pay-bonus-history-design.md`.
 
 | object | what it is |
 |---|---|

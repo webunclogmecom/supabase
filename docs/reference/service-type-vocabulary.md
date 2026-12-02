@@ -200,5 +200,5 @@ Fred: *"Have a catalogue for this, camera inspection, dye test, labor, parts, la
 | `2026-08-03_1545_service_type_phaseC2_drop_service_kind.sql` | drop the duplicate catalogue column |
 | `2026-08-03_1615_collapse_duplicate_service_field.sql` | remove the duplicate from the app payloads |
 
-Analysis: [service-type-vs-service-kind.md](service-type-vs-service-kind.md) ·
-Plan + full audit: [../plans/2026-08-03_service_type_vocabulary_migration_plan.md](../plans/2026-08-03_service_type_vocabulary_migration_plan.md)
+Analysis: [service-type-vs-service-kind.md](../_archive/reference/service-type-vs-service-kind.md) ·
+Plan + full audit: [../_archive/plans/2026-08-03_service_type_vocabulary_migration_plan.md](../_archive/plans/2026-08-03_service_type_vocabulary_migration_plan.md)

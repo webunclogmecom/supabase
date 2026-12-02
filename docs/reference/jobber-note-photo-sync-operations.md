@@ -14,7 +14,7 @@ Measured 2026-09-07/08 over the workflow's complete 511-run history.
 > has no schedule; "Run workflow" (days 3) is the manual fallback. "No run" is an item after 2 hours, the photo check runs
 > hourly and emails Fred at once (`2026-11-24_1310`, `_1340`). Sections 1, 3 and 4 below describe the GitHub years:
 > the throttling (3) and the 429s (4) are gone with the move. Why it moved: on 2026-11-24 GitHub skipped it for 10 hours
-> and three visits of the Nov 23 route had no photos in Admin Review. Plan: `docs/specs/2026-11-24-note-photo-sync-railway-plan.md`.
+> and three visits of the Nov 23 route had no photos in Admin Review. Plan: `docs/_archive/specs/2026-11-24-note-photo-sync-railway-plan.md`.
 
 ---
 

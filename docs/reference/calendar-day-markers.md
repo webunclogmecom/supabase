@@ -79,7 +79,7 @@ belongs, in `Building Apps/Visit Calendar/` (root `CLAUDE.md` §4b) — do not d
 >   against 10 deliberate breakages, each refused by its own check.
 
 > **🟡 A TRUCK START IS JUDGED FOR FRESHNESS SINCE 2026-09-24** (`2026-09-24_0715_start_freshness_phase1`,
-> Supabase `d81b69a`; plan `Building Apps/Visit Calendar/docs/specs/2026-09-23-start-freshness-design.md`).
+> Supabase `d81b69a`; plan `Building Apps/Visit Calendar/docs/_archive/specs/2026-09-23-start-freshness-design.md`).
 > A truck Start (`marker_type='start'`, `vehicle_id` AND `employee_id` set) is a snapshot of its truck's
 > first visit, so the database now flags it when that first visit changes. Phase 1 itself never recomputes and
 > never deletes anything; since phase 2 (the block below) the Start heals itself when healing is switched on. The objects:
@@ -508,7 +508,7 @@ edit or delete (never a create); see the phase-2 block at the top.
 Proof: `node scripts/probes/push_task_assignee_guard_test.mjs` extracts the helper from the working
 tree AND from `fb9f761` (the pre-fix body) and requires the old one to FAIL the error case. Live
 happy path on v16: marker 121 re-pushed, `{"ok":true,"op":"edit","assigned":["Grecia "]}`, Task
-unchanged. Found by the adversarial audit of `Building Apps/Visit Calendar/docs/specs/2026-09-23-start-freshness-design.md` (§7.1).
+unchanged. Found by the adversarial audit of `Building Apps/Visit Calendar/docs/_archive/specs/2026-09-23-start-freshness-design.md` (§7.1).
 
 ### ✅ HARDENED 2026-09-24 (v18, Supabase `589c7c1`): three holes an automatic healer would hit
 

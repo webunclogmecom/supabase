@@ -4,7 +4,7 @@
 The durable DB-side contract for WHICH completed visits appear in the Admin
 Review queue, and the deliberate escape hatch for pulling a pre-convention visit in (and taking it
 back out). App-facing rules: `Building Apps/Admin Review/CLAUDE.md` ("THE QUEUE SCOPE"). Design:
-[`../superpowers/specs/2026-09-01-admin-review-scope-inclusions-design.md`](../superpowers/specs/2026-09-01-admin-review-scope-inclusions-design.md).*
+[`../_archive/superpowers/specs/2026-09-01-admin-review-scope-inclusions-design.md`](../_archive/superpowers/specs/2026-09-01-admin-review-scope-inclusions-design.md).*
 
 ---
 
@@ -129,4 +129,4 @@ superseded.
 ## 6. Cross-references
 - **App-facing:** `Building Apps/Admin Review/CLAUDE.md` ("THE QUEUE SCOPE" + the fact/policy rule);
   `Building Apps/Admin Review/docs/08-changelog.md`.
-- **Design:** `docs/superpowers/specs/2026-09-01-admin-review-scope-inclusions-design.md`.
+- **Design:** `docs/_archive/superpowers/specs/2026-09-01-admin-review-scope-inclusions-design.md`.

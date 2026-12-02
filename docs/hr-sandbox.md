@@ -75,7 +75,7 @@ When the HR app is ready for production, it should follow the **schema-per-app**
 1. **Re-point to Prod** (`wbasvhvvismukaqdnouk`) and create an **`hr` schema** of views/RPCs over canonical `public` (like `customer.*` for Field Portal). The app reads/writes its `hr` schema, not `public`.
 2. **Reconcile the legacy `app_*` tables.** If the HR app uses `app_visit_reviews`/`app_shift_reviews`, remap to canonical `public.visit_reviews` / `public.shift_reviews` (real FKs on `visit_id` / `employee_id+shift_date`). They are NOT in Prod anymore.
 3. **Adopt the drifted columns/tables** the HR app depends on (employees are unchanged, so HR-core is low-risk; the drift mostly affects clients/visits/derm, which HR may not use).
-4. **Auth + RLS:** apply the app-auth-gate pattern (`docs/specs/2026-06-15-app-auth-gate-design.md`) — but HR data is employee PII, so it warrants **stricter RLS than the internal-apps gate** (real per-user auth, not the shared-account model), decided at migration time.
+4. **Auth + RLS:** apply the app-auth-gate pattern (`docs/_archive/specs/2026-06-15-app-auth-gate-design.md`) — but HR data is employee PII, so it warrants **stricter RLS than the internal-apps gate** (real per-user auth, not the shared-account model), decided at migration time.
 5. **Do not migrate `frozen_leads`** as part of HR — it's separate legacy data.
 
 ## 5. Rules (for any agent touching this project)
@@ -103,7 +103,7 @@ read/write ? he will make a lot changes to the DB"* and, asked what kind, *"Tabl
   with no grant of its own cannot create there. anon, authenticated and service_role held it only through PUBLIC; the
   API cannot run DDL for them. Undo: `grant create on schema public to public;`.
 - **Replaced the same day:** the first build, a read-only API key over a view schema `leads_api`
-  ([`sandbox/2026-11-16_leads_api_read_only.sql`](sandbox/2026-11-16_leads_api_read_only.sql), tested 28 of 28, never
+  ([`_archive/sandbox/2026-11-16_leads_api_read_only.sql`](_archive/sandbox/2026-11-16_leads_api_read_only.sql), tested 28 of 28, never
   handed over). Its views would have blocked his column changes, so `leads_api` and `leads_reader` were dropped and
   PostgREST `db_schema` is back to `public,graphql_public`.
 - **Backup before the change:** workspace `backups/2026-11-16_hr_sandbox_frozen_leads_before_yannick_login.json`

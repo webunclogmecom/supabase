@@ -246,7 +246,7 @@ manifest-reference + permit-doc signals).
 - **Backfilled 6 locations** for the 3 confirmed multi-facility clients (different street addresses),
   naming = label-else-street-address (Fred): 025-GRO (9467 Harding + Adriana), 045-NU (266 Miracle
   Mile + 3250 NE 1st Ave), 175-PV (701 Brickell + 1104 S Miami) — each linked to its GDO.
-- **HELD pending Diego/Yannick DERM verification** (`docs/phase2-gdo-verification-message.md`): the 3
+- **HELD pending Diego/Yannick DERM verification** (`docs/_archive/phase2-gdo-verification-message.md`): the 3
   "phantom" same-property 2nd GDOs — 060-TU `GDO-13076`, 155-PV `GDO-12838`, 170-PV `GDO-11433` — plus
   two flags (Mila possible `GDO-11024`; Fresko Bakery `GDO-01861` is INACTIVE).
 - **Single-facility clients NOT given a trivial location** (Q5 deferred): Pummarola, Mila, Fresko,

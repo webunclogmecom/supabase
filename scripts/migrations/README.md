@@ -7,7 +7,7 @@ These `.sql` files are the schema migrations from the **initial build**
 (dated `YYYY-MM-DD<letter>_name.sql`, applied via `scripts/sync/apply_sql.js`).
 
 The files here are kept in place — not moved — because ADRs (`docs/decisions/`),
-`docs/duplication-guide.md`, `docs/building-new-apps.md`, and `docs/schema.md` reference
+`docs/duplication-guide.md`, `docs/_archive/building-new-apps.md`, and `docs/schema.md` reference
 specific files in this directory as the historical record, the from-zero apply order, and
 3NF-header templates. Moving them would break those links.
 

@@ -3,7 +3,7 @@
 > **DEFERRED, not cancelled (2026-09-01).** Fred asked for the front end of all three phases
 > first, read-only: *"For now let's work without the Database. I just want the Front End. on All
 > phases."* That work shipped as
-> [`2026-09-01-hr-app-frontend-all-phases.md`](2026-09-01-hr-app-frontend-all-phases.md).
+> [`2026-09-01-hr-app-frontend-all-phases.md`](../../_archive/superpowers/plans/2026-09-01-hr-app-frontend-all-phases.md).
 >
 > This plan stays the correct plan for when the backend is built, and it now has acceptance
 > criteria it did not have before: the live app names `hr.pay_rate`, `hr.employee_document`,

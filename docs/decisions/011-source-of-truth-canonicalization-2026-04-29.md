@@ -103,7 +103,7 @@ For surgical re-runs: `--from-step=N` skips steps 1..N-1 (whose tables are prese
 
 - `entity_source_links` becomes the only place Airtable's `Visits` Record IDs live going forward. After the May 2026 sunset, those rows can be archived; the Jobber-canonical visit rows survive untouched.
 - `service_configs` continues to be Airtable-sourced (no alternative). Anomalies in this table should be flagged for Yan to fix in Airtable, not patched in DB.
-- Future Apps DB extensions per [docs/building-new-apps.md](../building-new-apps.md) — when they need to reference visits, store `external_visit_id BIGINT` (cross-DB loose FK), unaffected by this ADR.
+- Future Apps DB extensions per [docs/_archive/building-new-apps.md](../_archive/building-new-apps.md) — when they need to reference visits, store `external_visit_id BIGINT` (cross-DB loose FK), unaffected by this ADR.
 
 **Migration record**
 

@@ -42,7 +42,7 @@ python3 -m http.server 8000
 | **Visits** | VisitsReview | (in code) |
 | **Ops** | Maintenance | (in code) |
 
-## Brand alignment vs `docs/research/unclogme-design-system.md`
+## Brand alignment vs `docs/_archive/research/unclogme-design-system.md`
 
 Yannick used placeholder values that need to be reconciled with Viktor's
 canonical brand doc before/during the wiring pass:

@@ -427,7 +427,7 @@ GDO-14965: 1291 (2026-01-18), 1529 (2026-03-24), 4740 (2026-05-24), all before t
 
 **Still needed on the bot side (ours since the 2026-10-08 handoff, not done; pushes wait for the September LWT
 filing, section 9). Brief, corrected 2026-10-27 after reading every bot doc:
-`docs/handoffs/2026-10-26_gdo_bot_manual_entry_for_jon.md`.**
+`docs/_archive/handoffs/2026-10-26_gdo_bot_manual_entry_for_jon.md`.**
 1. put `gdo_number`, `ticket_number`, `service_date` (ISO) and `dump_date` inside `manual_entry`
    (`build_result_payload`);
 2. for a MANUAL entry only, when the final POST fails, replace the cached seed with the final payload (it carries the
@@ -531,7 +531,7 @@ filing, section 9). Brief, corrected 2026-10-27 after reading every bot doc:
 ## 8. Reading a "No readable GDO permit in ''" warning
 
 The full history of the 10-19 / 10-20 work (inspection, fixes, full check, post-check, open items):
-[`docs/audits/2026-10-20_gdo_bot_full_check_and_no_permit_hold.md`](../audits/2026-10-20_gdo_bot_full_check_and_no_permit_hold.md).
+[`docs/_archive/audits/2026-10-20_gdo_bot_full_check_and_no_permit_hold.md`](../_archive/audits/2026-10-20_gdo_bot_full_check_and_no_permit_hold.md).
 
 **What it means:** our queue sent a row whose `gdo_number` was **null**, which happens when the client has no ACTIVE
 `GDO-<digits>` permit. Before `7681388` preflight let the null through, the split left no permit, and the guard

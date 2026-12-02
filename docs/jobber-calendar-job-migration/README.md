@@ -34,8 +34,8 @@ jobs were renamed with an **`[OLD]`** suffix where kept open.
 Jobber job 3201), and **The Carrot Express (TCE)** keeps its `Warranty of Drainage` job
 (TCE ends with `Warranty of Drainage` **+** `Service Call`).
 
-→ Plans: [`jobber-jobs-restructure-plan.md`](jobber-jobs-restructure-plan.md) (execution working doc)
-and [`jobber-jobs-service-call-restructure-PLAN.md`](jobber-jobs-service-call-restructure-PLAN.md)
+→ Plans: [`jobber-jobs-restructure-plan.md`](../_archive/jobber-calendar-job-migration/jobber-jobs-restructure-plan.md) (execution working doc)
+and [`jobber-jobs-service-call-restructure-PLAN.md`](../_archive/jobber-calendar-job-migration/jobber-jobs-service-call-restructure-PLAN.md)
 (research-backed plan + open questions). Permanent model + write-API reference:
 [`jobber-jobs-visits-lineitems-reference.md`](jobber-jobs-visits-lineitems-reference.md).
 
@@ -62,7 +62,7 @@ visits. DB layer: `create_calendar_visit` RPC, the `v_calendar_visit` read view,
 serving, and a **residential-class guard**.
 
 → [`jobs-visits-calendar-workflow.md`](jobs-visits-calendar-workflow.md) (how jobs↔visits↔calendar
-fit together) and [`2026-06-24_calendar-db-features.md`](2026-06-24_calendar-db-features.md)
+fit together) and [`2026-06-24_calendar-db-features.md`](../_archive/jobber-calendar-job-migration/2026-06-24_calendar-db-features.md)
 (residential guard, ripple reschedule, GDO permits — designed, reviewed, verified).
 
 ### 5. Calendar ↔ Jobber two-way sync
@@ -76,13 +76,13 @@ fit together) and [`2026-06-24_calendar-db-features.md`](2026-06-24_calendar-db-
 Driver dropdown deduped from 34 rows to the **6 real crew** (`ops.v_calendar_driver` =
 `employees WHERE status='ACTIVE'`). Former drivers kept INACTIVE; 20 junk rows hard-deleted.
 
-→ [`2026-06-24_crew-consolidation.md`](2026-06-24_crew-consolidation.md).
+→ [`2026-06-24_crew-consolidation.md`](../_archive/jobber-calendar-job-migration/2026-06-24_crew-consolidation.md).
 
 ### 7. Latest sync fixes (2026-06-25)
 Driver-to-Jobber push fix + the OLD-vs-NEW Service-Call duplicate cleanup + the
 delete-propagation gap for Jobber-born visits.
 
-→ [`2026-06-25_calendar-jobber-sync-fixes.md`](2026-06-25_calendar-jobber-sync-fixes.md).
+→ [`2026-06-25_calendar-jobber-sync-fixes.md`](../_archive/jobber-calendar-job-migration/2026-06-25_calendar-jobber-sync-fixes.md).
 
 ---
 
@@ -90,21 +90,21 @@ delete-propagation gap for Jobber-born visits.
 
 | Doc | What it owns |
 |---|---|
-| [`jobber-jobs-restructure-plan.md`](jobber-jobs-restructure-plan.md) | Execution working doc for the jobs restructure (resume-cold continuity) |
-| [`jobber-jobs-service-call-restructure-PLAN.md`](jobber-jobs-service-call-restructure-PLAN.md) | Research-backed restructure plan + open questions (TCE carve-out) |
+| [`jobber-jobs-restructure-plan.md`](../_archive/jobber-calendar-job-migration/jobber-jobs-restructure-plan.md) | Execution working doc for the jobs restructure (resume-cold continuity) |
+| [`jobber-jobs-service-call-restructure-PLAN.md`](../_archive/jobber-calendar-job-migration/jobber-jobs-service-call-restructure-PLAN.md) | Research-backed restructure plan + open questions (TCE carve-out) |
 | [`jobber-jobs-visits-lineitems-reference.md`](jobber-jobs-visits-lineitems-reference.md) | Permanent model + Jobber write-API reference + 27-item line-item taxonomy |
 | [`service-agreement-visit-generation.md`](service-agreement-visit-generation.md) | SA vs SC visit-generation model + activation (§9) |
 | [`jobs-visits-calendar-workflow.md`](jobs-visits-calendar-workflow.md) | Canonical jobs↔visits↔calendar workflow (post-restructure) |
-| [`2026-06-24_calendar-db-features.md`](2026-06-24_calendar-db-features.md) | Residential guard, ripple reschedule, GDO permits |
-| [`2026-06-24_crew-consolidation.md`](2026-06-24_crew-consolidation.md) | Driver-list dedup → the 6 crew |
-| [`2026-06-25_calendar-jobber-sync-fixes.md`](2026-06-25_calendar-jobber-sync-fixes.md) | Driver push fix + delete-propagation gap |
-| [`2026-06-25_service-call-line-item-prices.md`](2026-06-25_service-call-line-item-prices.md) | SC line-item prices + push to Jobber (visitCreateLineItems) |
-| [`2026-06-25_team-multiselect.md`](2026-06-25_team-multiselect.md) | Driver→Team multi-select (0/1/many), `visit_team` + Jobber assignedUsers |
-| [`2026-06-25_drawer-lineitem-and-search-fixes.md`](2026-06-25_drawer-lineitem-and-search-fixes.md) | Drawer pre-checks current services+prices; Jobber push dedupe; drift heal; search null-safety |
+| [`2026-06-24_calendar-db-features.md`](../_archive/jobber-calendar-job-migration/2026-06-24_calendar-db-features.md) | Residential guard, ripple reschedule, GDO permits |
+| [`2026-06-24_crew-consolidation.md`](../_archive/jobber-calendar-job-migration/2026-06-24_crew-consolidation.md) | Driver-list dedup → the 6 crew |
+| [`2026-06-25_calendar-jobber-sync-fixes.md`](../_archive/jobber-calendar-job-migration/2026-06-25_calendar-jobber-sync-fixes.md) | Driver push fix + delete-propagation gap |
+| [`2026-06-25_service-call-line-item-prices.md`](../_archive/jobber-calendar-job-migration/2026-06-25_service-call-line-item-prices.md) | SC line-item prices + push to Jobber (visitCreateLineItems) |
+| [`2026-06-25_team-multiselect.md`](../_archive/jobber-calendar-job-migration/2026-06-25_team-multiselect.md) | Driver→Team multi-select (0/1/many), `visit_team` + Jobber assignedUsers |
+| [`2026-06-25_drawer-lineitem-and-search-fixes.md`](../_archive/jobber-calendar-job-migration/2026-06-25_drawer-lineitem-and-search-fixes.md) | Drawer pre-checks current services+prices; Jobber push dedupe; drift heal; search null-safety |
 
 **Related, kept elsewhere (referenced, not moved):**
 `../jobber-write-oauth-setup.md` (write-app OAuth + token-contamination guard),
-`../jobber-poll-setup.md` (inbound poll), `../reference/derm_required_by_line_item.md` +
+`../_archive/jobber-poll-setup.md` (inbound poll), `../reference/derm_required_by_line_item.md` +
 `../decisions/018-derm-required-from-line-items.md` (DERM-required derivation),
 `supabase/functions/jobber-push-visit/` (the outbound push Edge Function).
 
@@ -118,7 +118,7 @@ delete-propagation gap for Jobber-born visits.
 - ✅ Two-way Jobber sync live; outbound push now includes the **whole team** (assignedUsers).
 - ✅ Crew deduped to 6.
 - ✅ **Driver → Team multi-select** (0/1/many, optional) shipped + live-verified; `visit_team`
-  join table, pushed to Jobber assignedUsers. See [`2026-06-25_team-multiselect.md`](2026-06-25_team-multiselect.md).
+  join table, pushed to Jobber assignedUsers. See [`2026-06-25_team-multiselect.md`](../_archive/jobber-calendar-job-migration/2026-06-25_team-multiselect.md).
 - ✅ **Calendar deletes of Jobber-born visits now propagate** to Jobber (widened push trigger +
   fail-safe Origin gate so sync/reconcile never echoes). See the sync-fixes doc §Issue A.
 - 🟡 **PITR enable** on Prod still gated on the 4 apps finishing (see memory `project_pending_pitr_enable`).

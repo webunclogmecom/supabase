@@ -464,7 +464,7 @@ the 2026-10-26 handoff draft, which disagrees with this plan in four places (mar
   false); section 9 item 7 (the push hold is resolved).
 - [ ] `docs/decisions-to-build.md`: the 2026-10-26 section 4 row's "bot half not built" closed; the section 2 row moved
   to section 4 with the bot commit; rows for D1-D5 and for G1-G8 (or tasks), each with an owner.
-- [x] `docs/handoffs/2026-10-26_gdo_bot_manual_entry_for_jon.md`: marked superseded by this plan (2026-10-27).
+- [x] `docs/_archive/handoffs/2026-10-26_gdo_bot_manual_entry_for_jon.md`: marked superseded by this plan (2026-10-27).
 - [ ] `Building Apps/DERM Tracker/docs/08-changelog.md` and `Building Apps/Field Portal/docs/08-changelog.md`: hand filings
   from the bot dashboard now appear on their own (Building Apps commit: one line, no footer).
 - [ ] Memory `project_gdo_report_bot_inspection_2026_10_19.md` and its MEMORY.md line; commit the memory repo (explicit

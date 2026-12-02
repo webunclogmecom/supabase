@@ -81,6 +81,6 @@ buckets via the **service-role key directly**, not `get-derm-doc` (that's only f
 
 ## References
 - Edge fn: `supabase/functions/get-derm-doc/index.ts` (commit `cb7ed69`); config `verify_jwt=false`.
-- Handoff/spec: `docs/handoffs/2026-07-01_derm_storage_private_signed_urls.md`.
+- Handoff/spec: `docs/_archive/handoffs/2026-07-01_derm_storage_private_signed_urls.md`.
 - Staged flip groundwork: `scripts/migrations/security_hardening_2026_05_05.sql` (~L125-143 + dormant RLS ~L88); `docs/migrations/2026-05-27_create_manifests_bucket.sql` (anon SELECT policy to drop).
 - Redaction half (shipped): pdf-service commits `6110e51`, `8466973`; ADR 017 (2026-07-01 update note).

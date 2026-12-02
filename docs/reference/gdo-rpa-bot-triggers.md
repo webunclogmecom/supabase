@@ -10,7 +10,7 @@ reports back to OUR Supabase edge functions:
     supabase/functions/rpa-derm-queue    (bot fetches pending permits)
     supabase/functions/rpa-derm-result   (bot posts the outcome back)
   backend migration : docs/migrations/2026-07-21e_rpa_derm_portal_backend.sql
-  briefings         : docs/handoffs/2026-07-23_gdo_bot_railway_briefing.md
+  briefings         : docs/_archive/handoffs/2026-07-23_gdo_bot_railway_briefing.md
                       docs/handoffs/2026-07-21_rpa_bot_reply_to_john.md
   audit attribution : writes land as app_source='gdo-report-bot' (machine actor,
                       not a person) — see CLAUDE.md ADR 016 section.

@@ -294,7 +294,7 @@ Set it up with the other pg_cron jobs; no GitHub secrets are needed for it. Run 
 | Schema details + 3NF rationale | [`docs/schema.md`](schema.md) |
 | Webhook flow + signature verification | [`docs/integration.md`](integration.md) |
 | Security posture (RLS, secrets, rotation) | [`docs/security.md`](security.md) |
-| Jobber/Airtable May-2026 sunset plan | [`docs/migration-plan.md`](migration-plan.md) |
+| Jobber/Airtable May-2026 sunset plan | [`docs/_archive/migration-plan.md`](_archive/migration-plan.md) |
 
 ---
 

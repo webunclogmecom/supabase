@@ -60,6 +60,6 @@ Any number of photos per parent. Type + metadata are first-class columns.
 
 **Negative / accepted trade-offs:**
 - One extra JOIN to fetch photos. Acceptable; typically we aggregate via `json_agg` at the query layer.
-- Empty at present (0 rows each). The Jobber notes-photos migration will populate `visit_photos`; Fillout inspection photos will populate `inspection_photos`. See [docs/migration-plan.md](../migration-plan.md#jobber-notes--photos-migration).
+- Empty at present (0 rows each). The Jobber notes-photos migration will populate `visit_photos`; Fillout inspection photos will populate `inspection_photos`. See [docs/_archive/migration-plan.md](../_archive/migration-plan.md#jobber-notes--photos-migration).
 
 **Storage:** photo *files* go to Supabase Storage buckets (e.g. `jobber-notes-photos`); the `url` column holds the storage path or public URL. Buckets are private by default; signed URLs are issued to clients via Edge Functions.

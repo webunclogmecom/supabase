@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A generated DERM address sheet (sheet number 1000 and up, printed by our pdf-service) measures its own pages from the scan, guided by the layout we printed, and marks itself complete, so the blackout follows with no clicks; anything it cannot do with certainty it leaves for a person with a plain sentence saying why. Spec: `docs/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md` (Fred's answers in its section 8: auto-complete from day one, one machine label `stamp-studio-ai`, tolerances accepted pending Phase 0, Step A pending).
+**Goal:** A generated DERM address sheet (sheet number 1000 and up, printed by our pdf-service) measures its own pages from the scan, guided by the layout we printed, and marks itself complete, so the blackout follows with no clicks; anything it cannot do with certainty it leaves for a person with a plain sentence saying why. Spec: `docs/_archive/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md` (Fred's answers in its section 8: auto-complete from day one, one machine label `stamp-studio-ai`, tolerances accepted pending Phase 0, Step A pending).
 
 **Architecture:** Three layers, all in this repo. (1) A **pure matcher** in SQL (`derm.fn_match_generated_page`) that takes the detector's raw lines plus the page's stamps and either returns the six printed boundaries or a plain-language refusal; it reads no table, so it is exercised offline over the whole corpus before anything writes (Phase 0). (2) A thin **edge function** `measure-generated-page` that fetches one scan, runs the run-length detector (one shared module, also used by the Node probe) and hands the raw lines to (3) the **writer RPC** `derm.fn_generated_page_measured`, which gathers the cards, calls the matcher and writes ONLY through the two existing guarded RPCs (`derm.record_page_rules` as source `template-v1-<date>`, then `derm.save_page_geometry`), both inside one subtransaction so a refusal writes nothing, then calls `derm.fn_complete_generated_sheet`. A pg_cron job every 10 minutes completes what can be completed (no HTTP) and requests at most two page measurements, budgeted three attempts per image by a ledger. Precedence of rule sources becomes `human-v1 > template-v1 > runlen-v2` in the one selection view and its one duplicate.
 
@@ -321,7 +321,7 @@ algorithm over the corpus through the Management API.
 -- The layout-guided matcher for GENERATED DERM address sheets, as read-only functions, so it can be
 -- replayed over every accepted page (Phase 0 of the finisher plan) before anything writes.
 --
--- Design: docs/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md
+-- Design: docs/_archive/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md
 -- Plan:   docs/superpowers/plans/2026-09-14-generated-sheet-finisher.md (Task 2)
 --
 -- WHY. A generated sheet (number 1000+) is printed by our own pdf-service on the fixed DERM_V4.00
@@ -1225,7 +1225,7 @@ spliced in by the assembly script in step 2 so a 60-number array is never retype
 -- own pages from the scan, guided by the layout we printed, and marks itself complete when every
 -- gate the human path applies is satisfied, so the blackout follows with no clicks.
 --
--- Design: docs/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md
+-- Design: docs/_archive/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md
 -- Plan:   docs/superpowers/plans/2026-09-14-generated-sheet-finisher.md (Task 5)
 -- Phase 0 (the corpus replay that calibrated the prior and the tolerances below):
 --         scripts/probes/generated_finisher/phase0_report.md
@@ -2435,7 +2435,7 @@ cd "C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase" && git pull -q --reb
 - Modify: `CLAUDE.md` (this repo): a new section, and one correction to the 2026-09-02 blackout note
 - Modify: `Building Apps/DERM Stamp Studio/docs/08-changelog.md` (new dated entry at the top)
 - Modify: `Building Apps/DERM Stamp Studio/CLAUDE.md` (one paragraph)
-- Modify: `docs/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md` (status line + the calibrated prior)
+- Modify: `docs/_archive/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md` (status line + the calibrated prior)
 - Modify: `C:\Users\FRED\Desktop\Virtrify\Yannick\Claude\WORKING-NOW.md` (clear the claim)
 
 - [ ] **Step 1: Supabase `CLAUDE.md`.** Write the section below to `scripts/probes/generated_finisher/claude_section.out.md` (fill `<N>` from `phase0_report.md`), then splice it in immediately BEFORE the regulator-facing-form section, anchored and asserted once. Use the Write tool for the splice script (`scripts/probes/generated_finisher/splice_docs.py`) rather than a shell heredoc: a heredoc inside a heredoc has already eaten one edit in this project.
@@ -2583,7 +2583,7 @@ bands works as before. The app must keep showing `message` verbatim and never di
 or `detail` separately. Server details: Supabase `CLAUDE.md`, "GENERATED SHEETS FINISH THEMSELVES".
 ```
 
-- [ ] **Step 3: The spec.** Two Edit-tool replacements in `docs/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md`, each old string occurring once:
+- [ ] **Step 3: The spec.** Two Edit-tool replacements in `docs/_archive/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md`, each old string occurring once:
   - old: `*Design, 2026-09-14. Not built. Fred: "go, write the design first."*`
     new: `*Design, 2026-09-14. Built 2026-09-14 (plan: docs/superpowers/plans/2026-09-14-generated-sheet-finisher.md). Step A (section 4.A) is NOT built, pending Fred.*`
   - old: `   edges of the page's cards, which come from `fn_generated_row_geometry`).`
@@ -2595,7 +2595,7 @@ or `detail` separately. Server details: Supabase `CLAUDE.md`, "GENERATED SHEETS 
 - [ ] **Step 4: Commit the two repos, clear the claim**
 
 ```bash
-cd "C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase" && git pull -q --rebase origin main && git add CLAUDE.md docs/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md && git commit -q -m "Document the generated-sheet finisher: what runs, what it refuses, what to watch, the off switch" -m "Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>" && git push -q origin main && git log -1 --format='%h %s'
+cd "C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase" && git pull -q --rebase origin main && git add CLAUDE.md docs/_archive/superpowers/specs/2026-09-14-generated-sheet-auto-measure-and-complete-design.md && git commit -q -m "Document the generated-sheet finisher: what runs, what it refuses, what to watch, the off switch" -m "Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>" && git push -q origin main && git log -1 --format='%h %s'
 ```
 
 ```bash

@@ -50,7 +50,7 @@ For a longer walk-through, read [`docs/onboarding.md`](docs/onboarding.md).
 | [docs/runbook.md](docs/runbook.md) | Incident response, webhook recovery, schema migration procedure |
 | [docs/integration.md](docs/integration.md) | Edge Function contracts, webhook signatures, registration |
 | [docs/security.md](docs/security.md) | Secrets, tokens, RLS, access control, rotation checklist |
-| [docs/migration-plan.md](docs/migration-plan.md) | Historical: the May 2026 sunset and Odoo.sh cutover plan (Airtable retired 2026-07-24, Odoo dropped 2026-07-08) |
+| [docs/_archive/migration-plan.md](docs/_archive/migration-plan.md) | Historical: the May 2026 sunset and Odoo.sh cutover plan (Airtable retired 2026-07-24, Odoo dropped 2026-07-08) |
 | [docs/company.md](docs/company.md) | Business context: fleet, clients, compliance, people |
 | [docs/onboarding.md](docs/onboarding.md) | New-engineer 1-hour / 1-day / 1-week path |
 | [docs/duplication-guide.md](docs/duplication-guide.md) | Clone the project to a fresh Supabase from zero (staging, demo, DR) |

@@ -202,7 +202,7 @@ This records the proposed May 2026 migration. See the [README](../README.md) for
 | ~~Fillout~~ | **Dropped 2026-04-29** | Inspections moved to Airtable PRE-POST |
 | Odoo.sh | Reads from this DB | Live May 2026 |
 
-Full cutover plan: [docs/migration-plan.md](migration-plan.md).
+Full cutover plan: [docs/_archive/migration-plan.md](_archive/migration-plan.md).
 
 ---
 
@@ -264,6 +264,6 @@ This list describes the state on that date.
 |---|---|---|
 | Samsara Edge Function code vs schema | Webhooks registered but deployed function still writes to pre-rename table; needs deploy of updated code | `supabase functions deploy webhook-samsara` once ready |
 | Jobber visits re-pull for `assignedUsers` | `visit_assignments` stays at 0 rows | Rate-limited; needs paced re-pull or a `webhook-jobber` backfill endpoint |
-| Photo migration from Jobber notes | Photo URLs expire at May 2026 sunset | Schema ready (`photos`, `photo_links`); extractor not written. [Migration plan](migration-plan.md#jobber-notes--photos-migration) |
+| Photo migration from Jobber notes | Photo URLs expire at May 2026 sunset | Schema ready (`photos`, `photo_links`); extractor not written. [Migration plan](_archive/migration-plan.md#jobber-notes--photos-migration) |
 
 Full list in [docs/runbook.md](runbook.md#outstanding-population-gaps).

@@ -31,7 +31,7 @@
 --
 -- Supersedes:
 --   The "properties.location_photo_url backfill + drop" follow-up
---   mentioned in ADR 009 and docs/migration-plan.md.
+--   mentioned in ADR 009 and docs/_archive/migration-plan.md.
 -- ============================================================================
 
 BEGIN;

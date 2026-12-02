@@ -4,7 +4,7 @@
 where a **job action drives `clients.status`**. Design intent lives in
 [`../superpowers/specs/2026-09-01-client-job-status-lifecycle-design.md`](../superpowers/specs/2026-09-01-client-job-status-lifecycle-design.md)
 and the task plan in
-[`../superpowers/plans/2026-09-01-client-job-status-lifecycle.md`](../superpowers/plans/2026-09-01-client-job-status-lifecycle.md);
+[`../_archive/superpowers/plans/2026-09-01-client-job-status-lifecycle.md`](../_archive/superpowers/plans/2026-09-01-client-job-status-lifecycle.md);
 this file records what actually shipped and how it was verified. App-facing contract:
 `Building Apps/Client App/CLAUDE.md` rule 2n + `Building Apps/Client App/docs/08-changelog.md`.*
 

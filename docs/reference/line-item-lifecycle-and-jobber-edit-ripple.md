@@ -138,7 +138,7 @@ Not a cascade: `ops.service_line_items` / `ops.service_options` read the **catal
 
 ## 5. Design — propagate to 082-TFC future visits + fix the class
 
-**STATUS: ✅ SHIPPED 2026-07-13** — Task A `5a5b769`, B1 `5eae984`, B2 `73885d2`; smoke-tested (A 8/8, B1 4/4, B2 7/7). Plan: [`../handoffs/2026-07-13_lineitem_propagation_PLAN.md`](../handoffs/2026-07-13_lineitem_propagation_PLAN.md).
+**STATUS: ✅ SHIPPED 2026-07-13** — Task A `5a5b769`, B1 `5eae984`, B2 `73885d2`; smoke-tested (A 8/8, B1 4/4, B2 7/7). Plan: [`../_archive/handoffs/2026-07-13_lineitem_propagation_PLAN.md`](../_archive/handoffs/2026-07-13_lineitem_propagation_PLAN.md).
 
 **Requirements (Fred):** reflect the new line on **both** the internal Calendar **and** the customer work order;
 fix the **class** (systemic), not just 082-TFC; customer work order shows **services only** (hide the card fee);

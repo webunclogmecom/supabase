@@ -118,7 +118,7 @@ The sweeps found 5 views and 1 function. The real surface is much wider:
 | **`client.properties` view** | The Client App's *only* property read path, omitted from that app's own report. |
 | **Return contract of both property RPCs** | Both end `to_jsonb(v_row)`, so **dropping a column silently changes the JSON shape the app receives**. The sweep marked this "does not break". It does. |
 | **`schema/v2_schema.sql`** | The schema-of-record snapshot declares the three columns and reproduces all four ops views. |
-| **`docs/field-portal-compatibility-views.sql` L104-109** | **Executable DDL**, not prose: builds a customer-facing string from all three legacy columns. |
+| **`docs/_archive/field-portal-compatibility-views.sql` L104-109** | **Executable DDL**, not prose: builds a customer-facing string from all three legacy columns. |
 | **`scripts/populate/populate.js`** | Live population procedure, documented in the duplication guide, writes the trio. |
 | Calendar drawer visit-to-visit navigation | A second `.from("v_calendar_visit").select("*")` the Calendar sweep missed. |
 | "UnclogMe Admin Management" | **An app absent from the app list entirely.** |

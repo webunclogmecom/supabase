@@ -82,7 +82,7 @@ type Visit = {
 };
 ```
 
-### Zone palette (canonical, from `docs/research/unclogme-design-system.md`)
+### Zone palette (canonical, from `docs/_archive/research/unclogme-design-system.md`)
 
 ```ts
 const ZONE_COLORS: Record<Zone, string> = {

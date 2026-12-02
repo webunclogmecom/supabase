@@ -8,7 +8,7 @@ not the whole month."*
 **Fred is right about the rule and right about what he saw. Both are true, because the "couple of
 days" rule and the writer producing the month are different pieces of code.**
 
-Supersedes the root cause in [`2026-08-13_admin_review_photo_visit_mislinking.md`](2026-08-13_admin_review_photo_visit_mislinking.md).
+Supersedes the root cause in [`2026-08-13_admin_review_photo_visit_mislinking.md`](../_archive/audits/2026-08-13_admin_review_photo_visit_mislinking.md).
 **Nothing has been changed.** Read-only audit.
 
 > 🛑 **CLOSED THE SAME DAY. READ THIS BEFORE ACTING ON ANYTHING BELOW.**

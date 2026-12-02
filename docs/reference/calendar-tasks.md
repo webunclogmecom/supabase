@@ -14,7 +14,7 @@ the objects are today and which invariants must not regress. The **app-facing** 
 | [`Building Apps/Visit Calendar/CLAUDE.md`](../../../Building%20Apps/Visit%20Calendar/CLAUDE.md) rule 11 (11a to 11d) | the app rules: tasks never enter the visits array, every write goes through the saga, NULL date = tray, today at open, no drag yet |
 | [`.../docs/08-changelog.md`](../../../Building%20Apps/Visit%20Calendar/docs/08-changelog.md) 2026-08-27 and 2026-09-16 (h) | the feature history and the measured smoke results |
 | [`.../docs/specs/2026-08-25-calendar-tasks-design.md`](../../../Building%20Apps/Visit%20Calendar/docs/specs/2026-08-25-calendar-tasks-design.md) | the approved v2 design (saga, poll, rule 6) |
-| [`.../docs/specs/2026-09-16-calendar-tasks-create-two-way-design.md`](../../../Building%20Apps/Visit%20Calendar/docs/specs/2026-09-16-calendar-tasks-create-two-way-design.md) | the delta: unscheduled state, poll widened plus discovery, tray colours, date at open |
+| [`.../docs/specs/2026-09-16-calendar-tasks-create-two-way-design.md`]../Building%20Apps/Visit%20Calendar/docs/_archive/specs/2026-09-16-calendar-tasks-create-two-way-design.md) | the delta: unscheduled state, poll widened plus discovery, tray colours, date at open |
 | migrations `2026-08-26_1800` to `_1901` and `2026-09-16_1300_calendar_tasks_unscheduled` | the objects, with their PRE checks and rolled-back probes |
 | `supabase/functions/save-calendar-task/index.ts`, `supabase/functions/poll-calendar-tasks/index.ts` | the two functions; their headers are the detailed reasoning |
 | migration `2026-09-16_1700_get_record_history_calendar_tasks` | the Activity tab: `get_record_history` widened to tasks, the render types, the header-based actor labels |
