@@ -1,9 +1,10 @@
 # Scheduled jobs
 
 > **Generated, do not edit by hand.** Written by `node scripts/checks/timed-jobs-inventory.mjs --write`,
-> generated on 2026-11-24 12:10 ET. Re-run it after any schedule change and commit the result.
-> Enforced by [a daily GitHub job](../../.github/workflows/scheduled-jobs-doc-drift.yml): it runs `--check` (runtime, job name
-> and schedule against this file) and, on every run while they differ, fails and posts the differences to #viktor-supabase.
+> generated on 2026-12-02 12:54 ET. Re-run it after any schedule change and commit the result.
+> A printout: [a daily GitHub job](https://github.com/webunclogmecom/supabase/blob/main/.github/workflows/scheduled-jobs-doc-drift.yml) runs `--check` (runtime, job name
+> and schedule) against the record [scripts/checks/scheduled-jobs.json](https://github.com/webunclogmecom/supabase/blob/main/scripts/checks/scheduled-jobs.json), not this page,
+> and, on every run while they differ, fails and posts the differences to #viktor-supabase.
 
 Every timed job in pg_cron (Prod), the Railway project UnclogMe Timed Jobs (read from
 `services/timed-jobs/services.json`; `node services/timed-jobs/apply.js` shows any drift from Railway) and
@@ -14,12 +15,12 @@ The command text itself is never read out of the database.
 `cron.job_run_details` proves the SQL ran, not that the edge function behind it worked. GitHub does not
 keep to its cron, so check its history before trusting a GitHub time.
 
-Not in this table, because they time themselves: the database backup ([services/db-backup](../../services/db-backup/README.md),
+Not in this table, because they time themselves: the database backup ([services/db-backup](https://github.com/webunclogmecom/supabase/blob/main/services/db-backup/README.md),
 Railway project UnclogMe Backups, a loop that copies every 2 hours at HH:17 UTC, even hours; health in `public.sync_log`
 source `db_backup` and pg_cron `db-backup-health`), and the GDO report bot, which runs on its developer's own Railway
 deployment, not ours ([its triggers](gdo-rpa-bot-triggers.md)).
 
-Background: [timed jobs on Railway](../../services/timed-jobs/README.md), [the move decision log](../audits/2026-10-07_timed_jobs_move.md).
+Background: [timed jobs on Railway](https://github.com/webunclogmecom/supabase/blob/main/services/timed-jobs/README.md), [the move decision log](../audits/2026-10-07_timed_jobs_move.md).
 
 | runtime | name | schedule (UTC) | ET | what it runs | health source |
 |---|---|---|---|---|---|
@@ -57,7 +58,7 @@ Background: [timed jobs on Railway](../../services/timed-jobs/README.md), [the m
 | pg_cron | jobber-timesheets-window | `20 8 * * *` | 04:20 EDT / 03:20 EST | `public.fn_request_jobber_sync('timesheets-window')` | `cron.job_run_details` jobid 183 |
 | pg_cron | jobber-upcoming-visits-sync | `3-59/15 * * * *` | interval, same in ET | `public.fn_request_jobber_sync('upcoming')` | `cron.job_run_details` jobid 4 |
 | pg_cron | jobber-visit-drift-reconcile | `8-59/30 * * * *` | interval, same in ET | `public.fn_request_jobber_sync('drift')` | `cron.job_run_details` jobid 8 |
-| pg_cron | note-photo-sync-health | `35 */6 * * *` | 20:35, 02:35, 08:35, 14:35 EDT / 19:35, 01:35, 07:35, 13:35 EST | `public.log_jobber_note_photo_health` | `cron.job_run_details` jobid 39 |
+| pg_cron | note-photo-sync-health | `35 * * * *` | hourly at :35, same in ET | `public.log_jobber_note_photo_health` | `cron.job_run_details` jobid 39 |
 | pg_cron | notification-health | `15 13 * * *` | 09:15 EDT / 08:15 EST | `public.log_notification_health` | `cron.job_run_details` jobid 139 |
 | pg_cron | outbound-custom-field-push | `1-59/2 * * * *` | interval, same in ET | `public.fn_request_outbound_custom_field_push`, edge fn `jobber-push-custom-field` | `cron.job_run_details` jobid 35 |
 | pg_cron | page-reference-measure | `8-58/10 * * * *` | interval, same in ET | `public.fn_request_page_reference_measure`, edge fn `measure-page-reference` | `cron.job_run_details` jobid 119 |

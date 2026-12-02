@@ -32,7 +32,7 @@ const BATCH_SIZE = parseInt((process.argv.find(a => a.startsWith('--batch-size='
 const NUM_BATCHES = parseInt((process.argv.find(a => a.startsWith('--batches=')) || '--batches=1').split('=')[1], 10);
 const RESET = process.argv.includes('--reset');
 
-const STATE_DIR = path.resolve(__dirname, '../../docs/audits/2026-05-19/ocr_calibration');
+const STATE_DIR = require('../lib/docs-root.js').docPath('audits', '2026-05-19', 'ocr_calibration');
 const STATE_FILE = path.join(STATE_DIR, 'state.json');
 const REPORT_FILE = path.join(STATE_DIR, 'CALIBRATION_REPORT.md');
 

@@ -2,8 +2,11 @@ name: Scheduled jobs doc drift
 
 # docs/reference/scheduled-jobs.md is generated, and nobody re-generated it for three weeks: on 2026-11-04 it
 # listed 47 pg_cron jobs while cron.job held 60. This job compares runtime, job name and schedule in pg_cron,
-# Railway (services.json) and GitHub with the committed file, and tells a person when they differ
-# (root CLAUDE.md section 7: a red run on a page nobody opens does not count).
+# Railway (services.json) and GitHub with the committed record scripts/checks/scheduled-jobs.json, and tells a
+# person when they differ (root CLAUDE.md section 7: a red run on a page nobody opens does not count).
+# Since 2026-12-02 (Trello #262, pick C3) the check reads that record, never the docs: the docs move to a private
+# vault this runner cannot read, and the Markdown page is only a printout `--write` makes beside the record.
+# The name keeps "doc drift" so its run history stays in one place.
 #
 # It posts on EVERY run while they differ, not on the change: a post that fires once and then stays quiet is the
 # hole that retired the Slack digest (Supabase CLAUDE.md, the health watchdog). A check that cannot run posts too.
@@ -28,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
-      - name: The doc matches the three runtimes
+      - name: The record matches the three runtimes
         shell: bash # pipefail, so tee cannot hide the exit code
         env:
           SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}

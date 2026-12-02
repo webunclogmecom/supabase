@@ -40,6 +40,6 @@ END $verify$;
 NOTIFY pgrst, 'reload schema';
 COMMIT;
 `;
-const out = path.join(__dirname, '..', '..', '..', '..', 'docs', 'migrations', `${name}_client_activity_card_line_and_notes.sql`);
+const out = require('../../../lib/docs-root.js').docPath('migrations', `${name}_client_activity_card_line_and_notes.sql`);
 fs.writeFileSync(out, sql);
 console.log(out, sql.length, 'bytes');

@@ -9,6 +9,8 @@
 // 2026-10-12_1335) and made the gate read it; a copy of the phase list in the gate is how the two drift apart again.
 import fs from 'node:fs';
 import assert from 'node:assert';
+import path from 'node:path';
+import { docsDir } from '../lib/docs-root.js';
 
 const src = fs.readFileSync(process.env.PHOTO_FN_SRC ?? new URL('../../supabase/functions/send-visit-photos-email/index.ts', import.meta.url), 'utf8');
 const from = src.indexOf('// -- the gate: EVERY image on this visit must be classified');
@@ -23,11 +25,11 @@ assert.match(gate, /const imageTotal = pc \? Number\(pc\.total_images\) : images
 assert.doesNotMatch(gate, /phaseBy\.size|SORTED_PHASES|\[\s*'before',\s*'after'/, 'the gate keeps no copy of the sorted rule');
 
 // The view side: the newest migration that replaces v_visit_photo_counts counts only the 4 phases a reviewer can pick.
-const dir = new URL('../../docs/migrations/', import.meta.url);
+const dir = docsDir('migrations', 1000);
 const migs = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
-  .filter((f) => /CREATE OR REPLACE VIEW public\.v_visit_photo_counts/i.test(fs.readFileSync(new URL(f, dir), 'utf8')));
+  .filter((f) => /CREATE OR REPLACE VIEW public\.v_visit_photo_counts/i.test(fs.readFileSync(path.join(dir, f), 'utf8')));
 assert.ok(migs.length > 0, 'a migration defines v_visit_photo_counts');
-const last = fs.readFileSync(new URL(migs[migs.length - 1], dir), 'utf8');
+const last = fs.readFileSync(path.join(dir, migs[migs.length - 1]), 'utf8');
 const body = last.slice(last.toUpperCase().lastIndexOf('CREATE OR REPLACE VIEW PUBLIC.V_VISIT_PHOTO_COUNTS'));
 assert.match(body, /COALESCE\(\(c\.service_phase = ANY \(ARRAY\['before'::text, 'after'::text, 'internal'::text, 'extra'::text\]\)\), false\) AS is_classified/,
   `the newest view body (${migs[migs.length - 1]}) counts only the 4 phases as sorted`);

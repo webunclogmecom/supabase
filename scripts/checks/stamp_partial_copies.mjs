@@ -18,10 +18,10 @@
 // CONTROL=1 restores the bodies before pick F, which also predate 1308, so F1 and F3 must FAIL.
 // Everything runs in ONE request whose last step raises P0099 with the results, so the whole run is rolled back.
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { docPath } from '../lib/docs-root.js'
 
 const control = process.env.CONTROL === '1'
-const rbFile = fileURLToPath(new URL('../../docs/migrations/2026-11-14_rollback_derm_partial_copies_on_saved_rows.sql', import.meta.url))
+const rbFile = docPath('migrations', '2026-11-14_rollback_derm_partial_copies_on_saved_rows.sql')
 const rb = control ? readFileSync(rbFile, 'utf8').replace(/\r\n/g, '\n').split('\nBEGIN;\n')[1].split('\nCOMMIT;')[0] : ''
 if (control && !rb.includes('CREATE OR REPLACE VIEW derm.v_blackout_blocked_sheets')) { console.log('UNKNOWN: could not read the rollback body'); process.exit(2) }
 

@@ -63,6 +63,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { docPath } from '../lib/docs-root.js'
 
 const ROOT = path.resolve(new URL('../..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'))
 
@@ -128,11 +129,14 @@ function scan(lines) {
   return hits
 }
 
+let missing = 0
 function run(targets) {
   let flagged = 0
   for (const rel of targets) {
-    const file = path.join(ROOT, rel)
-    if (!fs.existsSync(file)) { console.log('  skip (missing): ' + rel); continue }
+    // docs/... through the address book (Trello #262). A missing file FAILS the run: on the Dec 1 vault rehearsal
+    // this check skipped the files it could not find and reported 24 spots instead of 29, with no error.
+    const file = rel.startsWith('docs/') ? docPath(rel.slice(5)) : path.join(ROOT, rel)
+    if (!fs.existsSync(file)) { console.log('  MISSING: ' + rel + ' (' + file + ')'); missing++; continue }
     const lines = rel === COLLECTION
       ? collectionLines(file)
       : fs.readFileSync(file, 'utf8').replace(/\r/g, '').split('\n')
@@ -183,3 +187,4 @@ console.log(n
   ? '\n' + n + ' spot(s) to READ AS PROSE. Most will be ordinary wrapped text — read them anyway,'
     + '\nbecause every orphan this exists for looked exactly like ordinary wrapped text to grep.'
   : '\nno mid-sentence/new-thought seams found')
+if (missing) { console.log('\n' + missing + ' file(s) MISSING: the run checked less than it should. Fix the path list or the docs address.'); process.exit(3) }

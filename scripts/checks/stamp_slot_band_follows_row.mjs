@@ -27,11 +27,11 @@
 //   CITY the automatic city email for the test manifests 2017 and 2020 reads the same before and after.
 // Everything runs in ONE request whose last step raises P0099 with the results, so the whole run is rolled back.
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { docPath } from '../lib/docs-root.js'
 
 const control = process.env.CONTROL === '1'
 const apply = process.env.APPLY === '1'
-const body = f => readFileSync(fileURLToPath(new URL(`../../docs/migrations/${f}`, import.meta.url)), 'utf8')
+const body = f => readFileSync(docPath('migrations', f), 'utf8')
   .replace(/\r\n/g, '\n').split('\nBEGIN;\n')[1].split('\nCOMMIT;')[0]
 const mig = apply ? body('2026-11-15_1350_derm_save_page_bands_slot_band_follows_row.sql') : ''
 const rb = control ? body('2026-11-15_rollback_derm_save_page_bands_slot_band_follows_row.sql') : ''

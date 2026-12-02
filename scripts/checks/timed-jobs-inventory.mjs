@@ -9,18 +9,23 @@
 // Read-only. Public repo: the output holds job names and ids, schedules, function, edge fn and script names,
 // nothing else.
 // Run:  node scripts/checks/timed-jobs-inventory.mjs           (Markdown to stdout)
-//       node scripts/checks/timed-jobs-inventory.mjs --write   (also writes docs/reference/scheduled-jobs.md)
+//       node scripts/checks/timed-jobs-inventory.mjs --write   (also writes the record scripts/checks/scheduled-jobs.json
+//                                                               and the printout docs/reference/scheduled-jobs.md)
 //       node scripts/checks/timed-jobs-inventory.mjs --check [file]
-//         compares runtime + job name + schedule in the three runtimes with the committed doc (or [file]); exit 1 on a
-//         difference. The date and the other columns do not count. Run daily by .github/workflows/scheduled-jobs-doc-drift.yml.
+//         compares runtime + job name + schedule in the three runtimes with the record (or [file]); exit 1 on a
+//         difference. Run daily by .github/workflows/scheduled-jobs-doc-drift.yml.
+// The record lives with the code and the page is only a printout (Trello #262, pick C3, Fred 2026-12-02): the docs
+// move to a private vault the GitHub runner cannot read, so the check must never depend on a doc. Commit both.
 // Credentials: SUPABASE_PAT and SUPABASE_PROJECT_ID from the environment (GitHub), else from .env (this machine).
 import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { docPath } from '../lib/docs-root.js';
 import assert from 'node:assert/strict';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const OUT = join(ROOT, 'docs', 'reference', 'scheduled-jobs.md');
+const OUT = docPath('reference', 'scheduled-jobs.md'); // the printout, through the docs address book
+const RECORD = join(ROOT, 'scripts', 'checks', 'scheduled-jobs.json'); // what the check compares with
 const WF = join(ROOT, '.github', 'workflows');
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -50,8 +55,6 @@ function etNote(cron) {
 // Every `- cron:` value in a workflow, quoted or not, trailing comment dropped.
 const cronsOf = text => [...text.matchAll(/^\s*-\s*cron:\s*(['"]?)(.+?)\1\s*(?:#.*)?$/gm)].map(x => x[2].trim());
 const scriptsOf = text => [...new Set([...text.matchAll(/node\s+(scripts\/[^\s"'`]+)/g)].map(x => x[1]))];
-// runtime | name | schedule of every job row in the committed doc.
-const docJobs = text => [...text.matchAll(/^\| (pg_cron|Railway|GitHub) \| (.+?) \| `([^`]+)` \|/gm)].map(x => `${x[1]} | ${x[2]} | ${x[3]}`);
 
 // Positive controls: the parsers must work on known inputs before their output is trusted.
 assert.equal(etNote('15 9 * * *'), '05:15 EDT / 04:15 EST');
@@ -68,8 +71,6 @@ assert.equal(etNote('0 8-20/2 * * *'), 'see UTC');
 assert.deepEqual(cronsOf("  schedule:\n    # - cron: '1 1 * * *'\n    - cron: '0 */6 * * *'   # note\r\n    - cron: \"30 * * * *\"\n    - cron: 5 4 * * *\n"),
   ['0 */6 * * *', '30 * * * *', '5 4 * * *']);
 assert.deepEqual(scriptsOf("run: node scripts/a.js --x\n  node scripts/b/c.js\n  node scripts/a.js"), ['scripts/a.js', 'scripts/b/c.js']);
-assert.deepEqual(docJobs("|---|---|\n| pg_cron | a-job (PAUSED) | `0 1 * * *` | 01:00 | `f` | h |\r\n| Railway | b | `30 seconds` | i | `f` | h |\n| GitHub | `w.yml` | `17 * * * *` | i | `f` | h |\nTotals: pg_cron 1\n"),
-  ['pg_cron | a-job (PAUSED) | 0 1 * * *', 'Railway | b | 30 seconds', 'GitHub | `w.yml` | 17 * * * *']);
 
 async function pgCron() {
   const env = process.env.SUPABASE_PAT ? process.env : Object.fromEntries(readFileSync(join(ROOT, '.env'), 'utf8').split(/\r?\n/)
@@ -133,15 +134,15 @@ const rows = Object.values(groups).flat();
 
 const checkAt = process.argv.indexOf('--check');
 if (checkAt > 0) {
-  const doc = new Set(docJobs(readFileSync(process.argv[checkAt + 1] ?? OUT, 'utf8')));
-  if (!doc.size) throw new Error('0 job rows parsed from the doc: suspect the parser, not the doc');
+  const doc = new Set(JSON.parse(readFileSync(process.argv[checkAt + 1] ?? RECORD, 'utf8')));
+  if (!doc.size) throw new Error('0 jobs in the record: suspect the record, not the runtimes');
   const live = new Set(rows.map(r => `${r.runtime} | ${r.name} | ${r.cron}`));
-  const diffs = [...[...live].filter(k => !doc.has(k)).map(k => `  scheduled, not in the doc: ${k}`),
-    ...[...doc].filter(k => !live.has(k)).map(k => `  in the doc, not scheduled: ${k}`)];
+  const diffs = [...[...live].filter(k => !doc.has(k)).map(k => `  scheduled, not in the record: ${k}`),
+    ...[...doc].filter(k => !live.has(k)).map(k => `  in the record, not scheduled: ${k}`)];
   console.log(diffs.length
-    ? `docs/reference/scheduled-jobs.md is out of date, ${diffs.length} difference(s):\n${diffs.join('\n')}\n` +
-      'Fix: node scripts/checks/timed-jobs-inventory.mjs --write, then commit the file.'
-    : `docs/reference/scheduled-jobs.md matches: ${live.size} jobs in the three runtimes.`);
+    ? `scripts/checks/scheduled-jobs.json is out of date, ${diffs.length} difference(s):\n${diffs.join('\n')}\n` +
+      'Fix: node scripts/checks/timed-jobs-inventory.mjs --write, then commit scripts/checks/scheduled-jobs.json and the printout.'
+    : `scripts/checks/scheduled-jobs.json matches: ${live.size} jobs in the three runtimes.`);
   process.exit(diffs.length ? 1 : 0);
 }
 
@@ -153,8 +154,9 @@ const md = [
   '',
   `> **Generated, do not edit by hand.** Written by \`node scripts/checks/timed-jobs-inventory.mjs --write\`,`,
   `> generated on ${stamp} ET. Re-run it after any schedule change and commit the result.`,
-  `> Enforced by [a daily GitHub job](../../.github/workflows/scheduled-jobs-doc-drift.yml): it runs \`--check\` (runtime, job name`,
-  `> and schedule against this file) and, on every run while they differ, fails and posts the differences to #viktor-supabase.`,
+  `> A printout: [a daily GitHub job](https://github.com/webunclogmecom/supabase/blob/main/.github/workflows/scheduled-jobs-doc-drift.yml) runs \`--check\` (runtime, job name`,
+  `> and schedule) against the record [scripts/checks/scheduled-jobs.json](https://github.com/webunclogmecom/supabase/blob/main/scripts/checks/scheduled-jobs.json), not this page,`,
+  `> and, on every run while they differ, fails and posts the differences to #viktor-supabase.`,
   '',
   'Every timed job in pg_cron (Prod), the Railway project UnclogMe Timed Jobs (read from',
   '`services/timed-jobs/services.json`; `node services/timed-jobs/apply.js` shows any drift from Railway) and',
@@ -165,12 +167,12 @@ const md = [
   '`cron.job_run_details` proves the SQL ran, not that the edge function behind it worked. GitHub does not',
   'keep to its cron, so check its history before trusting a GitHub time.',
   '',
-  'Not in this table, because they time themselves: the database backup ([services/db-backup](../../services/db-backup/README.md),',
+  'Not in this table, because they time themselves: the database backup ([services/db-backup](https://github.com/webunclogmecom/supabase/blob/main/services/db-backup/README.md),',
   'Railway project UnclogMe Backups, a loop that copies every 2 hours at HH:17 UTC, even hours; health in `public.sync_log`',
   'source `db_backup` and pg_cron `db-backup-health`), and the GDO report bot, which runs on its developer\'s own Railway',
   'deployment, not ours ([its triggers](gdo-rpa-bot-triggers.md)).',
   '',
-  'Background: [timed jobs on Railway](../../services/timed-jobs/README.md), [the move decision log](../audits/2026-10-07_timed_jobs_move.md).',
+  'Background: [timed jobs on Railway](https://github.com/webunclogmecom/supabase/blob/main/services/timed-jobs/README.md), [the move decision log](../audits/2026-10-07_timed_jobs_move.md).',
   '',
   '| runtime | name | schedule (UTC) | ET | what it runs | health source |',
   '|---|---|---|---|---|---|',
@@ -185,5 +187,6 @@ process.stdout.write(md);
 if (process.argv.includes('--write')) {
   mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(OUT, md);
-  console.error(`wrote ${OUT}`);
+  writeFileSync(RECORD, JSON.stringify(rows.map(r => `${r.runtime} | ${r.name} | ${r.cron}`).sort(), null, 1) + '\n');
+  console.error(`wrote ${OUT} and ${RECORD}`);
 }

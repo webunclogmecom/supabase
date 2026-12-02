@@ -88,9 +88,10 @@ function uploadToBucket(objectPath, body, contentType) {
 
 function loadGdoUrlMap() {
   const map = new Map();
-  const dir = path.resolve(__dirname, '../../docs/audits/2026-05-25-gdo-phase-2/probes');
+  const dir = require('../lib/docs-root.js').docPath('audits', '2026-05-25-gdo-phase-2', 'probes');
   for (const fn of ['09_phase_2b_results.json', '12_phase_2c_results.json']) {
-    const p = path.join(dir, fn); if (!fs.existsSync(p)) continue;
+    // Client data, out of the public repo since 2026-12-02 (S1): a missing file is said, then the DERM lookup alone runs.
+    const p = path.join(dir, fn); if (!fs.existsSync(p)) { console.log(`  (no ${fn} at ${dir}: DERM lookup only)`); continue; }
     const data = JSON.parse(fs.readFileSync(p, 'utf8'));
     for (const r of (data.results || [])) {
       const bot = r.bot || {};
