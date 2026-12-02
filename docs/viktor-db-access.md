@@ -2,6 +2,13 @@
 
 **Last updated:** 2026-04-20 (v2 — after switching to Viktor's native integration path)
 
+> **Status 2026-12-02 (checked against the repo only, not against Viktor's own settings screen):**
+> - **Viktor now has ONE write** to the main DB: the truck on a COMPLETED visit, through the edge function `viktor-visit-update` (header `x-viktor-key`) and `public.viktor_set_visit_truck`, recorded in the visit's Activity History with who asked and why (since 2026-10-13, Fred). Full contract: [reference/viktor-visit-truck.md](reference/viktor-visit-truck.md). So "read-only" below is true of his Supabase integration, not of Viktor as a whole.
+> - His REST tools see only the `public` schema (his `ops.v_ar_aging` read returned 404); views made for him live there, e.g. `public.v_frozen_leads`, `v_lead_interceptors`, `v_lead_review` (service_role only, no contact data).
+> - The tool settings table in section 1.1 has not been re-checked since 2026-04-20, and which key his main-DB integration holds since the legacy JWT keys went off on 2026-10-27 is not recorded here (see `docs/specs/2026-10-22-legacy-keys-switch-off-plan.md`, row 8).
+> - What he may do in Jobber, and the rule that he is contacted only when Fred asks: the repo `CLAUDE.md`, "With Viktor".
+> - The Sales App merge in sections 2 and 4 has not happened: the sales pipeline still lives in the Sales App's own project.
+
 Viktor (AI coworker in Slack, user `U0AKTMAMWP9`) uses two Supabase projects for Yan's Sales App work. Access is enforced through **Viktor's native Supabase integration tool controls**, not via custom database credentials.
 
 | Project | Viktor integration name | Access level | Purpose |
@@ -61,7 +68,7 @@ Rationale: unused credentials rot. A password that's delivered once via Slack DM
 
 Yan created a separate Supabase project (visible in Viktor as `yan supa new apps`). Viktor has all 13 tools enabled there, since Yan's Sales App needs to write.
 
-Schema baseline for Yan's new project is applied via the handoff zip per [`handoff/BUILDING-NEW-APPS.md`](../handoff/unclogme-handoff/BUILDING-NEW-APPS.md) §3–§4.
+Schema baseline for Yan's new project is applied via the handoff zip per BUILDING-NEW-APPS §3–§4 (the guide now lives at [`_archive/building-new-apps.md`](_archive/building-new-apps.md); the `handoff/` folder is gone).
 
 When the Sales App is ready to go live, Fred + Viktor merge Yan's schema + data into the main DB. At that point a third Viktor integration can be stood up ("Main DB - Sales App Write") with narrow INSERT/UPDATE grants on the Sales-App-specific tables, while the existing read-only integration remains for reads.
 
@@ -103,7 +110,8 @@ Decision to be made at merge time.
 
 ## Related docs
 
-- [`handoff/unclogme-handoff/BUILDING-NEW-APPS.md`](../handoff/unclogme-handoff/BUILDING-NEW-APPS.md) — what Yan + Viktor do to set up the new Supabase project
+- [`_archive/building-new-apps.md`](_archive/building-new-apps.md), what Yan + Viktor do to set up the new Supabase project (archived)
+- [`reference/viktor-visit-truck.md`](reference/viktor-visit-truck.md), Viktor's one write (the truck on a completed visit)
 - [`docs/security.md`](security.md) — overall credential management
 - [`scripts/migrations/create_viktor_readonly_role.sql`](../scripts/migrations/create_viktor_readonly_role.sql) — PG role template (currently unused; kept as reference)
 - [`scripts/migrations/drop_viktor_readonly_role.sql`](../scripts/migrations/drop_viktor_readonly_role.sql) — drop migration, applied 2026-04-20

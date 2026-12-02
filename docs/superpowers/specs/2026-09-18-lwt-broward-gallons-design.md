@@ -1,6 +1,12 @@
 # LWT monthly report: gallons on Broward-disposed tickets (design, under review)
 
 **Status:** DRAFT, verified against code, docs, data and the consumer on 2026-09-18 (see section 9). Not built.
+
+> **Status 2026-12-02: BUILT 2026-09-18** (the line above is the pre-build status). Fred: *"Go with option A."*
+> Shipped as `docs/migrations/2026-09-18_1455_lwt_broward_gallons.sql` (`derm.v_lwt_monthly_rows`, `gallons` and
+> `gallons_source`); the rule as it runs is described in Supabase `CLAUDE.md` and [`schema.md`](../../schema.md)
+> (`v_lwt_monthly_rows`, item 3). Section 5's "Decisions still open (block the build)" is history. Still open
+> (`decisions-to-build.md`): three properties still have no trap size, so their Broward tickets cannot be filed.
 **Owner:** @Supabase 2. **Consumer:** Jonathan's LWT generator (`webunclogmecom/unclogme-gdo-report-bot`).
 **Deadline named by Jonathan:** the report due 2026-09-20.
 

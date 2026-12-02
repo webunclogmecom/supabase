@@ -2,6 +2,8 @@
 
 Operational procedures for the Unclogme Supabase database. "It's broken, what do I do?" lives here.
 
+> **Sources today (corrected 2026-12-02):** Jobber arrives through real webhooks (`webhook-jobber`) AND a 5-minute poll (pg_cron `jobber-poll-sync` calling `sync-jobber-poll`), plus drift-reconcile jobs; Samsara through `webhook-samsara` and polling; the drivers' shift inspections through the Fillout (Zite) forms into `fillout-inspection`. **Airtable is fully retired since 2026-07-24**: any Airtable step below is history, never something to check or fix. `service_configs` was dropped on 2026-10-05. What runs on which schedule: [reference/scheduled-jobs.md](reference/scheduled-jobs.md).
+
 ---
 
 ## Table of contents
@@ -59,7 +61,7 @@ Common `error_message` values and their fixes:
 | `FK violation` | Parent entity hasn't been ingested yet (race) | Retry delivery via source's dashboard; if persistent, fix ordering |
 
 **If no recent webhook events at all** (count = 0):
-1. Source system may have disabled our webhook. Check the source's webhook dashboard (Jobber Developer Center, Samsara, Airtable automations).
+1. Source system may have disabled our webhook. Check the source's webhook dashboard (Jobber Developer Center, Samsara; for inspections, the Fillout form's REST integration). Jobber data keeps arriving through the 5-minute poll even when its webhooks are silent, so check `sync-jobber-poll` too.
 2. Edge Function may be down. Check Supabase Dashboard → Edge Functions → `webhook-<source>` → Logs.
 3. Check `webhook_tokens` for expired credentials (see [security.md](security.md#jobber-token-refresh-automatic-but-double-check)).
 
@@ -88,7 +90,9 @@ WHERE m.id IS NULL;
 | `invoices.outstanding_amount` doesn't match `SUM(line_items.total_price)` | Manual adjustment in Jobber | Jobber is source of truth; `outstanding_amount` wins |
 | `service_configs.next_visit` is in the past but `status='On Time'` | Trigger didn't fire on last visit completion | Manually recompute with a refresh query (see below) |
 
-**Recompute `service_configs.next_visit` for a client:**
+⚠ **History, do not run:** `service_configs.next_visit` and `status` were dropped on 2026-04-20 (computed in views since, [ADR 010](decisions/010-drop-stored-derived-columns.md)), and the whole `service_configs` table was dropped on 2026-10-05. The agreed services now come from the agreement job (`public.v_client_agreement_services`). The row above and the query below are kept as the record.
+
+**Recompute `service_configs.next_visit` for a client (history, the table no longer exists):**
 
 ```sql
 UPDATE service_configs sc
@@ -114,7 +118,7 @@ Never bulk-update without a detection query you can re-run to verify zero affect
 
 ## 3. Schema migration procedure
 
-**Every migration is a file in `scripts/migrations/` with a 3NF-audit header.**
+**Every migration is a file in `docs/migrations/` with a 3NF-audit header** (since 2026-05-14; the older ones sit in `scripts/migrations/`, frozen). Name it by [docs/migrations/NAMING.md](migrations/NAMING.md); the rules in the repo `CLAUDE.md` (audit opt-in, copy the whole body, VERIFY inside) outrank the steps below. Step 5's Viktor sign-off was retired on 2026-06-09: contact Viktor only when Fred asks.
 
 ### Standard flow
 
@@ -169,8 +173,10 @@ Never use `ALTER TABLE ... DROP COLUMN` on a column with data without a document
 # From project root
 supabase functions deploy webhook-jobber --project-ref wbasvhvvismukaqdnouk
 supabase functions deploy webhook-samsara --project-ref wbasvhvvismukaqdnouk
-supabase functions deploy webhook-airtable --project-ref wbasvhvvismukaqdnouk
+# webhook-airtable is retired (Airtable retired 2026-07-24): do not deploy it.
 ```
+
+Respect each function's `verify_jwt` in `supabase/config.toml`; never add `--no-verify-jwt` unless it is already set there.
 
 Deploy is atomic — either the new version goes live or the old stays. No partial state.
 
@@ -193,7 +199,7 @@ If a deploy breaks something:
 2. **Revert the code** in git: `git revert <bad-commit>`.
 3. **Redeploy:** `supabase functions deploy <name>`.
 4. **Re-enable** in the dashboard.
-5. **Backfill missed events:** in most cases not needed — Jobber / Samsara / Airtable retry failed deliveries for 24 h. If longer gap, trigger manual resync by editing the entity in the source.
+5. **Backfill missed events:** in most cases not needed, Jobber and Samsara retry failed deliveries for 24 h, and the 5-minute Jobber poll plus the drift-reconcile jobs pick up Jobber changes on their own. If longer gap, trigger manual resync by editing the entity in the source.
 
 ### Logs
 
@@ -207,9 +213,11 @@ Or: Dashboard → Edge Functions → select function → Logs tab.
 
 ## 5. Samsara webhook registration
 
-**Current status: BLOCKED.** Samsara webhook registration returns an auth error because the `SAMSARA_API_TOKEN` lacks the "Webhooks write" scope.
+> ⚠ **This section is the 2026-04-20 state, kept as history (noted 2026-12-02).** Since then telemetry has come from polling (section 6: 439,844 rows by 2026-05-04), and [architecture.md](architecture.md) records `webhook-samsara` receiving events. Re-check the live registrations before following the fix below.
 
-**Consequence:** `vehicle_telemetry_readings` is at 0 rows. `v_vehicle_telemetry_latest` returns empty. GPS enrichment on visits stops working for new visits.
+**Status on 2026-04-20: BLOCKED.** Samsara webhook registration returns an auth error because the `SAMSARA_API_TOKEN` lacks the "Webhooks write" scope.
+
+**Consequence (then):** `vehicle_telemetry_readings` is at 0 rows. `v_vehicle_telemetry_latest` returns empty. GPS enrichment on visits stops working for new visits.
 
 ### Fix
 
@@ -235,7 +243,7 @@ Tables with 0 rows that should eventually have data. Tracked here because each h
 
 | Table | Rows | Blocker | Path to fix |
 |---|---|---|---|
-| `vehicle_telemetry_readings` | **439,844** ✅ | Polling cron live every 10min + 4-month historical backfill complete 2026-05-04 (Jan 1 → May 3). | — |
+| `vehicle_telemetry_readings` | **439,844** ✅ | Polling cron live every 10min + 4-month historical backfill complete 2026-05-04 (Jan 1 → May 3). ⚠ The cron is GitHub `samsara-poll.yml`, and GitHub timed jobs have run only every 4 to 8 hours since 2026-08-27. | none |
 | `visit_assignments` | 1,677 | ✅ Populated via populate.js fixup pass (1,398 visits × 14 employees) | — (no action needed; doc drift fixed 2026-04-21) |
 | `notes` / `photos` / `photo_links` | 1,853 / 7,137 / **9,433** | Jobber migration complete 2026-04-21 + late-photo recovery 2026-05-01 (76 → 19 photo-less visits, +378 photos, +1,290 photo_links). | — |
 | `jobber_oversized_attachments` | 35 | Files > 50 MB skipped by the migration (Supabase Pro bucket cap). Tracked for recovery pass. | Plan upgrade or external storage |
@@ -341,7 +349,7 @@ Nothing to enable: pg_cron `sa-visit-generation` runs daily. The GitHub workflow
 
 The cron writes rows with `source='supabase_cron'`. When a Jobber visit later arrives via `webhook-jobber.handleVisit` matching one of those rows by `(client_id, service_type, visit_date ±7 days)`, the existing row is **PROMOTED** (UPDATEd in place; `source` becomes `'jobber'`; Jobber `entity_source_link` attached). Single row per logical visit; no duplicates.
 
-After Jobber sunset (June 2026), nothing arrives to promote and the merge logic becomes a no-op. Safe to leave or delete.
+(History: this paragraph expected a Jobber sunset in June 2026. It did not happen; Jobber is still live, so the promotion path still matters for any `supabase_cron` row that remains.)
 
 ### INACTIVE / PAUSED clients
 
@@ -402,6 +410,8 @@ Documented incidents for future learning. Add a row when something breaks and ge
 
 ## Webhook silence diagnosis (added 2026-05-16)
 
+(Airtable lines in this section are history: Airtable was fully retired on 2026-07-24, so silence from it is expected and is not an incident.)
+
 ### Symptom
 `webhook_events_log` shows no recent entries for `source_system='jobber'` or `source_system='airtable'`. Last events:
 - Jobber: 2026-05-11 23:36 UTC
@@ -426,4 +436,4 @@ If the latest timestamp is more than a few hours old, webhooks are silently dead
 
 ### Fixing source side
 - **Jobber**: Developer Center → app → Webhooks. Verify subscription URLs.
-- **Airtable**: base → Automations tab. Verify automations are enabled.
+- **Airtable**: retired 2026-07-24; nothing to fix.

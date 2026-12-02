@@ -9,7 +9,7 @@ For a new engineer (human or AI agent) joining this project. Structured as three
 **Goal:** understand what this project *is* and read yourself in without running any code.
 
 1. **Read [`README.md`](../README.md)** — elevator pitch + link map.
-2. **Read [`CLAUDE.md`](../CLAUDE.md)** — the non-negotiable rules. Most important section: source-agnostic schema, 3NF standing check, Viktor collaboration protocol.
+2. **Read [`CLAUDE.md`](../CLAUDE.md)**, the non-negotiable rules. Most important sections: source-agnostic schema, 3NF standing check, the audit-trail check, and the collaboration rules (Viktor is contacted only when Fred asks).
 3. **Skim [`docs/architecture.md`](architecture.md)** — how data flows. One paragraph at the top covers 80% of it.
 4. **Skim [`docs/schema.md`](schema.md)** — relationship map at the top. You don't need to memorize 28 tables; know which tables exist and where to look.
 5. **Open the Supabase dashboard** (https://supabase.com/dashboard/project/wbasvhvvismukaqdnouk) — tour the tables, views, and Edge Functions. Click around; don't change anything.
@@ -87,7 +87,8 @@ docs/schema.md                           ← column reference
 docs/architecture.md                     ← why webhooks
 supabase/functions/webhook-jobber/       ← canonical handler shape
 supabase/functions/_shared/              ← reusable helpers
-scripts/migrations/3nf_telemetry_readings.sql  ← example migration with 3NF header
+scripts/migrations/3nf_telemetry_readings.sql  ← example migration with 3NF header (an early one)
+docs/migrations/                         ← every migration since 2026-05-14 (naming: NAMING.md)
 ```
 
 By end of day one: you should be able to walk through a Jobber webhook hitting `webhook-jobber` and ending up as a row in `clients` + `entity_source_links`.
@@ -127,7 +128,7 @@ gh pr create --fill
 ### Before your PR merges
 
 - [ ] Self-review: read your own diff as if you didn't write it.
-- [ ] If you touched schema, SQL, or an Edge Function: post in `#viktor-supabase` asking Viktor to review before merging.
+- [ ] If you touched schema, SQL, or an Edge Function: prove it (a rolled-back probe, the migration's VERIFY block) before asking for review. Viktor reviews only when Fred asks (the "ask Viktor first" protocol was retired on 2026-06-09).
 - [ ] Fred is the final approver for any structural change.
 
 ### What to NOT do in your first week
@@ -136,7 +137,7 @@ gh pr create --fill
 - Don't apply a schema migration directly to prod. Write the file, get review, apply via the SQL Editor with Fred watching.
 - Don't commit `.env`. `.gitignore` should protect you, but double-check `git status`.
 - Don't push a PAT or service-role key into a git remote URL. Use `gh auth login`.
-- Don't merge your own PR to `main` without review from Fred or Viktor — especially anything touching Edge Functions or DDL.
+- Don't merge your own PR to `main` without review from Fred, especially anything touching Edge Functions or DDL.
 
 ---
 
@@ -146,18 +147,17 @@ gh pr create --fill
 |---|---|---|
 | **Fred Zerpa** | DM | Architecture, schema, code review |
 | **Yan Ayache** | DM | Business rules, priorities, budget |
-| **Viktor** | `#viktor-supabase` | Source data questions (Jobber GraphQL, Airtable shape), sync logic |
+| **Viktor** | `#viktor-supabase` | Only when Fred asks: source data questions (Jobber GraphQL), sync logic |
 | **Aaron Azoulay** | `#ops` | Operational questions (what does this client/visit mean) |
 | **Diego Hernandez** | `#ops` | Scheduling, invoicing, day-to-day issues |
 
 ### Viktor specifically
 
-Viktor is an AI coworker — not the Claude agent in this repo. He built the original sync scripts and knows source-data internals deeply. Collaboration protocol:
+Viktor is an AI coworker, not the Claude agent in this repo. He built the original sync scripts and knows source-data internals deeply. Collaboration rules (since 2026-06-09):
 
-- **Always ask Viktor first** on dev changes (new tables, new FKs, column renames, Edge Function logic). Tests/probes don't need his consent.
+- **Contact Viktor ONLY when Fred explicitly asks.** The old "always ask Viktor first and poll every 3 minutes" protocol is retired: implement dev changes directly (modular, non-breaking, verified); Fred is the reviewer.
 - **Critically reason on his replies.** Fred has explicitly flagged that Viktor sometimes uses wrong column names. Verify against `docs/schema.md`.
-- **Poll for replies.** Viktor answers async. Check `#viktor-supabase` every 3 min, max 3 attempts (9 min total) before moving on.
-- **You have final say.** Fred's rule: walk hand-in-hand with Viktor but don't be paralyzed by him.
+- When Fred does ask, tag him in `#viktor-supabase` as the repo `CLAUDE.md` ("With Viktor") describes.
 
 ---
 
@@ -181,9 +181,9 @@ If you internalize that sentence, everything else is a detail.
 | **entity_source_links** | The polymorphic bridge table for cross-system identity. See [ADR 002](decisions/002-entity-source-links.md). |
 | **GDO** | Grease Disposal Operating permit (Miami-Dade) |
 | **Goliath / Moises / David / Cloggy** | Truck names. NOT people. |
-| **PIT / PITR** | Point-in-time recovery, a paid Supabase add-on. **Not enabled on Prod** (2026-10-05); only daily backups exist |
+| **PIT / PITR** | Point-in-time recovery, a paid Supabase add-on. **Not enabled on Prod** (2026-10-05). Supabase keeps a daily backup, and our own copy runs every 2 hours plus a full daily copy on Railway since 2026-10-06 (`services/db-backup/README.md`) |
 | **RLS** | Row-Level Security (Postgres/Supabase authorization layer) |
-| **Service-role key** | The Supabase JWT with full DB admin. Never in frontend. |
+| **Service-role key** | The server key with full DB access. Since the legacy JWT keys went off on 2026-10-27 it is a secret key (`sb_secret_...`), one per consumer. Never in frontend. See [security.md](security.md). |
 | **Viktor** | AI coworker in Slack. Different from the Claude agent working in this repo. |
 | **Webhook** | Event push from a source system to an Edge Function |
 
@@ -194,7 +194,6 @@ If you internalize that sentence, everything else is a detail.
 1. **Re-read `CLAUDE.md`.** 80% of my-mistakes are because I forgot a rule.
 2. **Grep the codebase.** Your question is probably answered somewhere — search before asking.
 3. **Check `webhook_events_log`.** If data is missing, this table usually shows why.
-4. **Ask Viktor** in `#viktor-supabase`.
-5. **Ask Fred** directly — he is the final word on architecture.
+4. **Ask Fred** directly, he is the final word on architecture (and decides when to bring Viktor in).
 
 Welcome to the project.

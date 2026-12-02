@@ -2,6 +2,14 @@
 
 *Design, 2026-09-07. Nothing in this document is implemented.*
 
+> **Status 2026-12-02: phases 1 and 2 SHIPPED; phase 3 not done.** The line above is the design-time status.
+> Fred said "build phase 1", then "build phase 2": `2026-09-07_2030_page_slots_phase1.sql` (`derm.page_slots`) and
+> `2026-09-07_2245_page_slots_phase1b.sql` (the DB half phase 2 needed; the Stamp Studio uses slots, see its
+> changelog). Since 2026-10-28 `derm.page_slots` has its own read policy `page_slots_staff_read` (RLS on every app
+> table). **Phase 3 (retire the heuristic) is open** (`decisions-to-build.md`, "Stamp Studio / DERM sheets"): guessed
+> (derived) bands are still a fallback, 2 served documents on ticket-831325 rest on them, and `v_unclaimed_slots` is
+> read by nothing.
+
 **Fred, 2026-09-07:** *"i need to be able to draw the lines, and that's done by a human so they need
 to be approved. Also we shouldn't need to have stamps put first for us to draw the lines, we can just
 draw the lines, which they means they can now become the slots of blocks to put the stamps per

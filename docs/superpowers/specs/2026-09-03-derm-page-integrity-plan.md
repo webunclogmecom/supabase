@@ -3,6 +3,16 @@
 *Written 2026-09-03 evening ET, after Fred's "document this, and design a plan after careful audit of
 what we have and what you found."*
 
+> **Status 2026-12-02 (from the migration names and `decisions-to-build.md`, not re-measured):** "Nothing below is
+> shipped" in section 6 is the 2026-09-03 state. Shipped since: `2026-09-03_2030_record_page_identity_834742` (step 1),
+> `2026-09-03_2040_repair_833049_transposition` (step 2), `2026-09-03_2210_sheet_number_read_on_upload` (step 5, H2),
+> and `2026-09-07_1730_unfreeze_ticket_833049` + `_1830_reseat_three_page2_stamps_833049` (step 6, after Fred). Steps 3
+> (the H1 guard on `stamp_page`) and 4 were not traced here. **Still not built** (the open list in
+> `decisions-to-build.md`, "Stamp Studio / DERM sheets"): the four detectors of section 9 (`PAGE_CARRIES_NO_SCAN`
+> health arm, `v_sheet_page_map_gaps`, the H3 suffix-collision check while `fn_sheet_image_position` still ignores the
+> sheet number, and "is the sheet-number sweep offering anything"); the 10-minute sheet-number job still calls the
+> reader on every run.
+
 ---
 
 ## 1. The problem, in plain terms

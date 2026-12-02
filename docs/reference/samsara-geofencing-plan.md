@@ -5,6 +5,14 @@
 [`samsara-integration-state.md`](samsara-integration-state.md), which is the measured survey this
 rests on. **Nothing here is built yet.***
 
+> **Status 2026-12-02:** Phase 4 (the inbound webhook demoted to a reconciler) shipped on 2026-10-14
+> (`2026-10-14_1100_samsara_place_reconciler.sql`, see Phase 4 below). Phases 0 to 3 (the grain fix, the
+> link namespace, the polygon re-ingest, the Client App editor) are **NOT built**. The plan is now
+> tracked in `docs/decisions-to-build.md` ("Samsara geofencing, two-way with the Client App"): Fred
+> decides to build it or to close it. Since 2026-11-30 the Ops Portal Map shows sites and Samsara places
+> READ-ONLY (`client.map_sites`, `client.map_samsara`); it edits nothing. The counts below are the
+> 2026-08-07 measurements.
+
 ## The ask
 
 Fred: *"what i'd like for now it's the Geolocation + Geofencing to be a two-way pattern with the

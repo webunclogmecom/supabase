@@ -1,6 +1,7 @@
 # ADR 006 — No QuickBooks; Jobber is the payment source of truth
 
 - **Status:** Accepted (2026-04)
+- **Status (2026-12-02):** the decision holds (still no QuickBooks). The Odoo.sh paragraph under Decision is out of date: Odoo.sh was dropped on 2026-07-08 and never took over invoicing, the May 2026 Jobber sunset did not happen, and Jobber remains the invoice and payment source (since 2026-11-14 every Jobber payment and payout is also copied into `public.payments` / `public.payouts`, see [reference/payments-copy.md](../reference/payments-copy.md)).
 - **Deciders:** Fred Zerpa (explicit)
 
 ## Context

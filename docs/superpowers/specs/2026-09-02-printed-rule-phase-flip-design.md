@@ -7,6 +7,14 @@
 **Fred:** *"we need to solve the root cause, so it doesn't happen again."* The hint work stops the
 Studio shouting codes. This is the thing underneath it.
 
+> **Status 2026-12-02: the root-cause fix is still NOT built, and it is tracked.** Option D (hand-record
+> `ticket-834433`) was done the same day (`2026-09-02_0245`), and operator-marked lines were admitted by
+> `2026-09-02_0330` (a `human-v1-` source, built for a faint scan, a different fault; whether it covers option B
+> was not checked here). Options A (one phase test for the app and the server) and C (trim the short end bars,
+> re-check measured pages) are not built, and question 1 in section 8 ("A + B now, C later?") was never answered.
+> Row "Stamp Studio: the printed-rule phase flip" in [`decisions-to-build.md`](../../decisions-to-build.md):
+> Fred decides to build it or to close it.
+
 ---
 
 ## 1. What actually happens

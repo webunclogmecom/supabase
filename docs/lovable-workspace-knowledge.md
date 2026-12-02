@@ -1,5 +1,7 @@
 # UnclogMe — Lovable Workspace Knowledge
 
+> **Repo note (2026-12-02, not part of the pasted text):** this is the repo copy of the Knowledge text pasted into the Lovable workspace (last changed here 2026-06-02). Facts corrected on 2026-12-02: Airtable is fully retired (2026-07-24), `service_configs` was dropped (2026-10-05), `audit.logs` is not readable from a browser (2026-11-23). **Whether this text is still pasted in the Lovable workspace was not checked**; if it is, paste this version; if it is not, this file can be archived. New staff tools now go into the Ops Portal (`ops.unclogme.app`), built by the session named Supabase.
+
 This Knowledge applies to **every project** in this Lovable workspace. Don't override its rules per-project — project-level context can ADD to this, never REPLACE it.
 
 ## The user you're helping
@@ -69,7 +71,7 @@ These break the canonical migration. Don't argue, don't "optimize past them":
 
 ### 6. External-source lookups — first result wins
 
-External sources (DERM bot, Jobber, Samsara, Airtable) are non-deterministic — same query can return different results across runs. **Trust the first successful classification**; don't auto-re-query to "double-check" (you'll overwrite a correct first answer with a noisy second one). Re-verify via a separate manual review, not an automatic re-fetch.
+External sources (DERM bot, Jobber, Samsara) are non-deterministic (Airtable is retired since 2026-07-24: never read or write it), same query can return different results across runs. **Trust the first successful classification**; don't auto-re-query to "double-check" (you'll overwrite a correct first answer with a noisy second one). Re-verify via a separate manual review, not an automatic re-fetch.
 
 ## Canonical entity names — reuse, don't reinvent
 
@@ -89,12 +91,12 @@ If your app needs any of these concepts, **use the exact table name**:
 | DERM waste disposal certificate | `derm_manifests` |
 | Manifest ↔ visit join | `manifest_visits` |
 | Miami-Dade GDO permit (per property) | `gdos` |
-| Per-client subscription config (frequency/type) | `service_configs` |
+| Per-client agreed services (frequency/type) | `v_client_agreement_services` (a view over the Service Agreement jobs, `jobs.frequency_days`; not granted to browsers, apps read it through their own schema's views; the old `service_configs` table was dropped 2026-10-05) |
 | Truck fleet | `vehicles` |
 | Staff | `employees` |
 | Disposal facility lookup | `disposal_facilities` |
 | Client group lookup (parent chains) | `client_groups` |
-| External source IDs (jobber/airtable/samsara) | `entity_source_links` |
+| External source IDs (jobber/samsara; old airtable rows are history) | `entity_source_links` |
 
 If your app needs something **not** on this list, ASK YANNICK FIRST. Cheaper to clarify than to refactor at handoff.
 
@@ -109,7 +111,7 @@ If your app needs something **not** on this list, ASK YANNICK FIRST. Cheaper to 
 | `derm_manifests.manifest_number` | `derm_manifests.white_manifest_number` | derm_manifests |
 | `properties.street_address` | `properties.address` (single-line; city/state/zip are separate columns) | properties |
 | `vehicles.tank_capacity_gallons` | `vehicles.grease_tank_capacity_gallons` (NOT NULL — required) or `vehicles.fuel_tank_capacity_gallons` | vehicles |
-| `service_configs.frequency` (TEXT) | `service_configs.frequency_days` (INTEGER) | service_configs |
+| `service_configs.frequency` (TEXT) | `frequency_days` (INTEGER) on `v_client_agreement_services` (`service_configs` was dropped 2026-10-05) | agreed services |
 | `entity_source_links.source` | `entity_source_links.source_system` | entity_source_links |
 | Truck = person ("Moises did the visit") | Truck is a **vehicle**, not a person. **Moises, Cloggy, David, Goliath are TRUCK names.** Drivers are separate employees. | vehicles vs employees |
 
@@ -135,7 +137,7 @@ Vite + React + TypeScript + Supabase JS · React Router · Tailwind + shadcn/ui 
 
 Pass `global: { headers: { 'X-App-Source': '<your-app-slug>' } }` when you call `createClient`. Without it, audit rows attribute as `'other:<host>'` and we lose accountability. Existing slugs: `derm-tracker`, `field-portal`, `admin-review`, `visit-calendar`. Pick a new stable slug for your app and tell Fred.
 
-For apps that edit canonical, consider surfacing a "Recent changes" panel from `audit.logs` (it records every UPDATE with full before/after JSONB + `app_source` + `changed_by`).
+For apps that edit canonical, a "Recent changes" panel comes from `audit.logs` (it records every write with full before/after JSONB + `app_source`; the person is `jwt_claims->>'email'`, because `changed_by` has never been filled). ⚠ Since 2026-11-23 no browser role can read `audit.logs` directly: ask Fred for a reader (an owner-rights view or a SECURITY DEFINER function), never a grant.
 
 ## The ASK-FIRST rule
 

@@ -1,6 +1,7 @@
 # ADR 007 — Samsara integration is permanent
 
 - **Status:** Accepted (2026-04)
+- **Status (2026-12-02):** the decision holds: Samsara is permanent. The Context's premise did not happen: Odoo.sh was dropped on 2026-07-08 and never took over as CRM, Airtable was fully retired on 2026-07-24 on its own, and Jobber did not sunset (it still feeds the DB through webhooks and a 5-minute poll). So there was no "May 2026 cutover", and the cutover deletion of Jobber link rows described under Implication never ran.
 
 ## Context
 

@@ -2,6 +2,12 @@
 
 **Status:** Proposed · **Date:** 2026-04-27 · **Decider:** Fred Zerpa
 
+**Status (2026-12-02): Part B accepted and built; Part A never built.**
+- **Part B (Jobber delivery):** built. The 5-minute poll runs as pg_cron `jobber-poll-sync` calling the edge function `sync-jobber-poll` (the GitHub `cron_jobber.js` version was retired 2026-10-07, see the update under B2). Real Jobber webhooks now arrive too: the DB is fed by webhooks AND the poll, with drift-reconcile jobs as a further net. Whether the B3 support letter was sent is not recorded here.
+- **Part A (Cloudflare R2):** not built. No R2 bucket, upload script or `r2_url` column exists in this repo (grep, 2026-12-02); only the download script `scripts/migrate/rescue_oversized.js` does. Open for Fred: build it or close it.
+- The Context's "May-2026 sunset" and the "Airtable live sync" comparison are history: no Jobber sunset happened, Odoo.sh was dropped on 2026-07-08 and Airtable was fully retired on 2026-07-24.
+- This file shares the number 009 with [009-unified-photos-architecture.md](009-unified-photos-architecture.md); see the [index](README.md).
+
 ---
 
 ## Context

@@ -2,14 +2,18 @@
 
 Per-source integration details: webhook endpoints, signatures, payloads, registration, and rate limits. Pair this with [architecture.md](architecture.md) for the system-level view.
 
+> **Corrected 2026-12-02.** Live inbound feeds: Jobber (webhooks AND a 5-minute poll), Samsara, and the Fillout (Zite) shift inspection forms (`fillout-inspection`). **Airtable is fully retired since 2026-07-24**; its sections below are kept as history. Odoo.sh was dropped on 2026-07-08 and will not be integrated. The full list of 60 edge functions is in `supabase/functions/`; this table lists the inbound and bot-facing ones.
+
 ---
 
 ## Edge Function inventory
 
 | Function | Endpoint (public) | Source | Target tables | Status |
 |---|---|---|---|---|
-| `webhook-jobber` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/webhook-jobber` | Jobber | clients, client_contacts, jobs, visits, visit_assignments, invoices, quotes, properties, photo_links | Deployed; live delivery intermittent |
-| `webhook-airtable` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/webhook-airtable` | Airtable | service_configs (via Clients), derm_manifests, routes, receivables, inspections | Live (10 automations) |
+| `webhook-jobber` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/webhook-jobber` | Jobber | clients, client_contacts, jobs, visits, visit_assignments, invoices, quotes, properties, photo_links, payments, payouts | Live. Real webhooks arrive (at least once, in groups, in either order; 1,806 deliveries in the 7 days measured 2026-11-04) |
+| `sync-jobber-poll` | (pg_cron `jobber-poll-sync`, every 5 min; not called from outside) | Jobber GraphQL | clients, invoices, jobs, properties, quotes, visits | Live (the GitHub `cron_jobber.js` path was retired 2026-10-07); the backstop for missed or never-sent webhooks, and the only path for what Jobber never webhooks |
+| `fillout-inspection` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/fillout-inspection` | Fillout (Zite) Pre / Post Shift Inspection forms (POST; header `x-fillout-key`, fail-closed; `verify_jwt = false`) | inspections, entity_source_links; photos go through the inbound file queue (`fn_enqueue_inbound_file`, drained by `inbound-file-drain`) | Live on both real forms since 2026-09-23; `public.inspections` is the system of record since 2026-10-05. [reference/fillout-inspection-intake.md](reference/fillout-inspection-intake.md) |
+| `webhook-airtable` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/webhook-airtable` | Airtable | (was: service_configs, derm_manifests, routes, receivables, inspections) | **RETIRED**: Airtable fully retired 2026-07-24; stray events land in `webhook_events_log` as `skipped`. Code kept in the tree |
 | `webhook-samsara` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/webhook-samsara` | Samsara | properties (geofence on clients), employees (drivers), vehicle_telemetry_readings | Deployed; HMAC failing on real events (see runbook §5) |
 | `rpa-derm-queue` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/rpa-derm-queue` | GDO Online Reporting bot (GET; `x-rpa-key`) | reads `v_derm_portal_queue` / `v_derm_portal_dryrun` (code-27 VISITS to report) | Live 2026-07-21; contract in `docs/handoffs/2026-07-21_rpa_bot_reply_to_john.md` |
 | `rpa-derm-result` | `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/rpa-derm-result` | GDO Online Reporting bot (POST; `x-rpa-key`) | derm_portal_submissions (visit-keyed) + `rpa-evidence` bucket (private) | Live 2026-07-21; idempotent on (visit_id, gdo_id, run_id) since 2026-08-31 |
@@ -47,14 +51,20 @@ Shared principle: **never trust a webhook payload without verifying the signatur
 4. Constant-time compare to the header value.
 5. Mismatch → 401 + `webhook_events_log.error_message = 'signature_invalid'`.
 
-### Airtable — static bearer
+### Airtable: static bearer (history: retired 2026-07-24)
 
 1. Source sends `Authorization: Bearer <AIRTABLE_WEBHOOK_TOKEN>` (static shared token).
 2. Edge Function reads `AIRTABLE_WEBHOOK_TOKEN` from secrets.
 3. Exact-match compare.
 4. Mismatch → 401.
 
-Airtable also signs webhooks with HMAC in newer API versions — this project uses the static-bearer pattern because it's simpler and sufficient at current risk level.
+Airtable also signs webhooks with HMAC in newer API versions, this project used the static-bearer pattern because it was simpler and sufficient at the risk level of the time.
+
+### Fillout (Zite): static key header
+
+1. Each form's REST integration sends `x-fillout-key: <FILLOUT_WEBHOOK_KEY>`.
+2. `fillout-inspection` compares it with the `FILLOUT_WEBHOOK_KEY` secret; a missing secret refuses every request (fail-closed).
+3. `verify_jwt = false` is pinned in `config.toml` (Fillout cannot send a Supabase JWT). Details: [reference/fillout-inspection-intake.md](reference/fillout-inspection-intake.md).
 
 ### Samsara — HMAC-SHA256
 
@@ -112,7 +122,7 @@ GraphQL contract notes (critical — all bugs discovered via replay 2026-04-22):
 - `Client.isActive` does not exist — use `isArchived` only.
 - `Visit.assignedTo` → `assignedUsers`. `Invoice.job` → `jobs.nodes[0]`. `InvoiceAmounts.outstanding` → `invoiceBalance`.
 
-### Airtable — record change
+### Airtable: record change (history: retired 2026-07-24)
 
 ```json
 {
@@ -167,11 +177,13 @@ cd C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase
 # Deploy a single function
 supabase functions deploy webhook-jobber --project-ref wbasvhvvismukaqdnouk
 
-# Deploy all three
-for f in webhook-jobber webhook-samsara webhook-airtable; do
+# Deploy the live inbound receivers (webhook-airtable is retired: do not deploy it)
+for f in webhook-jobber webhook-samsara fillout-inspection; do
   supabase functions deploy $f --project-ref wbasvhvvismukaqdnouk
 done
 ```
+
+Respect each function's `verify_jwt` in `supabase/config.toml`; never add `--no-verify-jwt` unless it is already set there.
 
 Each deploy:
 - Bundles TypeScript with Deno
@@ -211,9 +223,9 @@ Webhooks are managed in the Jobber Developer Center → your app → Webhooks. R
   - `Client.isActive` does not exist; use `isArchived` only
   - `Visit.assignedTo` → `assignedUsers`; `Invoice.job` → `jobs.nodes[0]`; `InvoiceAmounts.outstanding` → `invoiceBalance`
 
-### Airtable
+### Airtable (history: retired 2026-07-24, do not register anything)
 
-Airtable webhooks are per-automation. In Airtable → Automations → create trigger "When record matches conditions" → action "Send webhook":
+Airtable webhooks were per-automation. In Airtable → Automations → create trigger "When record matches conditions" → action "Send webhook":
 
 - **URL:** `https://wbasvhvvismukaqdnouk.supabase.co/functions/v1/webhook-airtable`
 - **Headers:** `Authorization: Bearer <AIRTABLE_WEBHOOK_TOKEN>`
@@ -247,7 +259,7 @@ Values as of 2026-04-20. [Source docs linked.](#)
 
 Cost introspection: every Jobber response has `extensions.cost.throttleStatus.{currentlyAvailable, maximumAvailable, restoreRate}`. Monitor with `scripts/sync/lib/jobber.js` logging (see `[budget]` log lines).
 
-### Airtable
+### Airtable (history: retired 2026-07-24)
 
 | Limit | Value |
 |---|---|
@@ -319,7 +331,7 @@ services read Prod directly. **Changing the shape of the tables they read breaks
   (multi-location clients render one permit per location). It format-filters `gdo_number` with
   `^GDO-?\d{3,6}$`, so placeholder strings read as "no permit on file". The `notes` column carries
   prior adjudications the bot surfaces.
-- Migrated off Airtable 2026-07-21 (was the last Airtable reader outside PRE-POST inspections).
+- Migrated off Airtable 2026-07-21 (was the last Airtable reader outside PRE-POST inspections; inspections left Airtable too, for the Fillout forms, and Airtable was fully retired on 2026-07-24).
   Bot-side history: `Slack/GDO Bot/CHANGELOG.md`.
 
 ### GDO Online Reporting bot (Jonathan's RPA, `rpa-derm-queue`/`rpa-derm-result`) — since 2026-07-21
@@ -347,12 +359,12 @@ services read Prod directly. **Changing the shape of the tables they read breaks
 
 ## Future: adding a new source
 
-When we integrate Odoo.sh as a data source (post-May 2026):
+This section was written for Odoo.sh, which was dropped on 2026-07-08 and will not be integrated. The steps hold for any new source (`<source>` below):
 
-1. Add `source_system = 'odoo'` to the `entity_source_links` domain.
-2. Create `supabase/functions/webhook-odoo/` (copy `webhook-jobber` as template).
-3. Define the signature validation scheme with Odoo.sh.
-4. Register the webhook on the Odoo side.
+1. Add `source_system = '<source>'` to the `entity_source_links` domain.
+2. Create `supabase/functions/webhook-<source>/` (copy `webhook-jobber` as template).
+3. Define the signature validation scheme with the source.
+4. Register the webhook on the source's side.
 5. Add one ADR documenting any schema-level change (if any; hopefully none thanks to [ADR 002](decisions/002-entity-source-links.md)).
 
-Pattern to preserve: business tables never get an `odoo_*` column. Odoo's IDs go to `entity_source_links`, same as every other source.
+Pattern to preserve: business tables never get a `<source>_*` column. The source's IDs go to `entity_source_links`, same as every other source.

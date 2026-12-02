@@ -2,6 +2,8 @@
 
 Secrets handling, token lifecycle, access control, and incident response for the Unclogme Supabase database.
 
+> **Corrected 2026-12-02:** Airtable was fully retired on 2026-07-24 and Odoo.sh was dropped on 2026-07-08, so every Airtable or Odoo line below is history. The staff apps live in the Ops Portal (`ops.unclogme.app`) and sign in through Supabase Auth; who may use what is set per app in the HR App (`hr.access_*`, see "Access control (people)").
+
 ---
 
 ## Threat model (what we're protecting against)
@@ -11,7 +13,7 @@ Secrets handling, token lifecycle, access control, and incident response for the
 | Client PII (name, address, phone, email) | Unauthorized read → privacy breach, DERM audit exposure | Service-role key never in frontend; RLS policies; office/field role split |
 | Invoice / A/R data | Unauthorized read or manipulation → financial fraud | Only `dev` group has direct write; payments flow via Jobber, audited |
 | DERM manifest numbers | Forgery or destruction → compliance violation, $500–$3,000 fines × N | Append-only write path; `webhook_events_log` for audit |
-| API tokens (Jobber, Airtable, Samsara) | Token exfil → source-system access | `webhook_tokens` table, service-role-only; never in frontend code |
+| API tokens (Jobber, Samsara, the Fillout inbound key; Airtable until its retirement on 2026-07-24) | Token exfil → source-system access | `webhook_tokens` table, service-role-only; never in frontend code |
 | GitHub PATs | Accidental commit → repo push access | gh keyring auth (not embedded in `.git/config`); PAT scope review |
 | Supabase service-role JWT | Leak → full DB admin | Never in browser; Edge Function secrets only; rotate on any suspicion |
 
@@ -28,8 +30,9 @@ Every secret the project uses, where it lives, and how to rotate.
 | `JOBBER_CLIENT_ID` + `JOBBER_CLIENT_SECRET` | OAuth app identity | `.env` | Jobber Developer Center — regenerate OAuth app |
 | `JOBBER_ACCESS_TOKEN` + `JOBBER_REFRESH_TOKEN` | Jobber API auth (refreshed ~every 60 min) | `webhook_tokens` row `source_system='jobber'` | Run `node scripts/jobber_auth.js` → paste new tokens → UPDATE `webhook_tokens` |
 | `SAMSARA_API_TOKEN` | Samsara REST + webhook registration | `.env` + Edge Function secrets | Samsara dashboard → API tokens → Regenerate |
-| `AIRTABLE_PAT` | Airtable Personal Access Token | `.env` + Edge Function secrets | https://airtable.com/create/tokens |
+| ~~`AIRTABLE_PAT`~~ | ~~Airtable Personal Access Token~~ | **Not used since Airtable was fully retired on 2026-07-24.** Do not rotate it; revoke it at https://airtable.com/create/tokens if it still exists, and remove it from `.env` and the Edge Function secrets. |
 | ~~`FILLOUT_API_KEY`~~ | ~~Fillout REST~~ | **Decommissioned 2026-04-29** — remove from `.env` if still present. |
+| `FILLOUT_WEBHOOK_KEY` | Inbound key the Fillout (Zite) shift inspection forms send as `x-fillout-key` to `fillout-inspection` (fail-closed: missing secret = every request refused) | Edge Function secrets + `Supabase/.env.fillout` (gitignored) | Generate a new value, `supabase secrets set FILLOUT_WEBHOOK_KEY=...`, then update the header in BOTH forms' REST integration and republish them. See [reference/fillout-inspection-intake.md](reference/fillout-inspection-intake.md) |
 | `SLACK_WEBHOOK_URL` | Slack incident alerts | `.env` + Edge Function secrets | Slack admin → Incoming Webhooks |
 | GitHub PAT (user-level) | `gh` CLI + git push | Windows Credential Manager / macOS Keychain (via `gh auth login`) | https://github.com/settings/tokens |
 | `edge_invoke_service_key` / `jobber_push_service_key` | service_role bearer used by pg_cron/trigger functions to invoke Edge Functions | **Supabase Vault** (`vault.decrypted_secrets`), read inside SECDEF fns | Rotates with the service_role key; update the Vault rows, not any cron command. Currently the SAME value under two names. |
@@ -50,7 +53,7 @@ Every secret the project uses, where it lives, and how to rotate.
    - `public.properties` — `properties_anon_update_manhole_authn` is `UPDATE TO authenticated USING(true) WITH CHECK(true)`; table-level UPDATE for `authenticated` is **none**; the only column grants are `grease_trap_manhole_count` + `sample_port_count`, which is **exactly** what the apps have ever written (15 writes / 10 properties and 3 / 3, across 11 distinct properties of 817).
    - `public.visits` — `visits_app_update_authn` is `USING (deleted_at IS NULL)`, i.e. every live row. What actually keeps `authenticated` out of `visit_status`/`completed_at` is the **column grant**, not the policy, so the Phase-3 RPC-only lock rests on the grant alone.
    ⚠ **Do not "fix" these by narrowing the policy** — there is no row predicate that scopes a column, and `USING(true)` is arguably *correct* on `properties` because there is no tenancy among staff (any staff user editing any client's property is intended). The clean end state is to move the writes to a SECDEF RPC, drop the column grants, then drop the policy, so there is nothing left for a future grant to ride on. That changes the consuming app, so it is a scoped task with app impact, never folded into unrelated work.
-   ⚠ And see `STAGED_2026-06-15c_..._DO-NOT-APPLY-YET.sql`: it would `CREATE POLICY ... ON public.visits FOR UPDATE TO authenticated USING (true)`, adding a third instance. It must stay unapplied.
+   ⚠ And see `STAGED_2026-06-15c_..._DO-NOT-APPLY-YET.sql` (in `docs/_archive/migrations/` since 2026-12-02): it would `CREATE POLICY ... ON public.visits FOR UPDATE TO authenticated USING (true)`, adding a third instance. It must stay unapplied.
    This is the concrete form of `CLAUDE.md`'s "a grant and a policy can disagree, never let the grant be the only thing holding the line."
 10. **This repo is public: no password, token, real lock box / gate / access code, or client-data file goes in it (2026-10-05).** Use a placeholder that does not name the client (`REDACTED-A`, `REDACTED-B`, or `<a client's lock box code>`; naming the client next to a removed value labels the public history, as `d11a7cd` did) or invented 112-YA values; client data and PDFs are git-ignored and their copies live in the workspace-level `backups/`. A removed value stays in git history, so a published password is fixed only by switching the login off or rotating it. Record: `docs/audits/2026-10-05_public_repo_security_cleanup.md`.
 
@@ -73,7 +76,8 @@ Every 90 days, rotate:
   old). The legacy `SUPABASE_SERVICE_ROLE_KEY` cannot be rotated, only disabled (see the inventory row above)
 - `SUPABASE_PAT` (https://supabase.com/dashboard/account/tokens)
 - `SAMSARA_API_TOKEN` (Samsara dashboard → API tokens)
-- `AIRTABLE_PAT` (https://airtable.com/create/tokens)
+- `FILLOUT_WEBHOOK_KEY` (see the inventory row)
+- (`AIRTABLE_PAT` was on this list until Airtable was retired on 2026-07-24; it is no longer used)
 - GitHub PATs used by humans (review scopes — `repo`, `workflow`, `read:org` is the default minimal set)
 
 After rotating a secret used by an Edge Function:
@@ -169,6 +173,8 @@ Extends the close to the ENTIRE legacy anon direct-DB write/exec surface (left f
 
 **Verified:** `authenticated` has EXECUTE + write policy/grant on every target (real-JWT positive check: `get_record_history`/`audit_pack` execute for authenticated); `scripts/probes/rls_verify_anon_surface.js` with the raw anon key → **44/44** (every revoked RPC + table write + the `v_visits_live` bypass blocked; FP read intact). After-state: anon-writable relations **27→0**; anon-executable non-trigger RPCs down to the 11-item keep set. Backup `backups/2026-07-12_anon_surface_audit_before.json`; rollback = re-`GRANT` + re-`CREATE POLICY`.
 
+> **History (2026-04 plan, noted 2026-12-02):** the rest of this subsection was written for Odoo.sh landing in May 2026. Odoo.sh was dropped on 2026-07-08 and never connected; the `odoo_readonly` role below was a plan, not something that exists. The Lovable staff apps did land, as `authenticated` behind Supabase Auth, the per-app access rules and the request gate `public.fn_request_gate` (Supabase `CLAUDE.md`), with RLS on every app table since 2026-10-28 (above). An outside reader today gets its own `sb_secret_` key or a view granted to `service_role` (Viktor's `public.v_frozen_leads` is the pattern), never a new database login.
+
 **When end-user clients land** (Odoo.sh, Lovable-style apps), add explicit `CREATE POLICY` clauses on the tables they need to read. The pattern:
 
 ```sql
@@ -203,7 +209,8 @@ Each Edge Function validates the incoming request's authenticity before touching
 | Source | Validation method | Secret source |
 |---|---|---|
 | Jobber | HMAC-SHA256 of request body with shared secret, compared to `X-Jobber-Hmac-Sha256` header | Jobber app settings + Edge Function secret |
-| Airtable | Static bearer token in request header, compared to expected value | Airtable automation + Edge Function secret |
+| Airtable (retired 2026-07-24, history) | Static bearer token in request header, compared to expected value | Airtable automation + Edge Function secret |
+| Fillout (Zite) forms | Static key in the `x-fillout-key` header, compared to `FILLOUT_WEBHOOK_KEY`; fail-closed | Each form's REST integration + Edge Function secret |
 | Samsara | HMAC-SHA256 of request body with shared secret, compared to `X-Samsara-Signature` header | Samsara webhook config + Edge Function secret |
 
 Details in [docs/integration.md](integration.md#webhook-signature-validation).
@@ -216,13 +223,17 @@ Details in [docs/integration.md](integration.md#webhook-signature-validation).
 
 Defined in `docs/company.md` — repeated here with enforcement details.
 
+**Today (corrected 2026-12-02):** the staff apps (in the Ops Portal, `ops.unclogme.app`) sign in through Supabase Auth, and staff = a company address or the email of exactly one Active employee (`public.fn_is_staff_email`). What each person may do is stored per app (`hr.access_apps`, `hr.access_group_defaults`, `hr.access_overrides`; groups Admin, Office, Field) and set by admins in the HR App. The database enforces it: write functions call `hr.fn_check_app` / `hr.fn_require_app`, every PostgREST request passes `public.fn_request_gate` (a signed-in person with View in no app is refused), and Storage passes `storage_access_gate`. The `access_level` value `dev` was retired on 2026-08-31 (now `admin`). Full rules: the Supabase `CLAUDE.md` (Prod and HR schema notes) and `docs/runbooks/access-undo.md`.
+
+The table below is the April 2026 policy, kept as history:
+
 | Group | Members | Can do | Cannot do |
 |---|---|---|---|
 | **dev** | Fred, Yan | Everything | — |
 | **office** | Aaron, Diego | Read all; create clients, visits, invoices; edit scheduling | Delete core data; rotate secrets; deploy Edge Functions |
 | **field** | Technicians | Submit visit updates, incident reports, photos via apps | Read financial, payment, or client account data |
 
-Enforcement today: access is managed at the *tool* level (Airtable permissions, Jobber roles, Fillout form scopes). Once Odoo.sh replaces Jobber + Airtable, access is managed in Odoo + RLS on this database.
+Enforcement in April 2026: access was managed at the *tool* level (Airtable permissions, Jobber roles, Fillout form scopes), with Odoo.sh planned to take over. Airtable is retired (2026-07-24) and Odoo.sh was dropped (2026-07-08); access is now enforced in this database as described above.
 
 **Database logins for people:** none. `yannick_readonly` was switched off on 2026-10-05 (NOLOGIN, NOBYPASSRLS, no password; `docs/migrations/2026-10-05_1425_yannick_readonly_login_off.sql`) after its password was found in this public repo. If Yannick needs to read data again, Fred chose a staff app login, not a database password.
 
@@ -299,7 +310,7 @@ check (no visit or manifest id), so no DERM sheet number is taken and no PDF is 
 
 **Webhook flood (possible DDoS or source-system misconfiguration):**
 1. Check `webhook_events_log` count per minute.
-2. If spike is from one `source_system`, contact the source's support (Jobber / Airtable / Samsara).
+2. If spike is from one `source_system`, contact the source's support (Jobber / Samsara / Fillout).
 3. Temporarily disable the Edge Function via the dashboard if needed — source systems will buffer webhooks and retry.
 
 ---
@@ -307,7 +318,7 @@ check (no visit or manifest id), so no DERM sheet number is taken and no PDF is 
 ## What's missing (roadmap for "big tech company" posture)
 
 - [x] RLS enabled on every public table (2026-04-25 / commit `7cc73bb`).
-- [ ] Explicit RLS policies on tables that end-user clients (Odoo.sh / Lovable) need to read — add when those integrations land in May 2026.
+- [x] Explicit RLS policies on tables that end-user clients read. The Lovable apps landed (Odoo.sh was dropped 2026-07-08): RLS is on for every app table since 2026-10-28, a direct app read gets its policy in the same migration, and most reads go through owner-rights views and SECURITY DEFINER functions behind the access rules.
 - [ ] Automated secret rotation (currently manual, quarterly).
 - [ ] SOC 2 audit posture (not needed at current scale, re-evaluate at $2M revenue).
 - [ ] Per-Edge-Function service accounts (currently all share `service_role`).

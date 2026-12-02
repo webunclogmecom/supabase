@@ -1,6 +1,14 @@
 # Architecture
 
-**Version:** v2. **Last full review (historical):** 2026-04-29 (post-repop / source-of-truth canonicalization). This document combines current code notes with historical design records. See the [README](../README.md) for current integration status.
+**Version:** v2. **Last full review (historical):** 2026-04-29 (post-repop / source-of-truth canonicalization). **Stale facts corrected 2026-12-02** (Airtable, Odoo.sh, Fillout, the Jobber feed). This document combines current code notes with historical design records. See the [README](../README.md) for current integration status.
+
+> **Current state (2026-12-02), read this before any "historical" section below:**
+> - **Jobber** feeds the DB through real webhooks (`webhook-jobber`) AND a 5-minute poll (`sync-jobber-poll`), with drift-reconcile jobs as a safety net. Jobber is still live: neither the May 2026 sunset nor the later "~Aug-Sep 2026" expectation happened.
+> - **Samsara** is permanent ([ADR 007](decisions/007-samsara-permanent.md)).
+> - **Fillout (Zite)** is a LIVE feed: the drivers' pre/post shift inspection forms post to the `fillout-inspection` edge function into `public.inspections`, the system of record since 2026-10-05 (Fred).
+> - **Airtable is FULLY RETIRED since 2026-07-24**: no feed, never a source. `webhook-airtable` stays in the source tree as retired code.
+> - **Odoo.sh was DROPPED on 2026-07-08.** Client management moved to the in-house Client App, now inside the Ops Portal at `ops.unclogme.app/clients`.
+> - **The staff apps live in the Ops Portal** (`ops.unclogme.app`); their old hosts get bug fixes only.
 
 ---
 
@@ -33,6 +41,8 @@ Jobber webhooks, five-minute polling, and reconciliation jobs feed the Supabase 
                             └────────────────────┘
 ```
 
+The Airtable lane in this drawing is history: `webhook-airtable` stopped being a feed when Airtable was fully retired on 2026-07-24. Today the live inbound lanes are `webhook-jobber` (plus the 5-minute `sync-jobber-poll`), `webhook-samsara` and `fillout-inspection`.
+
 The original design described this five-step pattern. Handler behavior varies by source:
 
 1. **Validate webhook signature** (source-specific HMAC / bearer / query secret)
@@ -47,9 +57,9 @@ The [shared webhook logger](../supabase/functions/_shared/responses.ts) attempts
 
 ## Historical source-system notes
 
-This section records earlier integration decisions and point-in-time details. See the [README](../README.md) for current source ownership and scheduling.
+This section records earlier integration decisions and point-in-time details. See the [README](../README.md) for current source ownership and scheduling. The Airtable lines in the box below are history: Airtable was fully retired on 2026-07-24, and the inspections it held come from the Fillout forms through `fillout-inspection` (the DB is the system of record since 2026-10-05).
 
-> **Trust hierarchy** (revised 2026-04-29 — see [ADR 011](decisions/011-source-of-truth-canonicalization-2026-04-29.md)):
+> **Trust hierarchy as of 2026-04-29** (see [ADR 011](decisions/011-source-of-truth-canonicalization-2026-04-29.md)):
 > - **Jobber + Samsara = 100% canonical.** Every overlapping field, Jobber/Samsara wins.
 > - **Airtable = 100% trusted ONLY for `derm_manifests` + `inspections` (PRE-POST table).**
 > - **Airtable = best-effort enrichment** (because no alternative source exists) for: `service_configs` (frequencies, prices, GDO permits), client contacts, property zone/access fields.
@@ -59,8 +69,8 @@ This section records earlier integration decisions and point-in-time details. Se
 
 - **API:** GraphQL, OAuth 2.0
 - **Endpoint:** `https://api.getjobber.com/api/graphql`
-- **Receiver:** `supabase/functions/webhook-jobber/index.ts`
-- **Sunset:** May 2026 — replaced by Odoo.sh CRM
+- **Receivers:** `supabase/functions/webhook-jobber/index.ts` (webhooks) and `supabase/functions/sync-jobber-poll/index.ts` (pg_cron every 5 minutes), plus the drift-reconcile functions
+- **Sunset:** has not happened; Jobber is still live (2026-12-02). The May 2026 plan to replace Jobber with Odoo.sh was dropped on 2026-07-08; client management moved to the in-house Client App (now `ops.unclogme.app/clients`)
 - **Owns:** clients (identity, name, address, contacts), properties, jobs, visits, invoices, line_items, quotes, notes/photos, employees (office/admin via Jobber users), payment status
 - **Webhook events consumed:** `CLIENT_CREATE/UPDATE/DESTROY`, `JOB_*`, `VISIT_*`, `INVOICE_*`, `QUOTE_*`, `PROPERTY_*`
 - **Rate limits:** 2,500 req / 5 min (DDoS), plus a 10,000-point GraphQL query-cost budget restored at 500/sec. [Details ›](integration.md#jobber-rate-limits)
@@ -71,18 +81,20 @@ This section records earlier integration decisions and point-in-time details. Se
 - **Endpoint:** `https://api.samsara.com`
 - **Receivers:**
   - Webhook (`supabase/functions/webhook-samsara/index.ts`) — receives address/driver/alert events. 6 webhook subscriptions registered, 296+ events processed.
-  - Polling cron (`scripts/sync/cron_samsara_telemetry.js`, `.github/workflows/samsara-poll.yml`) — pulls `/fleet/vehicles/stats?types=engineStates,fuelPercents,obdOdometerMeters,gps` every 10 minutes. Vehicle stats are NOT available via webhook on Samsara's side (polling is the only mechanism).
+  - Polling cron (`scripts/sync/cron_samsara_telemetry.js`, `.github/workflows/samsara-poll.yml`), pulls `/fleet/vehicles/stats?types=engineStates,fuelPercents,obdOdometerMeters,gps` on a `*/10` cron. Vehicle stats are NOT available via webhook on Samsara's side (polling is the only mechanism). ⚠ GitHub timed jobs have run only every 4 to 8 hours since 2026-08-27, whatever their cron says, so this data is hours stale until the job moves off GitHub ([reference/scheduled-jobs.md](reference/scheduled-jobs.md)). Samsara GPS and tank readings are not affected: they run on Railway every 5 minutes.
 - **Sunset:** Never — Samsara is permanent ([ADR 007](decisions/007-samsara-permanent.md))
 - **Owns:** vehicles, drivers (field staff), GPS/telemetry (`vehicle_telemetry_readings`), geofences, harsh events, DVIR submissions
 - **Telemetry table** (`vehicle_telemetry_readings`): one row per vehicle per cron fire. Columns include `fuel_percent`, `engine_state`, `odometer_meters`, `engine_hours_seconds`, `latitude`, `longitude`, `speed_meters_per_sec`, `heading_degrees`, `recorded_at`. Idempotent on `(vehicle_id, recorded_at)`. ~30MB/year at 10-min cadence × 3 vehicles. Started collecting 2026-04-30 to accumulate history before fuel/water-burn modeling begins.
 - **Rate limits:** 150 req/sec per token, 200 req/sec per org, plus per-endpoint caps (e.g. `/fleet/hos/logs` = 30/sec)
 
-### Airtable — DERM + PRE-POST inspections (100% trusted), service configs (best-effort)
+### Airtable: FULLY RETIRED 2026-07-24 (history below)
+
+Everything in this subsection describes the time before the retirement. Do not read, write or reference Airtable today. DERM manifests are written by the DERM Tracker (severed from Airtable in code 2026-07-21), shift inspections come from the Fillout forms (next subsection), and `service_configs` was dropped (the agreement job is the truth).
 
 - **API:** REST
 - **Endpoint:** `https://api.airtable.com/v0/`
-- **Receiver:** `supabase/functions/webhook-airtable/index.ts`
-- **Sunset:** May 2026 — replaced by Odoo.sh
+- **Receiver (retired):** `supabase/functions/webhook-airtable/index.ts`
+- **Sunset:** retired 2026-07-24 (the planned Odoo.sh replacement was dropped 2026-07-08)
 - **Owns (100% trusted)**: `derm_manifests` (white/yellow manifest numbers, dump dates), `inspections` (PRE-POST insptection table — driver, truck, sludge/water levels, gas, valve, issues)
 - **Best-effort enrichment** (used because no alternative source): `service_configs` (Pumping/Cleaning/Warranty-of-Drainage frequencies, prices, GDO permit numbers + expirations, equipment size), `client_contacts` (Operation/Accounting/City contact roles), `properties` (zone, access hours/days, county)
 - **Never trusted over Jobber/Samsara**: identity fields, addresses, money, employees, route assignments, payment status
@@ -95,9 +107,11 @@ This section records earlier integration decisions and point-in-time details. Se
 
 Yannick's normal entry range: 10–180 days. Anything > 180d is an Airtable data error that should be flagged for review (not patched in DB — fix in the source).
 
-### Fillout — DROPPED 2026-04-29
+### Fillout (Zite): LIVE for shift inspections
 
-Inspection ingestion migrated to Airtable's PRE-POST table; expense ingestion dropped (Ramp owns expenses). All `pullFillout`, `cache.fillout`, `_fillout_name`, `employeeByFilloutName` references removed from `populate.js`. The Edge Function for Fillout (if any was wired) is no longer referenced.
+The drivers' Pre and Post Shift Inspection forms post straight to the `fillout-inspection` edge function, which writes `public.inspections` (both real forms since 2026-09-23; the DB is the system of record since 2026-10-05, Fred). The Airtable history was imported once on 2026-09-23. Read [reference/fillout-inspection-intake.md](reference/fillout-inspection-intake.md) before touching it.
+
+History: on 2026-04-29 Fillout was dropped as a source (inspection ingestion went to Airtable's PRE-POST table; expense ingestion dropped, Ramp owns expenses) and the `pullFillout`, `cache.fillout`, `_fillout_name`, `employeeByFilloutName` references were removed from `populate.js`.
 
 ### Service type vocabulary (rewritten 2026-08-03)
 
@@ -111,6 +125,8 @@ are now **rejected** by both CHECK constraints (`23514`).
 | `Warranty of Drainage` | The warranty subscription | same |
 | `Unclogging`, `Camera Inspection`, `Dye Test`, `Assessment`, `Labor`, `Parts`, `Labor BUS`, `Dump Offload` | The rest of the catalogue taxonomy | `visits`, `service_line_items` — **NOT** `service_configs` |
 | `NULL` | Not derivable — the honest value, never "default to Pumping" | `visits` only (206 rows) |
+
+(`service_configs` was dropped on 2026-10-05, `2026-10-05_0623_drop_service_configs.sql`; the agreed services now come from the agreement job through `public.v_client_agreement_services`. The `service_configs` cells above are history.)
 
 ⚠ **The old version of this table was wrong even before the rename.** It listed `AUX`, `SUMP`,
 `GREY_WATER`, `WARRANTY`, `HYDROJET`, `CAMERA` and `EMERGENCY` — **none of which ever had a single
@@ -175,7 +191,7 @@ See examples in [docs/schema.md#entity_source_links](schema.md#entity_source_lin
 
 ## Historical integration timeline
 
-This records the proposed May 2026 migration. See the [README](../README.md) for the current source list.
+This records the proposed May 2026 migration, which did not happen as drawn: Odoo.sh was dropped on 2026-07-08 and Airtable was fully retired on 2026-07-24. The table after the drawing gives the status as of 2026-12-02. See the [README](../README.md) for the current source list.
 
 ```
                      ┌─────── webhooks active ───────┐
@@ -194,13 +210,13 @@ This records the proposed May 2026 migration. See the [README](../README.md) for
                                              ▼
 ```
 
-| Source | Status | Target |
+| Source | Status (2026-12-02) | Target |
 |---|---|---|
-| Jobber | Active via webhook + polling | Sunset May 2026 |
-| Airtable | Active via webhook (10 automations) | Sunset May 2026 — except PRE-POST inspections (keeps running) |
-| Samsara | Active via webhook + 10-min polling | Permanent |
-| ~~Fillout~~ | **Dropped 2026-04-29** | Inspections moved to Airtable PRE-POST |
-| Odoo.sh | Reads from this DB | Live May 2026 |
+| Jobber | Active via webhooks + 5-minute poll + drift-reconcile jobs | Still live; the planned sunsets did not happen |
+| Airtable | **Fully retired 2026-07-24** (no feed, never a source) | Done |
+| Samsara | Active via webhook + polling (GPS and tank readings on Railway every 5 minutes) | Permanent |
+| Fillout (Zite) | **Live**: shift inspection forms into `fillout-inspection` | Ongoing |
+| Odoo.sh | **Dropped 2026-07-08**, never went live | Replaced by the in-house Client App (`ops.unclogme.app/clients`) |
 
 Full cutover plan: [docs/_archive/migration-plan.md](_archive/migration-plan.md).
 

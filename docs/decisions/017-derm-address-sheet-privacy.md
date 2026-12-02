@@ -135,3 +135,7 @@ needs to see the full sheet. Option 2's boolean flag is the cheaper interim.
 - Live state pre-fix: `docs/migrations/2026-05-25f_customer_views_public_id.sql`
 - Reproduce probe: `docs/gdo-phase-2-2026-05-25/probes/121_verify_work_orders_leak.mjs`
 - Apply + verify probe: `docs/gdo-phase-2-2026-05-25/probes/122_apply_work_orders_gate.mjs`
+
+## Corrections (2026-12-02)
+
+- The two probe paths above no longer exist. The folder moved to `docs/audits/2026-05-25-gdo-phase-2/` (commit `9c074da`), and its generated probes, these two included, left the repo on 2026-12-02 (commit `1af3c9a`, client data taken out of the public repo). They are readable only in git history: `git show 9c074da:docs/audits/2026-05-25-gdo-phase-2/probes/121_verify_work_orders_leak.mjs`. The migrations listed above are the record of what shipped.

@@ -3,6 +3,22 @@
 *Written 2026-07-29, corrected twice the same evening as the measurement got sharper. Read this before
 you name a new migration.*
 
+> **Status 2026-12-02 (re-measured by file name only).** The headline below counts the directory as it was on
+> 2026-07-29 (459 files). Today it holds **1,646 `.sql` files, 994 of them on the time prefix** `YYYY-MM-DD_HHMM_`.
+> - **The time prefix collides too, so check before you name.** 21 `date_HHMM` prefixes are shared by two unrelated
+>   migrations from different sessions (e.g. `2026-11-03_2039_leads_label_mask_and_quiet_load.sql` and
+>   `2026-11-03_2039_route_line27_alerts.sql`). Another 48 shared prefixes are a migration with its own rollback or
+>   PROOF file, which is fine. Run `ls docs/migrations | grep '<date>_<HHMM>'` first; if it is taken, use the next minute.
+> - **Rollbacks** sit beside their migration as `YYYY-MM-DD_rollback_<name>.sql` (or `<date>_<HHMM>_<name>_rollback.sql`);
+>   they are run only to undo, never as part of a replay.
+> - **Do-not-apply files, current list:** `2026-07-29f_storage_privatise_STAGED.sql` (still here), and
+>   `STAGED_2026-06-15c_auth_revoke_anon_write_DO-NOT-APPLY-YET.sql`, moved to `docs/_archive/migrations/` on
+>   2026-12-02. Two kinds of file look staged and are not: `2026-07-28r`, `_28s` and `_28u` still say "STAGED, NOT
+>   APPLIED" in their headers but were applied (recorded by `2026-07-29e_policy_cleanup_anon.sql`); and a
+>   `*_PROOF.sql` file is a rehearsal that ends in ROLLBACK. `2026-09-24_1600_derm_visits_grey_water_pumping.sql` was
+>   never applied as written: `2026-09-24_1615` is the live rule. As the last paragraph of the marker section says, the
+>   DB is the record of what is applied, not a filename or a header.
+
 > **⚠ HEADLINE, and it is bigger than either of the first two passes said:
 > 266 of 459 migration files (58%) do NOT have a unique prefix.**
 >
@@ -124,7 +140,7 @@ Found while reconciling the counts above (@Supabase 2). Two migrations in this d
 be applied, and they are marked in **two different places**:
 
 ```
-STAGED_2026-06-15c_auth_revoke_anon_write_DO-NOT-APPLY-YET.sql   <- marker as PREFIX
+STAGED_2026-06-15c_auth_revoke_anon_write_DO-NOT-APPLY-YET.sql   <- marker as PREFIX (in docs/_archive/migrations/ since 2026-12-02)
 2026-07-29f_storage_privatise_STAGED.sql                          <- marker as SUFFIX
 ```
 

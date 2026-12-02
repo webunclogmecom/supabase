@@ -1,22 +1,22 @@
 # Database Schema Reference
 
-**Supabase project:** `wbasvhvvismukaqdnouk` · **Version:** v2 · **Last reviewed:** 2026-04-30 (post-repop + post-cleanup)
+**Supabase project:** `wbasvhvvismukaqdnouk` · **Version:** v2 · **Last full review:** 2026-04-30 (post-repop + post-cleanup). **Source facts corrected 2026-12-02** (Airtable retired, Fillout live, `service_configs` dropped, anon reads nothing); the table count and the row counts were NOT re-measured, so read the catalogue for those. Sections added after April (employees, hr, permits, leads, RLS) carry their own dates.
 
-Full DDL lives in [`../schema/v2_schema.sql`](../schema/v2_schema.sql). Migrations that have shipped since the baseline live in [`../scripts/migrations/`](../scripts/migrations/). This doc is the human-readable column reference — authoritative for column names, types, and intent.
+Full DDL lives in [`../schema/v2_schema.sql`](../schema/v2_schema.sql). The early migrations after the baseline live in [`../scripts/migrations/`](../scripts/migrations/); every migration since 2026-05-14 lives in [`migrations/`](migrations/) (naming: [migrations/NAMING.md](migrations/NAMING.md)). This doc is the human-readable column reference, authoritative for column names, types, and intent.
 
-- **25 tables** — 20 business + 5 system/ops (5 dormant tables DROPPED on 2026-04-30 — see "Dropped tables" section)
-- **7 views**
+- **25 tables at the 2026-04-30 review**, 20 business + 5 system/ops (5 dormant tables DROPPED on 2026-04-30, see "Dropped tables" section). Many tables and schemas were added since (`derm`, `ops`, `client`, `customer`, `hr`, `leads`): enumerate them from `pg_class`, not from this line.
+- **7 public views at that review** (see "Views" below for the other schemas)
 - **Normalization:** 2NF baseline, 3NF enforced (see [ADR 005](decisions/005-3nf-standing-check.md) + [ADR 010](decisions/010-drop-stored-derived-columns.md))
 - **Cross-system ID tracking:** `entity_source_links` only. No source-prefixed columns anywhere.
 - **Photos:** unified `photos` + polymorphic `photo_links` (see [ADR 009](decisions/009-unified-photos-architecture.md))
-- **Source-of-truth trust hierarchy:** Jobber + Samsara = 100% canonical. Airtable trusted ONLY for `derm_manifests` + `inspections` (PRE-POST). See [ADR 011](decisions/011-source-of-truth-canonicalization-2026-04-29.md).
+- **Source-of-truth trust hierarchy:** Jobber + Samsara = 100% canonical. **Airtable is FULLY RETIRED since 2026-07-24** (no feed, never a source): `derm_manifests` are written by the DERM Tracker, and `inspections` come from the drivers' Fillout (Zite) forms through the `fillout-inspection` edge function (the DB is the system of record since 2026-10-05). [ADR 011](decisions/011-source-of-truth-canonicalization-2026-04-29.md) is the April decision.
 - **Row-level security (2026-10-28):** every table in `public`, `derm`, `ops`, `client`, `customer`, `hr` has RLS on, and
   the event trigger `rls_auto_enable` turns it on for every table created there (`2026-10-28_1804`, Trello FFSF71BI). A
   signed-in browser reading a table DIRECTLY gets 0 rows until a policy exists; views and SECURITY DEFINER functions owned
   by `postgres` are unaffected. See [security.md](security.md#row-level-security-rls).
-- **Telemetry:** `vehicle_telemetry_readings` extended 2026-04-30 with `latitude`, `longitude`, `speed_meters_per_sec`, `heading_degrees` columns + UNIQUE constraint on `(vehicle_id, recorded_at)`. Polling cron writes one row per vehicle per 10 min.
+- **Telemetry:** `vehicle_telemetry_readings` extended 2026-04-30 with `latitude`, `longitude`, `speed_meters_per_sec`, `heading_degrees` columns + UNIQUE constraint on `(vehicle_id, recorded_at)`. Polling cron (`samsara-poll.yml`, GitHub, `*/10`) writes one row per vehicle per run; ⚠ GitHub timed jobs have run only every 4 to 8 hours since 2026-08-27, so expect gaps of hours ([reference/scheduled-jobs.md](reference/scheduled-jobs.md)).
 
-> **Row counts in this doc may be stale.** Full wipe + repop ran 2026-04-29. Current counts: clients=441, properties=451, jobs=518, invoices=1665, line_items=565, quotes=166, visits=3888 (1807 Jobber-canonical, 377 AT-merged, 2081 AT-only historical), visit_assignments=1830, inspections=242, derm_manifests=958, manifest_visits=819, employees=32, vehicles=4, service_configs=204, vehicle_telemetry_readings growing via 10-min cron. Notes/photos re-migrating in background.
+> **Row counts in this doc may be stale.** Full wipe + repop ran 2026-04-29. Counts right after it (not today's): clients=441, properties=451, jobs=518, invoices=1665, line_items=565, quotes=166, visits=3888 (1807 Jobber-canonical, 377 AT-merged, 2081 AT-only historical), visit_assignments=1830, inspections=242, derm_manifests=958, manifest_visits=819, employees=32, vehicles=4, service_configs=204, vehicle_telemetry_readings growing via 10-min cron. Notes/photos re-migrating in background.
 
 ---
 
@@ -34,6 +34,8 @@ These tables are no longer in the database. See [ADR 011](decisions/011-source-o
 ---
 
 ## Relationship map
+
+The drawing is the 2026-04-30 core. Since then `service_configs` was dropped (2026-10-05) and `routes`, `route_stops`, `receivables`, `leads`, `expenses` were dropped (2026-04-30, the section above), so their lines are history.
 
 ```
 clients (PK)
@@ -243,9 +245,8 @@ One row per `(client_id, service_type)`. Replaces the flat `gt_*` / `cl_*` / `wd
 > ```
 > Full spec, including the `service_kind` name collision: [reference/service-type-vocabulary.md](reference/service-type-vocabulary.md)
 
-**Frequency normalization at sync time:**
-- GT / CL frequency from Airtable (MONTHS) × 30 → days
-- WD frequency from Airtable → already DAYS, pass through
+**Frequency normalization at sync time (history):**
+- Airtable stored DAYS for GT, CL and WD alike, passed through. (An older version of this note said GT / CL were MONTHS x 30; that was wrong and was corrected 2026-04-30, see [architecture.md](architecture.md).)
 
 **Derived fields (computed in views, not stored — [ADR 010](decisions/010-drop-stored-derived-columns.md)):**
 - `next_visit` = `last_visit + (frequency_days days)` — in `clients_due_service`, `client_services_flat`, `ops.v_service_due`
@@ -524,7 +525,7 @@ One photo can attach to many entities with different roles.
 
 Enforced in app layer; not a DB CHECK constraint (vocabulary may evolve).
 
-### `expenses` — 111 rows
+### `expenses`: DROPPED 2026-04-30 (history; see "Dropped tables")
 
 | Column | Type | Notes |
 |---|---|---|
@@ -566,7 +567,7 @@ Enforced in app layer; not a DB CHECK constraint (vocabulary may evolve).
 
 **PK:** `(manifest_id, visit_id)` composite — true M:N. One manifest can cover multiple stops on the same dump trip.
 
-### `routes` — 135 rows
+### `routes`: DROPPED 2026-04-30 (history; see "Dropped tables")
 
 | Column | Type | Notes |
 |---|---|---|
@@ -581,7 +582,7 @@ Enforced in app layer; not a DB CHECK constraint (vocabulary may evolve).
 | notes | TEXT | |
 | created_at, updated_at | TIMESTAMPTZ | |
 
-### `route_stops` — 134 rows
+### `route_stops`: DROPPED 2026-04-30 (history; see "Dropped tables")
 
 | Column | Type | Notes |
 |---|---|---|
@@ -595,7 +596,7 @@ Enforced in app layer; not a DB CHECK constraint (vocabulary may evolve).
 | status | TEXT | |
 | created_at | TIMESTAMPTZ | |
 
-### `receivables` — 45 rows
+### `receivables`: DROPPED 2026-04-30 (history; see "Dropped tables")
 
 | Column | Type | Notes |
 |---|---|---|
@@ -648,7 +649,7 @@ THE cross-system ID tracking table. Replaces ALL source-prefixed columns. See [A
 | id | BIGSERIAL PK | |
 | entity_type | TEXT | `client`, `property`, `job`, `visit`, `invoice`, `quote`, `employee`, `vehicle`, … |
 | entity_id | BIGINT | FK to the entity's id (not enforced — polymorphic) |
-| source_system | TEXT | `jobber`, `airtable`, `samsara`, `fillout` |
+| source_system | TEXT | `jobber`, `airtable`, `samsara`, `fillout` (and `bsi` for `source_record` rows, below). `airtable` rows are frozen history (Airtable retired 2026-07-24); read the CHECK for the current list |
 | source_id | TEXT | The ID in the source system |
 | source_name | TEXT | Human-readable name from source (debugging) |
 | match_method | TEXT | `code_exact`, `name_fuzzy`, `manual`, `api_webhook` |
@@ -754,6 +755,8 @@ OAuth credentials for each source system. PK is `source_system`. `access_token`,
 
 ### public schema views
 
+Since `2026-10-02_1414_retire_service_configs_readers.sql`, `client_services_flat`, `clients_due_service`, `visits_with_status` and the `ops` / `customer` / `client` / `derm` views that read `service_configs` read `public.v_client_agreement_services` (the agreement jobs) instead; `service_configs` itself was dropped on 2026-10-05. The purposes below still hold; read "`service_configs`" in them as that view.
+
 | View | Purpose |
 |---|---|
 | `client_services_flat` | Pivoted GT/CL/WD columns from 3NF `service_configs` back to flat layout for Diego/Aaron daily lookup. |
@@ -768,7 +771,10 @@ OAuth credentials for each source system. PK is `source_system`. `access_token`,
 
 Defined in `docs/migrations/2026-05-14c_customer_schema.sql` and incrementally
 re-shaped by later `2026-05-*_customer_*` migrations. Read by the Field Portal
-Lovable app (`fp.unclogme.app`) via PostgREST under the anon role.
+Lovable app (`fp.unclogme.app`) via PostgREST. ⚠ It was the anon role until summer 2026; measured
+2026-08-10, every `customer.*` view grants SELECT to `authenticated` and `service_role` only, and
+since `2026-10-21_1624` anon holds nothing on any table or view in the app schemas (Supabase
+`CLAUDE.md`, "`anon` READS NOTHING TODAY").
 
 | View | Purpose |
 |---|---|
@@ -881,6 +887,8 @@ here so a schema grep finds them. Full as-built contract: [`reference/client-job
 ---
 
 ## Row counts as of 2026-04-20
+
+History, kept as the April baseline. The "Source of truth" column is that day's: Airtable was fully retired on 2026-07-24, `inspections` come from the Fillout forms through `fillout-inspection`, `derm_manifests` from the DERM Tracker, and `service_configs`, `expenses`, `routes`, `receivables` and `leads` no longer exist.
 
 | Table | Rows | Source of truth |
 |---|---|---|

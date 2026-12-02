@@ -1,5 +1,13 @@
 # HR App Phase 1 Implementation Plan
 
+> **Status 2026-12-02: SUPERSEDED, do not build from this plan.** The HR App's backend was built from the 2026-10-18
+> design instead ([`_archive/superpowers/specs/2026-10-18-hr-app-record-pay-bonus-history-design.md`](../../_archive/superpowers/specs/2026-10-18-hr-app-record-pay-bonus-history-design.md),
+> live 2026-10-18: `hr.update_employee`, `hr.pay_rates`, `hr.bonus_events`), then extended by the plans in
+> `Building Apps/HR App/docs/specs/` (access per app, hours from Jobber, invites). The `hr.pay_rate`,
+> `hr.employee_document` and `hr.employee_profile` tables and the `2026-09-01_11xx` migrations below were never
+> created; "pay is current-value only" was replaced by effective-dated, per-person amounts. Documents and the
+> emergency contact remain unbuilt. The paragraph below is the 2026-09-01 status, kept as history.
+
 > **DEFERRED, not cancelled (2026-09-01).** Fred asked for the front end of all three phases
 > first, read-only: *"For now let's work without the Database. I just want the Front End. on All
 > phases."* That work shipped as

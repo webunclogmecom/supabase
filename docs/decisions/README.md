@@ -14,21 +14,25 @@ not allowed.
 
 The Title column summarises each ADR in a few words; the file's own heading is its title.
 
+⚠ **Two numbers are used twice: 009 and 010** (two files each, listed below). They were never renumbered because
+other docs link the file names; a renumbering (to 021 and 022) is proposed in the 2026-12-02 docs cleanup. Until it
+happens, cite these four ADRs by file name, not by number alone.
+
 | # | Title | Status |
 |---|---|---|
 | [001](001-webhooks-over-cron.md) | Webhooks over nightly cron | Accepted |
 | [002](002-entity-source-links.md) | `entity_source_links` replaces source-prefixed columns | Accepted |
-| [003](003-service-configs-3nf.md) | `service_configs` table is 3NF (one row per service type) | Accepted |
+| [003](003-service-configs-3nf.md) | `service_configs` table is 3NF (one row per service type) | Superseded 2026-10-05 (table dropped; the agreement job is the truth) |
 | [004](004-intentional-denormalization.md) | Keep `visits.truck` and `visits.completed_by` as text denorms | Accepted |
 | [005](005-3nf-standing-check.md) | Every schema proposal must pass a 3NF audit; reference all data | Accepted |
-| [006](006-no-quickbooks.md) | No QuickBooks — Jobber is the payment source of truth | Accepted |
-| [007](007-samsara-permanent.md) | Samsara integration is permanent (survives Jobber/Airtable sunset) | Accepted |
+| [006](006-no-quickbooks.md) | No QuickBooks, Jobber is the payment source of truth | Accepted (its Odoo.sh paragraph is out of date: Odoo dropped 2026-07-08) |
+| [007](007-samsara-permanent.md) | Samsara integration is permanent (survives Jobber/Airtable sunset) | Accepted (Airtable retired 2026-07-24; no Jobber sunset happened) |
 | [008](008-photos-normalized-out.md) | Photos live in dedicated tables, not inline URL columns | Superseded by 009 |
 | [009](009-unified-photos-architecture.md) | Unified `photos` + polymorphic `photo_links` (replaces dedicated tables) | Accepted |
-| [009](009-oversized-storage-and-jobber-webhooks.md) | Oversized attachment storage + Jobber webhook delivery path (a second file numbered 009) | Proposed |
+| [009](009-oversized-storage-and-jobber-webhooks.md) | Oversized attachment storage + Jobber webhook delivery path (a second file numbered 009) | Part B (Jobber poll) accepted and built; Part A (Cloudflare R2) never built (2026-12-02) |
 | [010](010-drop-stored-derived-columns.md) | Drop stored derived columns; compute on read (3NF enforcement) | Accepted |
 | [010](010-audit-trail.md) | Audit trail architecture (`audit.logs`; a second file numbered 010) | Accepted |
-| [011](011-source-of-truth-canonicalization-2026-04-29.md) | Source-of-truth trust hierarchy: Jobber + Samsara canonical; Airtable best-effort except DERM/PRE-POST | Accepted |
+| [011](011-source-of-truth-canonicalization-2026-04-29.md) | Source-of-truth trust hierarchy: Jobber + Samsara canonical; Airtable best-effort except DERM/PRE-POST | Accepted; Airtable tiers superseded (Airtable retired 2026-07-24) |
 | [012](012-visit-vehicle-id-derivation.md) | `visits.vehicle_id` derived from Samsara GPS cross-reference (not user input) | Accepted |
 | [013](013-tiered-property-geocoding.md) | Tiered property geocoding (Jobber → Airtable → Samsara → Google Maps) | Accepted |
 | [014](014-external-system-references-in-state-tables.md) | Source-prefixed columns allowed in private state tables (refines ADR 002) | Accepted |

@@ -1,8 +1,9 @@
 # What the Moises tank sensors and truck signals give us
 
 *Discovery report, 2026-10-12 (ET). Written for the owner first and for future agents second. It updates
-[samsara-lm11-level-monitor.md](samsara-lm11-level-monitor.md) (2026-09-04), which is still the reference for the
-sludge sensor's hardware; section 9 below lists what that document now gets wrong. This repo is public: no client and
+the September LM11 page (`samsara-lm11-level-monitor.md`, 2026-09-04); section 9 below lists what that page got wrong,
+and since 2026-12-02 the parts of it that still held (the sensor's hardware, which tank it is on, API traps) are in
+section 14 here. This repo is public: no client and
 no client code is named (geofence names in Samsara carry client codes and are masked everywhere below). The database
 plan built on these findings: [../superpowers/specs/2026-10-12-samsara-tank-sensors-db-plan.md](../superpowers/specs/2026-10-12-samsara-tank-sensors-db-plan.md).*
 
@@ -679,3 +680,55 @@ shared stop tests the stop's grease (8127, 8871).
 Seven visits recomputed from the raw readings with the same zig-zag rule (60 gal threshold) all match to within 1 gal (Highest, Pumped and Returned recomputed; Arrived and Left are the stored edges). Full logic
 audit: `Building Apps/Visit Calendar/docs/specs/2026-10-21-water-logic-audit.md`:
 https://claude.ai/artifact/7QCYyFSqQrzg9mECKoRv2w (the check for Yan).
+
+---
+
+## 14. LM11 hardware, the tank it sits on, and API traps (merged 2026-12-02 from the September LM11 page)
+
+The September page on the sludge sensor (`samsara-lm11-level-monitor.md`, 2026-09-04) was merged here on 2026-12-02;
+section 9 above lists what it got wrong. These are the parts of it that were still true and written nowhere else.
+
+### 14.1 The hardware [O, datasheet]
+
+**Samsara LM11 Level Monitor**, HW-LM11, model `060-00010`.
+
+| Property | Value |
+|---|---|
+| Sensing | Contactless **radar, 57 to 64 GHz**: distance from the sensor face to the material surface; liquids and solids |
+| Comms | 2.4 GHz BLE only, **no cellular radio**; it relays through a paired gateway (supported: AG24, AG26, AG52, AG53, VG34, VG54, VG55; Moises carries a VG55NA) |
+| Location | **Inherited** from the GPS of nearby gateways that hear it, not its own |
+| Power | 2 x lithium CR-AG, about 7 years, **not replaceable** |
+| Enclosure | PVDF, 88 x 88 x 30 mm, 200 g, -40 to 70 C, IP67 + IP69K; hazloc II 3 G Ex ic IIA T4 Gc, Class I Zone 0 |
+| Mounting | VHB tape; optional 2-inch NPT adapter or flat plate |
+| Sensor I/O | **NONE**: no analog, digital or wired input. You cannot wire an external probe to an LM11. (Positive control: Samsara datasheets do print an I/O table when the hardware has one, e.g. the IG21.) |
+
+The trucks' own gateways give no tank path either: all 13 `auxInput` channels returned no rows on every truck (2026-09-04),
+so the LM11 units are the only tank instrumentation we have. Their position adds nothing over the truck's GPS (median
+28.6 m apart over 996 simultaneous pairs), except continuity while the ignition is off.
+
+### 14.2 Which tank, in Fred's words (2026-09-04)
+
+- *"it is on the GREASE tank"* (the sludge sensor). Three sources agreed on its size (105 driver readings max 3,800 gal,
+  the sensor's own max 3,775, its configured 3,840), so `vehicles.grease_tank_capacity_gallons` for Moises went from 9,000
+  to 3,840 in `2026-09-04_1104_moises_grease_tank_capacity_3840.sql`, which also changed 446 `derm.v_lwt_monthly_rows`
+  rows (the view reads the column live).
+- *"they haven't installed the one for water yet"* (fitted 2026-10-02, section 3.2), and on the old hand-entered
+  `inspections.water_gallons`: *"right now we're not measuring it correctly."* Those values are not a baseline or a
+  capacity source: `sludge + water` exceeded 3,840 in 23 of 66 rows (up to 6,200), so either the water tank is a separate
+  vessel or the readings are wrong (section 9, the "one vessel or two" row).
+
+### 14.3 API traps
+
+1. **A `/readings/*` 401 "Token requires Readings read permissions" is about our TOKEN, not the hardware.** Commit
+   `01e2522` (2026-09-03) concluded the sensor reports "location only" because every readings call returned that 401; its
+   positive control proved vehicle stats, a different permission, so it could not catch it.
+2. **`GET /v1/sensors/list` returns `200 {"sensors":[]}`** while POST on the same path returns 401. It is a POST route;
+   the empty list proves nothing.
+3. **`readingsIngestionEnabled` is a red herring:** it is for gateway-less, software-only assets you push data into and
+   must stay `false` on an asset with a gateway (all ours read `false`, correctly).
+4. **`connectionStatus.healthStatus` flickers** (seen blank on the LM11 and on three gateways minutes apart): not a health
+   signal.
+5. **`cellularDataUsageBytes = 0` does not mean "no cellular radio"** (6 of 10 gateways read 0, all three CM34 dash cams
+   included). Use the datasheet.
+6. **`/v1/fleet/assets/{id}/locations` returns `time` as an epoch-ms INTEGER**, not an ISO string like the v2 vehicle
+   endpoints; parsing it as a string gives a silent `NaN`.

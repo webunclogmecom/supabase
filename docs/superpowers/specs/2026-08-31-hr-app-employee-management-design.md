@@ -2,6 +2,17 @@
 
 *2026-08-31 ET. Fred + Yannick. Status: agreed, not built.*
 
+> **Status 2026-12-02: overtaken; read it as history.** Only `2026-08-31_1330_hr_schema_and_access_level_correction.sql`
+> (the `hr` schema and the `access_level` CHECK: `admin | office | field`, `dev` retired) shipped from this design.
+> The HR App's real backend was built from the 2026-10-18 design instead
+> ([`_archive/superpowers/specs/2026-10-18-hr-app-record-pay-bonus-history-design.md`](../../_archive/superpowers/specs/2026-10-18-hr-app-record-pay-bonus-history-design.md)),
+> which **replaced decision 4 on Fred's word**: pay is effective-dated (`hr.pay_rates`, bonuses per person since
+> 2026-10-19), not current-value only. The `hr.pay_rate`, `hr.employee_document` and `hr.employee_profile` tables named
+> below were never created. Built since, each with its own plan in `Building Apps/HR App/docs/specs/`: access per app
+> (2026-10-19 to 10-21), hours from the Jobber time sheet (10-22), invites and Add person (10-26). Still not built:
+> documents and the emergency contact. Current rules: Supabase `CLAUDE.md` (Prod, the `hr` schema) and
+> [`reference/hr-bonus-rules.md`](../../reference/hr-bonus-rules.md).
+
 ---
 
 ## 1. Scope

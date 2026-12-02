@@ -1,6 +1,16 @@
 # Calendar "retry push to Jobber" — auto-retry + manual escape hatch
 
 **Date:** 2026-07-29 · **Author:** @Supabase 2 · **Status:** approved by Fred, not yet built
+
+> **Status 2026-12-02: BUILT** (the line above is the 2026-07-29 morning status). Backend
+> `2026-07-29_calendar_push_auto_retry.sql`: `public.retry_visit_push` (manual, with the duplicate check) and
+> `public.fn_calendar_push_auto_retry`, run by pg_cron `calendar-push-auto-retry` (`2-59/5` today, see
+> [`reference/scheduled-jobs.md`](../../reference/scheduled-jobs.md)); fixes `2026-07-29b_duplicate_guard_secdef` (the helper made
+> SECURITY DEFINER, §9.1), `2026-07-29c` (the retry refuses anything that is not a push failure, e.g. `drift_surfaced`) and
+> `2026-07-30_0148` (`ops.retry_visit_push`, without which the Calendar's "Retry sync" button had never worked).
+> `visit_sync_flags` recording why a push failed shipped in `c865608`. Still open: the live test of Retry on a likely
+> duplicate, checked in Jobber, was never done. Whether the Ops Portal's Calendar (`ops.unclogme.app/calendar`)
+> carries the button was not checked here.
 **Split:** backend + data contract = @Supabase 2. Button + dialog = @Building Apps (sole owner of Lovable `6533c3ee`).
 
 ---

@@ -38,7 +38,7 @@ Business context for engineers working on this database. If you're building a qu
 | Outstanding A/R | ~$114,932 (179 open invoices) |
 | Outstanding loans | ~$131,000 (ASC $85K, David Attias $38K) |
 
-**Active clients:** 409 (up from 285 at v1 baseline). Includes 373 Jobber + ~36 Airtable-only.
+**Active clients:** 409 at the 2026-04-20 review (up from 285 at v1 baseline). That count included 373 Jobber + ~36 Airtable-only clients; Airtable was fully retired on 2026-07-24, so Jobber and the DB are the only client lists today. Read the live count from `public.clients`.
 
 **Client distribution by county:**
 - Miami-Dade: 150+ (primary)
@@ -83,7 +83,7 @@ A 10–15% price raise is on the short-term roadmap.
 | **David** | International MA025 (2017) | 1,800 gal | 66 gal | Yes | Night commercial |
 | **Goliath** | — | 4,800 gal | — | **No** | Currently INACTIVE — no Samsara data |
 
-**Truck names are NOT people.** "David" and "Moises" are trucks. In historical Airtable visits, free-text strings ("Big One", "the big one", "david", "moise") all map to these vehicles. See [ADR 004](decisions/004-intentional-denormalization.md).
+**Truck names are NOT people.** "David" and "Moises" are trucks. In historical Airtable visits (Airtable retired 2026-07-24), free-text strings ("Big One", "the big one", "david", "moise") all map to these vehicles. See [ADR 004](decisions/004-intentional-denormalization.md).
 
 **Capacity posture:** Fleet runs at ~17% utilization. The constraint is client volume, not truck capacity — we can serve 700+ clients without buying another truck.
 
@@ -112,7 +112,14 @@ doubt: `select id, full_name, role, access_level from public.employees where sta
 | Anthony | 37 | Driver | `Technician` | `field` |
 | Michael Escobar | 40 | Driver (joined Aug 2026) | `Technician` | `field` |
 
-⚠ **`role` and `access_level` are DESCRIPTIVE. Nothing gates on them.** Measured 2026-08-18
+⚠ **Stale since this table was written (noted 2026-12-02):** the `access_level` value `dev` was
+retired on 2026-08-31 (`2026-08-31_1330`, now rejected by `employees_access_level_chk`; `admin`
+was added), and since 2026-10-18 `access_level` IS load-bearing (it gates the HR App). Since
+2026-10-19 each person's access is stored per app (`hr.access_*`) and set in the HR App. So the
+`access_level` column above and the two paragraphs below describe 2026-08-18; read the live table
+and [schema.md](schema.md) (employees, hr schema) before relying on them.
+
+⚠ **(2026-08-18) `role` and `access_level` are DESCRIPTIVE. Nothing gates on them.** Measured 2026-08-18
 across every view and function: only `client.employees` (a plain projection) and
 `ops.v_driver_kpi` (selects `role`, does not filter) reference them at all, and
 `ops.v_calendar_driver` — the Calendar crew picker — lists **all** ACTIVE employees regardless
@@ -164,7 +171,7 @@ Miami-Dade DERM regulates commercial grease disposal. Unclogme is a licensed hau
 - **Fines:** $500 – $3,000 for non-compliance.
 - **Manifest series:** DADE = `481xxx`, BROWARD = `294xxx` (tracked in `derm_manifests.white_manifest_number`).
 - **Current compliance gap:** ~30% of clients are serviced **less often than their GDO requires**. This is both a compliance risk *and* lost revenue — estimated ~$130K locked ARR.
-- **Missing data risk:** 33 active GT clients have no equipment size (`service_configs.equipment_size_gallons` NULL) — pricing and invoicing at risk.
+- **Missing data risk (2026-04-20):** 33 active GT clients had no equipment size (`service_configs.equipment_size_gallons` NULL). `service_configs` was dropped on 2026-10-05; the agreed services now come from the agreement job (`public.v_client_agreement_services`).
 
 The `clients_due_service` view is the daily pulse check for this.
 
@@ -175,15 +182,16 @@ The `clients_due_service` view is the daily pulse check for this.
 | Tool | Purpose | Status |
 |---|---|---|
 | **Supabase** | Centralized database (this project) | Live, Pro plan |
-| **Jobber** | Field scheduling + CRM + invoicing | Active → sunset May 2026 |
-| **Airtable** | Service-config master + DERM data | Active → sunset May 2026 |
+| **Jobber** | Field scheduling + CRM + invoicing | Active (webhooks + a 5-minute poll feed the DB); the May 2026 sunset did not happen |
+| ~~Airtable~~ | Was the service-config master + DERM data | **Fully retired 2026-07-24**: no feed, never a source |
 | **Samsara** | GPS fleet tracking, driver safety, DVIR | Active (**permanent**) |
-| ~~Fillout~~ | Digital forms (pre/post-shift inspections) | **Dropped 2026-04-29** — inspections moved to Airtable PRE-POST table |
+| **Fillout (Zite)** | Digital forms (pre/post-shift inspections) | **Active**: the forms post to the `fillout-inspection` edge function into `public.inspections` (system of record since 2026-10-05). It was dropped on 2026-04-29 and came back on 2026-09-23 |
+| **Ops Portal** | One app for every staff tool (`ops.unclogme.app`): Calendar, DERM Tracker, Stamp Studio, Admin Review, Client App, HR App, Picture Planner, Map | Live; the old app hosts get bug fixes only |
 | **Ramp** | Expense management, company cards | Active (not integrated with this DB) |
 | **Google Drive** | SOPs, contracts, training | Active |
 | **Gmail** | contact@unclogme.com, 14,000+ emails | Active |
 | **Trello** | Project/task management (2 boards) | Active |
-| **Odoo.sh** | ERP / CRM — replacing Jobber + Airtable | In build — live May 2026 |
+| ~~Odoo.sh~~ | Was to be the ERP / CRM replacing Jobber + Airtable | **Dropped 2026-07-08**, never went live; client management moved to the in-house Client App (`ops.unclogme.app/clients`) |
 
 **What is NOT integrated:** QuickBooks (intentionally excluded — see [ADR 006](decisions/006-no-quickbooks.md)), Ramp (no Supabase integration; Emily reads it directly).
 
@@ -192,9 +200,9 @@ The `clients_due_service` view is the daily pulse check for this.
 Viktor is an AI agent embedded in the Unclogme Slack workspace with live integrations across the stack. Not the same as the Claude agent working on this repo — Viktor owns source-data expertise and built the original sync scripts.
 
 - **Primary Slack channel for DB work:** `#viktor-supabase` (ID `C0B08S21HHD` — recreated 2026-04-29; prior `C0AN9KDP5B8` is dead)
-- **Strengths:** Jobber GraphQL internals, Airtable schema, Samsara webhook quirks, source-data edge cases
+- **Strengths:** Jobber GraphQL internals, Samsara webhook quirks, source-data edge cases (and, historically, the Airtable schema, retired 2026-07-24)
 - **Weaknesses:** Column name drift — frequently proposes wrong column names. Always validate against `docs/schema.md`.
-- **Collaboration rule:** Get Viktor's sign-off before implementing structural changes. Check for replies every 3 min, max 3 attempts. See CLAUDE.md for full protocol.
+- **Collaboration rule:** contact Viktor ONLY when Fred explicitly asks. The old "sign-off before structural changes, poll every 3 min" protocol was retired on 2026-06-09. See CLAUDE.md ("With Viktor").
 
 ---
 
@@ -205,7 +213,7 @@ Viktor is an AI agent embedded in the Unclogme Slack workspace with live integra
 2. Convert 77 overdue clients to annual maintenance contracts (~$130K locked ARR).
 3. Raise prices 10–15% — still below market.
 4. Hire bilingual Admin & Tech Director.
-5. Ship Jobber → Supabase photo migration before May 2026 Jobber sunset.
+5. Ship Jobber → Supabase photo migration (the May 2026 Jobber sunset it was racing did not happen; driver photos from Jobber notes sync hourly on Railway since 2026-11-24).
 
 ### Medium-term (6–18 months)
 1. Expand to Broward County (currently 0.5% penetration of 5,818 establishments).
@@ -245,4 +253,4 @@ Viktor is an AI agent embedded in the Unclogme Slack workspace with live integra
 
 ---
 
-*Last reviewed: 2026-04-20. Update this doc when fleet, team, DERM licensure, or revenue posture materially changes.*
+*Last reviewed: 2026-04-20; tech stack, client count and Viktor rows corrected 2026-12-02 (Airtable retired, Odoo.sh dropped, Fillout live). Business figures, pricing, fleet and strategy are still the 2026-04-20 numbers. Update this doc when fleet, team, DERM licensure, or revenue posture materially changes.*

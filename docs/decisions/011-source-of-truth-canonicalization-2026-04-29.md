@@ -1,6 +1,7 @@
 # ADR 011 — Source-of-truth canonicalization (2026-04-29)
 
 - **Status:** Accepted (2026-04-29)
+- **Status (2026-12-02):** the Jobber + Samsara canonical tier stands. Everything this ADR says about Airtable is history: **Airtable was fully retired on 2026-07-24** (no feed, never a source; Fred). The two "100% trusted" Airtable tables moved off it: `derm_manifests` are written by the DERM Tracker (the Airtable handler was severed in code 2026-07-21), and `inspections` come from the drivers' Fillout (Zite) forms through the `fillout-inspection` edge function (the Airtable history was imported once on 2026-09-23; the DB is the system of record since 2026-10-05), so the "Dropped: Fillout" row is reversed for inspections. The best-effort tier is gone too: `service_configs` was dropped on 2026-10-05 (the agreement job is the truth). **Odoo.sh was dropped on 2026-07-08**, so the "Odoo CRM module post-cutover" and "drop tables at Odoo cutover" lines will not happen; the five empty tables were already dropped on 2026-04-30 ([schema.md](../schema.md), "Dropped tables").
 - **Supersedes:** Implicit source-of-truth conventions in CLAUDE.md Rule 4 (pre-2026-04-29 wording)
 - **Authors:** Fred (decisions) · Claude (implementation)
 

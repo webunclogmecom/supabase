@@ -49,19 +49,21 @@ from the Jobber API, the seven open SC jobs sit at **six different service addre
 |---|---|---|---|---|---|
 | 112-YA | 766 | 99900535 | 1745 Cleveland Rd | 7 (1 **upcoming 08-16**) | keep |
 | 112-YA | 1807 | 99901049 | 1745 Cleveland Rd ← **same** | 0 | **closed** |
-| 128-MF | 1683 | 99900936 | 301 Arthur Godfrey Rd | 0 | keep |
-| 128-MF | 1791 | 99901035 | 1747 Alton Rd | 1 completed | keep (Fred) |
-| 275-MLP | 1280 | 10001049 | 47 NW 49th St | 1 completed | keep (Fred) |
-| 275-MLP | 1790 | 99901034 | **341** NW 43rd Ave | 0 | keep |
-| 275-MLP | 1836 | 99901055 | 160 NW 45th St | 1 completed | keep (Fred) |
+| 128-MF | 1683 | 99900936 | site 1 | 0 | keep |
+| 128-MF | 1791 | 99901035 | site 2 | 1 completed | keep (Fred) |
+| 275-MLP | 1280 | 10001049 | site 1 | 1 completed | keep (Fred) |
+| 275-MLP | 1790 | 99901034 | site 2 (street number **341**) | 0 | keep |
+| 275-MLP | 1836 | 99901055 | site 3 | 1 completed | keep (Fred) |
 
-275-MLP (Milas LP) is a **property manager with three sites**; 128-MF has two. A call at a second
+*(Street addresses of the two real clients replaced by site numbers on 2026-12-02: this repo is public.)*
+
+275-MLP is a **property manager with three sites**; 128-MF has two. A call at a second
 site needs its own job, and **295 of the 297 jobs where the property is visible serve exactly one
 property.** Job 1790 is the clincher: it is titled `"Service call - 341"` and its property is
 literally *named* **`341`**. A human named that job after its site.
 
-⚠ **The apparent counterexamples are not counterexamples.** 242-WYN (7 properties) and BHRE
-Property Management (4) hold one SC each — but 4 of those 5 multi-site clients have never had a
+⚠ **The apparent counterexamples are not counterexamples.** 242-WYN (7 properties) and another
+property manager (4) hold one SC each, but 4 of those 5 multi-site clients have never had a
 single visit on that SC, so they have never faced a second-site call at all. Absence of a second
 job is absence of a second call, not evidence of a one-per-client rule.
 
@@ -91,11 +93,10 @@ SC jobs are already closed). They were put to Fred as a business call rather tha
 **he ruled to keep them**: a job goes per property, and these are three separate sites.
 
 Two details surfaced while checking them, neither affected by the keep decision:
-- **Job 1280 carries TWO paid invoices for the same amount** (#2602 and #2680, $361.32 each) against
-  a single completed visit. Possibly a legitimate re-issue, possibly a double charge. Raised with
-  Fred; not acted on here.
-- **Two of the three still have money outstanding**: 1791 invoice #2922 $413.08 awaiting payment,
-  1836 invoice #2964 $549.13 **past due**. Closing a job does not touch its invoices, so this is
+- **Job 1280 carries TWO paid invoices for the same amount** against a single completed visit.
+  Possibly a legitimate re-issue, possibly a double charge. Raised with Fred; not acted on here.
+- **Two of the three still have money outstanding**: 1791 has an invoice awaiting payment, 1836 one
+  **past due**. (Invoice numbers and amounts removed 2026-12-02: this repo is public.) Closing a job does not touch its invoices, so this is
   independent of the lifecycle question, but "finished" is not the same as "settled".
 
 ---

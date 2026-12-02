@@ -4,9 +4,9 @@
 > `281475007025272`) and reports **percent only**: its Samsara tank profile has no capacity. The sensor takes a new
 > measurement only about **every 10 minutes**; ingress and egress are hourly net changes, **never** gallons pumped;
 > `daysUntilEmpty` is empty on the sludge sensor. Read
-> [samsara-tank-sensors-2026-10-12.md](samsara-tank-sensors-2026-10-12.md) first (its section 9 lists every
+> [samsara-tank-sensors-2026-10-12.md](../../reference/samsara-tank-sensors-2026-10-12.md) first (its section 9 lists every
 > correction to this page) and the database plan
-> [../superpowers/specs/2026-10-12-samsara-tank-sensors-db-plan.md](../superpowers/specs/2026-10-12-samsara-tank-sensors-db-plan.md).
+> [../superpowers/specs/2026-10-12-samsara-tank-sensors-db-plan.md](../../superpowers/specs/2026-10-12-samsara-tank-sensors-db-plan.md).
 > The hardware facts below (sections 3 and 11) still hold.
 >
 > **2026-10-12 evening: the readings now reach our database.** Tables, the Railway collector `samsara-readings`, stops,

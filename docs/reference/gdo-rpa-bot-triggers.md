@@ -1,9 +1,14 @@
 <!-- ==========================================================================
 PROVENANCE — everything below this block is JOHN'S DOCUMENT, VERBATIM.
-Received from John via Fred, 2026-07-29. Do not edit the body: it describes a
-system we do NOT own (the RPA bot runs on John's Railway deployment). If it
-drifts from reality, replace it with a newer copy from John rather than patching
-it, and note the date here.
+Received from John via Fred, 2026-07-29. Do not edit the body.
+
+🛑 STATUS 2026-12-02: THIS IS HISTORY. When it arrived it described a system we
+did not own. Since the 2026-10-08 handoff the bot and its Railway project
+(`unclogme-gdo-report-bot`) are OURS: Fred owns it, Diego operates it. The
+current map (how and when it runs, the live Railway switches, its Slack
+warnings) is docs/reference/gdo-report-bot.md: read that, not this. The
+Railway URL in the body is John's July deployment. This file stays at this
+path because scripts/checks/timed-jobs-inventory.mjs links it.
 
 ⚠ OUR SIDE OF THIS INTEGRATION, for orientation — the bot pulls work from and
 reports back to OUR Supabase edge functions:
@@ -14,7 +19,8 @@ reports back to OUR Supabase edge functions:
                       docs/handoffs/2026-07-21_rpa_bot_reply_to_john.md
   audit attribution : writes land as app_source='gdo-report-bot' (machine actor,
                       not a person) — see CLAUDE.md ADR 016 section.
-  evidence bucket   : storage `rpa-evidence` (PRIVATE — the only private bucket).
+  evidence bucket   : storage `rpa-evidence` (PRIVATE; it was the only private
+                      bucket in July 2026, others are private since, see ADR 019).
 
 ⚠ `RPA_BOT_KEY` below is the key John's bot uses against OUR Supabase functions,
 so it is a shared secret between the two systems. `RUN_KEY`, `SHADOW_MODE`,

@@ -6,16 +6,22 @@
 
 This guide is the **counterpart to [`onboarding.md`](onboarding.md)**: onboarding is "join the existing project," this is "stand up a fresh one."
 
+> ⚠ **Read first (2026-12-02):**
+> - **This guide rebuilds the April 2026 core, not today's database.** It stops at `scripts/migrations/` and does not apply the 1,646 migrations in [`docs/migrations/`](migrations/) (2026-05-14 onward: the `derm`, `ops`, `client`, `customer`, `hr` and `leads` schemas, the access rules, RLS, most edge functions). **To recover Prod, restore a backup into a new project instead:** `services/db-backup/README.md` (our own copy every 2 hours plus a full daily copy; PITR is off).
+> - **Airtable is fully retired (2026-07-24)** and is not a source: skip every Airtable step below (marked as history). `service_configs` was dropped on 2026-10-05.
+> - **Fillout is live again** for the drivers' shift inspections, through the `fillout-inspection` edge function (both real forms since 2026-09-23); the "Fillout was dropped" notes below are history.
+> - Jobber reaches the DB through real webhooks AND the 5-minute poll (Phase 7).
+
 ---
 
 ## What you'll have at the end
 
 - A new Supabase project running the same 28-table 2NF/3NF schema, all 7 public views + 8 ops views, RLS enabled, security_invoker on all views, all FK indexes in place.
-- 3 Edge Functions deployed (`webhook-jobber`, `webhook-airtable`, `webhook-samsara`).
-- Webhook subscriptions registered with Jobber, Samsara, and Airtable.
-- Initial data populated from Jobber + Airtable + Samsara. (Fillout was dropped 2026-04-29 — inspections live in Airtable PRE-POST now.)
+- The inbound Edge Functions deployed (`webhook-jobber`, `webhook-samsara`, `fillout-inspection`; `webhook-airtable` is retired, do not deploy it).
+- Webhook subscriptions registered with Jobber and Samsara, and the two Fillout forms' REST integration pointed at the new project.
+- Initial data populated from Jobber + Samsara. (History: this line used to include Airtable, retired 2026-07-24.)
 - Cross-session token sync helper working.
-- All 3 source systems live-syncing.
+- Jobber, Samsara and the Fillout forms live-syncing.
 
 ---
 
@@ -29,7 +35,8 @@ This guide is the **counterpart to [`onboarding.md`](onboarding.md)**: onboardin
 | Supabase account + new project | the destination | Pro plan ($25/mo) — Free is too small |
 | Jobber Developer account | OAuth app | developer.getjobber.com |
 | Samsara API token (Webhooks-write scope) | webhook registration | Samsara dashboard → Admin → API Tokens |
-| Airtable PAT with read access to the Unclogme base | data pulls | airtable.com/create/tokens |
+| ~~Airtable PAT~~ | ~~data pulls~~ | Not needed: Airtable retired 2026-07-24 |
+| A Fillout (Zite) login with edit rights on the two shift inspection forms | point their REST integration at the new project | Fred |
 
 ---
 
@@ -52,9 +59,8 @@ Open `.env` and fill in:
 | `JOBBER_CLIENT_ID`, `JOBBER_CLIENT_SECRET` | Jobber Developer Center → your new app |
 | `JOBBER_REDIRECT_URI` | `http://localhost:3000/callback` for dev |
 | `SAMSARA_API_TOKEN` | Samsara → API Tokens (must have Webhooks write scope) |
-| `AIRTABLE_API_KEY`, `AIRTABLE_BASE_ID` | airtable.com/create/tokens (PAT with `data.records:read`); base ID from any Airtable URL |
-| `AIRTABLE_WEBHOOK_TOKEN` | A long random string you generate. Set to same value in Supabase secrets later. |
-| ~~`FILLOUT_*`~~ | **No longer required** — Fillout was dropped 2026-04-29. Skip these. |
+| ~~`AIRTABLE_API_KEY`, `AIRTABLE_BASE_ID`, `AIRTABLE_WEBHOOK_TOKEN`~~ | **Not needed:** Airtable was fully retired on 2026-07-24. Skip these. |
+| `FILLOUT_WEBHOOK_KEY` | A long random string you generate; set it as an Edge Function secret (Phase 3) and as the `x-fillout-key` header on both forms. (The old outbound `FILLOUT_*` API variables from before 2026-04-29 are not needed.) |
 
 Verify:
 ```
@@ -141,8 +147,9 @@ Expected: `tables=30, views=7, ops_views=8, rls_disabled=0`.
 npx supabase login                                                # interactive
 npx supabase link --project-ref $SUPABASE_PROJECT_ID
 
-# Deploy all 3 functions
-for f in webhook-jobber webhook-samsara webhook-airtable; do
+# Deploy the inbound receivers (all three are verify_jwt = false in supabase/config.toml;
+# webhook-airtable is retired: do not deploy it)
+for f in webhook-jobber webhook-samsara fillout-inspection; do
   npx supabase functions deploy "$f" --project-ref "$SUPABASE_PROJECT_ID" --no-verify-jwt
 done
 ```
@@ -152,7 +159,7 @@ Set Edge Function secrets (read by the deployed functions at runtime):
 ```bash
 npx supabase secrets set --project-ref "$SUPABASE_PROJECT_ID" \
   JOBBER_WEBHOOK_SECRET="$JOBBER_CLIENT_SECRET" \
-  AIRTABLE_WEBHOOK_TOKEN="$AIRTABLE_WEBHOOK_TOKEN" \
+  FILLOUT_WEBHOOK_KEY="$FILLOUT_WEBHOOK_KEY" \
   SAMSARA_WEBHOOK_SECRETS=""  # empty for now; populated by reset_samsara.js
 ```
 
@@ -195,13 +202,13 @@ npx supabase secrets set --project-ref "$SUPABASE_PROJECT_ID" \
   SAMSARA_WEBHOOK_SECRETS="<paste comma-joined secrets here>"
 ```
 
-### 4.3 — Airtable automations (~30 min)
+### 4.3: ~~Airtable automations~~ (skip: Airtable fully retired 2026-07-24)
 
-Follow [`docs/airtable-automation-setup.md`](airtable-automation-setup.md) — create 10 automations (5 tables × 2 trigger types each). Verify each by clicking the Test button; a `POST 200` response means it's live.
+History: this step created 10 Airtable automations from [`docs/airtable-automation-setup.md`](airtable-automation-setup.md). Do not recreate them.
 
-### 4.4 — ~~Fillout~~ (skip — dropped 2026-04-29)
+### 4.4: Fillout shift inspection forms (~10 min)
 
-Inspections come from the Airtable `PRE-POST inspection` table (handled by the Airtable automations in 4.3). The Fillout integration was removed entirely — don't recreate it.
+Since 2026-09-23 the drivers' Pre and Post Shift Inspection forms post to `fillout-inspection` (the DB is the system of record since 2026-10-05). In each form's REST integration, set the URL to the new project's `/functions/v1/fillout-inspection` and the `x-fillout-key` header to `FILLOUT_WEBHOOK_KEY`, then republish the form. Field mapping and tests: [`reference/fillout-inspection-intake.md`](reference/fillout-inspection-intake.md). (History: from 2026-04-29 to 2026-09-23 inspections went through Airtable instead.)
 
 ---
 
@@ -221,7 +228,7 @@ This populates `raw.jobber_pull_*` from the Jobber GraphQL API. Expect ~5,000 ro
 node scripts/populate/populate.js --execute --confirm
 ```
 
-This is the **one-shot** orchestrator: pulls live Airtable + Samsara in memory, joins with Jobber raw cache via name + entity_source_links, and inserts into all canonical business tables in dependency order. (Fillout was removed from this pipeline 2026-04-29.)
+This is the **one-shot** orchestrator: pulls live Airtable + Samsara in memory, joins with Jobber raw cache via name + entity_source_links, and inserts into all canonical business tables in dependency order. (Fillout was removed from this pipeline 2026-04-29.) ⚠ Its Airtable pulls cannot work any more (Airtable retired 2026-07-24) and it still references the dropped `service_configs`: treat `populate.js` as legacy, and recover data from a backup instead (see the warning at the top).
 
 It's **non-idempotent** and refuses to run on a non-empty `clients` table — use `--truncate` to wipe first if you need to re-run.
 
@@ -241,7 +248,7 @@ This re-fetches each entity from Jobber GraphQL and re-upserts via the same code
 node scripts/migrate/jobber_notes_photos.js --execute
 ```
 
-Iterates all 373 Jobber clients, pulls every note attachment + visit note, downloads to Supabase Storage. Files >50 MB are logged to `jobber_oversized_attachments` (handle separately per ADR 009 — Cloudflare R2 is the recommended landing pad).
+Iterates all 373 Jobber clients, pulls every note attachment + visit note, downloads to Supabase Storage. Files >50 MB are logged to `jobber_oversized_attachments` (handle separately per ADR 009, Cloudflare R2 was the recommended landing pad, never built).
 
 ---
 
@@ -288,13 +295,13 @@ Set it up with the other pg_cron jobs; no GitHub secrets are needed for it. Run 
 
 | Topic | See |
 |---|---|
-| Why decisions were made | [`docs/decisions/`](decisions/) — 9 ADRs |
+| Why decisions were made | [`docs/decisions/`](decisions/), 22 ADR files (numbers 001 to 020; 009 and 010 are used twice) |
 | Operational gotchas (column names, overnight shifts, truck-vs-person names) | [`docs/operations.md`](operations.md) |
 | Day-to-day runbook (how to fix a stuck sync, etc.) | [`docs/runbook.md`](runbook.md) |
 | Schema details + 3NF rationale | [`docs/schema.md`](schema.md) |
 | Webhook flow + signature verification | [`docs/integration.md`](integration.md) |
 | Security posture (RLS, secrets, rotation) | [`docs/security.md`](security.md) |
-| Jobber/Airtable May-2026 sunset plan | [`docs/_archive/migration-plan.md`](_archive/migration-plan.md) |
+| Jobber/Airtable May-2026 sunset plan (history: Airtable retired 2026-07-24, Odoo dropped 2026-07-08, no Jobber sunset) | [`docs/_archive/migration-plan.md`](_archive/migration-plan.md) |
 
 ---
 
@@ -303,7 +310,7 @@ Set it up with the other pg_cron jobs; no GitHub secrets are needed for it. Run 
 1. **No automatic migration tracking.** We don't have a `_migrations` table that records which `.sql` files have run. If you re-apply, you may get "already exists" errors. Most migrations are written `IF NOT EXISTS`-style for idempotency, but not all. Always test on a throwaway DB first.
 2. **`populate.js` is a one-shot tool**, not a sync engine. After initial load, ongoing changes flow through Edge Functions + webhooks, not populate.
 3. **Some scripts assume Windows paths** (Fred's machine). Cross-platform-compat is good but not exhaustively tested.
-4. **The 3 source systems each have different live-sync mechanisms** — Jobber webhooks (intermittent — see ADR 009), Airtable automations, Samsara webhooks. A consolidating wrapper would be nice but doesn't exist.
+4. **The live sources each have different live-sync mechanisms**, Jobber webhooks plus the 5-minute poll (ADR 009), Samsara webhooks plus polling, the Fillout forms' REST integration. (Airtable automations were the third until its retirement on 2026-07-24.) A consolidating wrapper would be nice but doesn't exist.
 
 ---
 

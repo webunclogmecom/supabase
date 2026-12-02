@@ -51,7 +51,7 @@ the session scratchpad). Counts and states below are dated observations: re-meas
   `YTIRbHjN` (the Field Portal signs in with a client code alone). B1: the memory setting goes in the workspace's own
   settings. C3: the timed-jobs check compares the live schedules with the schedules in the code directly, and
   `docs/reference/scheduled-jobs.md` becomes a printout. X1: a drop whose reasons quote Fred or a decision is archived
-  instead. D1: the four entries below. O1: the big non-note root folders stay out of the vault. Defaults: archived files keep
+  instead. D1: the entries below (checked the same afternoon against the migrations: the Calendar retry push was BUILT in July and the phase flip was already tracked under "Stamp Studio / DERM sheets", so those two entries were corrected). O1: the big non-note root folders stay out of the vault. Defaults: archived files keep
   their sub-path under `docs/_archive/`, files code still opens stay until step 0, client data and lock box values never
   enter the vault repo. **Open:** the cleanup itself (drop, archive, memory, retired-system docs), then step 0.
 
@@ -59,18 +59,17 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 - Fred: "what i'd like for now it's the Geolocation + Geofencing to be a two-way pattern with the Clients App + Samsara".
   His answers: manage sites from the Client App (pin, radius, site details), re-ingest the 117 real polygons first and
   protect them, satellite map read-only for now. The plan: `docs/reference/samsara-geofencing-plan.md` ("Nothing here is
-  built yet"). Found untracked by the vault cleanup inspection.
-- **Open:** Fred decides to build it (and where: the Ops Portal Map of #241 now shows sites) or to close it.
+  built yet"). Found untracked by the vault cleanup inspection. Correction the same day: phase 4 (the Samsara webhook
+  demoted to a reconciler) shipped 2026-10-14 (`2026-10-14_1100_samsara_place_reconciler.sql`); phases 0 to 3 are the
+  unbuilt part.
+- **Open:** Fred decides to build phases 0 to 3 (and where: the Ops Portal Map of #241 now shows sites) or to close them.
 
-**Visit Calendar: retry a failed push to Jobber by itself, plus a manual retry (approved 2026-07-29, PARTLY BUILT; tracked 2026-12-02 by pick D1)**
-- Spec `docs/superpowers/specs/2026-07-29-calendar-retry-push-design.md` ("approved by Fred, not yet built"). Built:
-  `visit_sync_flags` (`c865608`). Not built: the automatic retry and the manual "Retry push" button.
-- **Open:** Fred decides to finish it (the Ops Portal Calendar would carry the button) or to close it.
-
-**Stamp Studio: the printed-rule phase flip, the root cause behind a measured page with no rules (asked 2026-09-02, NOT BUILT; tracked 2026-12-02 by pick D1)**
-- Fred: "we need to solve the root cause, so it doesn't happen again." `2026-09-02_0200` fixed the symptom only. Spec
-  `docs/superpowers/specs/2026-09-02-printed-rule-phase-flip-design.md` ("spec only. Nothing here is built"); deferred twice.
-- **Open:** Fred decides to build it or to close it.
+**Visit Calendar: retry a failed push to Jobber by itself, plus a manual retry (approved 2026-07-29, BUILT 2026-07-29/30; corrected 2026-12-02)**
+- Spec `docs/superpowers/specs/2026-07-29-calendar-retry-push-design.md`. Built: the automatic retry
+  (`2026-07-29_calendar_push_auto_retry.sql`, pg_cron `calendar-push-auto-retry`), `public.retry_visit_push` and its guards
+  (`2026-07-29b`, `2026-07-29c`), and `ops.retry_visit_push` (`2026-07-30_0148`, the old Calendar's "Retry sync" button).
+  This morning's entry said it was not built: it repeated the inspection without checking the migrations.
+- **Open:** the live test of Retry on a likely duplicate, checked in Jobber (never done).
 
 **GDO report bot: stop the 400 when a result carries neither a screenshot nor a reason (item 5b, 2026-08-24, NOT BUILT; tracked 2026-12-02 by pick D1)**
 - `docs/_archive/specs/2026-08-24-gdo-evidence-endpoint-plan.md`: the endpoint shipped the same day, but its section 5b is still
@@ -922,7 +921,8 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 **Stamp Studio / DERM sheets**
 - 2026-09-03 page integrity plan: four watchers never built (`PAGE_CARRIES_NO_SCAN` health arm, `v_sheet_page_map_gaps`, the suffix-collision check H3 while `fn_sheet_image_position` still ignores the sheet number, and "is the sheet-number sweep offering anything").
 - 2026-09-07 page slots phase 3: guessed (derived) bands are still a fallback; 2 served documents on ticket-831325 rest on them. `v_unclaimed_slots` (63 rows) is read by nothing.
-- 2026-09-02 printed-rule phase flip: A (one phase test for app and server) and C (trim short end bars, re-check measured pages) not built.
+- 2026-09-02 printed-rule phase flip (Fred: "we need to solve the root cause, so it doesn't happen again"; spec
+  `docs/superpowers/specs/2026-09-02-printed-rule-phase-flip-design.md`): A (one phase test for app and server) and C (trim short end bars, re-check measured pages) not built.
 - Completion-gated publish: one client page per 5-minute tick (a 10-client sheet takes about 50 min); the claim-lock + bigger batch was never built.
 - 2026-09-03 sheet-number read: the 10-minute job still calls the reader on every run (only the upload trigger checks first).
 - Broward spec (2026-09-07): no county warning on Move/Add visit; `fn_sheet_publishable` has no Broward exit; /upload wording changes; no health count for Broward visits missing their sheet; two docs still describe the County dropdown (DERM Tracker CLAUDE.md rule 8, Stamp 02-architecture.md:52); the GDO bot item is closed (2026-10-18, the county form takes no sheet).
@@ -971,7 +971,7 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 
 **Sign-in / apps**
 - 2026-08-26 auth gate: the recovery marker as a shared cookie (a reset link opened in one app can sign you in to the others); live sign-in checks done on DERM Tracker only; the gate rules are not in each app's CLAUDE.md (Stamp's still says the round-trip cut is not shipped).
-- HR app, still not built: documents bucket and upload link, emergency contact, invites, Add employee, privileges enforcement in other apps; hourly earnings (needs the Jobber time sheet sync).
+- HR app, still not built: documents bucket and upload link, emergency contact. (Built since: invites and Add person 2026-10-26, access per app 2026-10-19 to 10-21, hours from the Jobber time sheet 2026-10-22; corrected 2026-12-02.)
 - Activity history (2026-06-25): the company-wide "recent activity" page and the redaction ADR were never done.
 - 2026-08-21 loading states: `03-brand-and-design-system.md` is still titled "UnclogMe Sales App" while Building Apps rule 1 cites it.
 

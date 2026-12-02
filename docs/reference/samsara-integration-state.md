@@ -3,6 +3,19 @@
 *Measured against Prod `wbasvhvvismukaqdnouk` on 2026-08-07. Read-only; nothing was written to
 Prod or to Samsara to produce this document.*
 
+> **Status 2026-12-02: a dated snapshot (2026-08-07). Several rows below have moved; do not quote them as today's state.**
+> - **GPS track:** no longer GitHub `samsara-locations-history.yml`. Since October it runs on Railway every 5 minutes
+>   (`samsara-gps`, `scripts/sync/cron_samsara_locations_history.js`) with retry, catch-up and a watchdog, logged in
+>   `public.sync_log`: [samsara-feeds-resilience.md](samsara-feeds-resilience.md). So "no pg_cron or `sync_log` for
+>   Samsara" (section 2, Dead) is no longer true for GPS.
+> - **Tank sensors and truck signals** (sludge / water levels, engine RPM, PTO, dump and yard site events) are a new
+>   Railway feed since 2026-10-12 (`samsara-readings`): [samsara-tank-sensors-2026-10-12.md](samsara-tank-sensors-2026-10-12.md).
+> - **Engine / fuel / odometer** is still GitHub `samsara-poll.yml`, which, like every GitHub timed job, has run only
+>   every 4 to 8 hours since 2026-08-27 ([scheduled-jobs.md](scheduled-jobs.md)).
+> - **The Address Book webhook** was demoted to a reconciler on 2026-10-14: `webhook-samsara` records
+>   `samsara_place_observations` and no longer writes `properties` (see [samsara-geofencing-plan.md](samsara-geofencing-plan.md), Phase 4).
+> - Geofencing itself (section 5) is still not a feature: the plan's phases 0 to 3 are not built.
+
 Written because Fred asked to represent **client geolocations and geofencing** in the Client App the
 way we already represent Jobber data, and wanted the ground truth documented **before** any planning.
 
