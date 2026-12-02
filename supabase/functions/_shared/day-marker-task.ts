@@ -89,6 +89,7 @@ const MSG = {
   dirty: "The change could not be confirmed with Jobber, so the calendar keeps the version it had. Jobber is checked again and corrected automatically within a few minutes.",
   slow: "Jobber is too slow right now, so nothing more was changed. Try again in a minute.",
   held: "This night Start is held: its time has passed or a stop of its night is finished, so it stays as it is in Jobber. You can still remove it.",
+  otherNight: "A night Start stays on its own night, and it follows that night's first stop by itself. To start another night, remove this Start and place a new one on that night.",
 };
 
 // ============================================================================================
@@ -321,7 +322,8 @@ async function describe(m: Record<string, any>, isEdit: boolean): Promise<{ ok: 
   const night = m.shift === "night" && m.marker_type === "start";
   let taskStart = startAt;
   if (night && m.vehicle_id) {
-    const sd = (m.shift_date as string) ?? shiftDateOf(m);   // a new Start has no row yet, so no generated column
+    // always from the values being sent: a moved Start's stored shift_date is its OLD night (#255 audit S3, 2026-12-02)
+    const sd = shiftDateOf(m);
     const offset = Math.round((Date.parse(`${m.marker_date}T00:00:00Z`) - Date.parse(`${sd}T00:00:00Z`)) / 86_400_000) * 1440;
     const { data: rows, error: cErr } = await ops.rpc("fn_night_chain",
       { p_shift_date: sd, p_vehicle_id: m.vehicle_id, p_as_if: { start_min: offset + m.minutes } });
@@ -763,6 +765,12 @@ async function updateHeld(token: string, jtRef: Ctx, id: number, patch: Record<s
     return fail(409, "changed_elsewhere", MSG.changed);
   }
   const target: Record<string, unknown> = { ...cur, ...patch };
+  // #255 audit S2/CAL-3 (2026-12-02): a night Start never moves to another night. The Calendars' Recompute and day-drag read
+  // the clock date's first visit, which could land it on the night before (and get it removed) or on a day; the healer keeps
+  // it on its night by itself. Moving within its own night (even across midnight) stays allowed.
+  if (cur.marker_type === "start" && cur.shift === "night" && !heal && shiftDateOf(target) !== shiftDateOf(cur)) {
+    return fail(409, "night_start_other_night", MSG.otherNight);
+  }
   const bad = await validate(target);
   if (bad) return bad;
   if (target.marker_date !== cur.marker_date || (target.employee_id ?? null) !== cur.employee_id) {

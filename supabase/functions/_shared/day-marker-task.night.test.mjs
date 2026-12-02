@@ -176,3 +176,29 @@ test('the task poll never imports a marker Task: same instructions text, skipped
   assert.match(discovery, /node\?\.instructions[^\n]*=== MARKER_INSTRUCTIONS\) \{ discoveredMarkers\+\+; continue; \}/)
   assert.ok(discovery.indexOf('MARKER_INSTRUCTIONS') < discovery.indexOf('discoveredNew >= DISCOVERY_CAP'), 'the skip must come before the import')
 })
+
+// #255 audit (2026-12-02) S2/CAL-3: a night Start never moves to another night (the Calendars' Recompute and day-drag read the
+// clock date's first visit); S3: its task place is asked for the night of the values being sent, never the stored column.
+const nightStart = { id: 7, marker_type: 'start', marker_date: '2026-12-19', minutes: 1260, vehicle_id: 4, employee_id: 59,
+                     dump_site: null, shift: 'night', shift_date: '2026-12-19' }
+test('audit S2: moving a night Start to another night is refused in words, before Jobber or the database is touched', async (t) => {
+  setup(t, { gid: 'task-s', marker: { ...nightStart } })
+  const r = await saveMarker({ op: 'update', markerId: 7, patch: { marker_date: '2026-12-20' }, holder: 'test' })
+  assert.equal(r.ok, false)
+  assert.equal(r.code, 'night_start_other_night')
+  assert.match(r.message, /stays on its own night/)
+  assert.equal(calls.commit, null)
+  assert.equal(calls.created, null)
+  assert.equal(calls.chainArgs, null)
+})
+test('audit S2: a night Start moved within its night, even across midnight, is not refused', async (t) => {
+  setup(t, { gid: 'task-s', marker: { ...nightStart } })
+  const r = await saveMarker({ op: 'update', markerId: 7, patch: { marker_date: '2026-12-20', minutes: 10 }, holder: 'test' })
+  assert.notEqual(r.code, 'night_start_other_night')
+  assert.deepEqual([calls.chainArgs?.p_shift_date, calls.chainArgs?.p_as_if?.start_min], ['2026-12-19', 1450])
+})
+test('audit S3: the task place is asked for the night of the values sent, not the stored shift_date', async (t) => {
+  setup(t, { gid: 'task-s', marker: { ...nightStart, shift_date: '2026-12-18' } })   // a stale stored value
+  await saveMarker({ op: 'update', markerId: 7, patch: { minutes: 1250 }, holder: 'test' })
+  assert.deepEqual([calls.chainArgs?.p_shift_date, calls.chainArgs?.p_as_if?.start_min], ['2026-12-19', 1250])
+})

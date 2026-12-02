@@ -128,6 +128,12 @@ ${kase('F5 the healed values (12:10 AM on the next date) are fresh; the same min
                (public.fn_start_verdict_shift('night', nd + 1, T, 59, a, 10, 30, NULL) IS NULL)::text,
                coalesce(public.fn_start_verdict_shift('night', nd, T, 59, a, 10, 30, NULL), 'fresh')];
     w := ARRAY[(nd + 1)::text, '10', 'true', 'no timed visit'];`)}
+${kase('F7 audit S1: a night Start at 11:50 PM whose first stop is 12:20 AM the next date: moving the stop queues that date for judging (2026-12-02_1500)', `
+    a := pg_temp.nsf_mk(${at('nd + 1', '00:20')}, T);
+    ${mkStart(1430, 'gid-nsf-7', 30)}
+    DELETE FROM ops.start_recheck_queue WHERE marker_date = nd + 1;
+    ${move('a', 'nd + 1', '00:50')}
+    s := ARRAY[(SELECT count(*) FROM ops.start_recheck_queue WHERE marker_date = nd + 1)::text]; w := ARRAY['1'];`)}
 ${kase('F6 nothing moved for day Starts: the new verdict and first visit equal the old on every real truck Start on record', `
     n := 0; bad := 0;
     FOR g IN SELECT m.* FROM ops.calendar_day_markers m WHERE m.marker_type = 'start' AND m.vehicle_id IS NOT NULL AND m.employee_id IS NOT NULL
