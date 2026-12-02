@@ -47,6 +47,17 @@ the session scratchpad). Counts and states below are dated observations: re-meas
     - no bigger server now (re-measure a week after A, B and C);
     - Realtime pools 5 and 4, PITR off, disk and pools unchanged.
   - **The 6 Ops Portal must-fix bugs** (not picks; Fred: "can they be forked"): endless lookup, reload storm, Dump drag, stale Admin Review draft, monthly report last edit, GDO digits search. Three forks, then one merge and publish.
+- BUILT 2026-12-02:
+  - **C1** pgaudit, the **idle-tx** default and **F1** part 1 (`cron-history-trim`): migration `2026-12-02_2000`, Supabase `2e07b863`.
+  - **leaked-pw:** Auth, recorded in `auth-settings-changes.md`.
+  - **A1 portal half + the 6 portal bugs:** portal `41d9b4c`, published about 4:35 PM ET, BA changelog `677df74`.
+- CARDS: B1 = Trello #264, G1 = Trello #265 (Approved).
+- OPEN:
+  - **D1:** the dashboard says toggling triggers an invoice with unshown prorated charges, so Fred clicks it himself.
+  - **A1** old Visit Calendar and old DERM Tracker prompts, and **H1**: after Supabase 2 releases #255.
+  - **E1:** Fred names a window, and the direct client SSL list comes first.
+  - **cron-spread**, and the **index-review** about 2026-12-30.
+  - **F1** audit.logs archive: first due May 2027.
 
 **Ops Portal: the sidebar's collapse button moves INTO the sidebar, and the night switch moves to the filter row (2026-12-02 about 3:20 PM ET)**
 - Fred, with three pictures: *"1st image, lets move these tabs to where the 2nd image is pointing at."* and *"3rd image, move the collapse sidebar icon to be in the sidebar, see how that works usually in the sidebars that have them inside and make a mockup for me to decide"*; on the round page `mockups/2026-12-02-sidebar-collapse.html` (local): **"go with T1 and all defaults"**.
