@@ -56,9 +56,12 @@ the session scratchpad). Counts and states below are dated observations: re-meas
 - RECORD of the crash, the 7-day log analysis, the picks and the server-size estimate from the logs (Fred: "this can be estimated ... with the logs"; stay on Medium): `docs/audits/2026-12-02_prod_db_crash_and_supabase_check.md`.
 - CARDS: B1 = Trello #264, G1 = Trello #265 (Approved).
 - OPEN:
-  - **A1** old Visit Calendar and old DERM Tracker prompts, and **H1**: after Supabase 2 releases #255.
+  - **A1** old Visit Calendar (Supabase 2, after #255) and old DERM Tracker (the session named Supabase) prompts. **H1**: cleared by Supabase 2 at 4:55 PM ET (its go-live creates no function), not applied yet.
   - **cron-spread**, and the **index-review** about 2026-12-30.
-  - **F1** audit.logs archive: first due May 2027.
+  - **F1 audit.logs archive, DECIDED 2026-12-02 about 6:50 PM ET.** Fred: *"Let's go with a 12 month, but let's start with January, i don't care if this 2026 has some gaps because we started late."*
+    - A monthly job, first run in January 2027: it copies the month just closed (December 2026 first) into a private Storage bucket as one compressed file, reads the row count back, and keeps the files for good. May to November 2026 get no file (the gap Fred accepted).
+    - The database keeps 12 months. A month leaves it only after its file is verified, so May to November 2026 (no file) are NOT dropped by the job; they stay until Fred says otherwise.
+    - Build in December, after the vault move: likely a monthly mode of the db-backup service (it already has `pg_dump` and the reader that reads `audit`), plus pg_partman retention behind a "file verified" check.
 
 **Ops Portal: the sidebar's collapse button moves INTO the sidebar, and the night switch moves to the filter row (2026-12-02 about 3:20 PM ET)**
 - Fred, with three pictures: *"1st image, lets move these tabs to where the 2nd image is pointing at."* and *"3rd image, move the collapse sidebar icon to be in the sidebar, see how that works usually in the sidebars that have them inside and make a mockup for me to decide"*; on the round page `mockups/2026-12-02-sidebar-collapse.html` (local): **"go with T1 and all defaults"**.
