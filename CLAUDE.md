@@ -313,7 +313,12 @@ recommended but HO1, it doesn't needs to see the like revenue and stuff like tha
   a browser can read neither source (`public.derm_portal_submissions` has RLS and no policy; `fn_unopened_emails` is not
   executable by `authenticated`). Whoever changes the bot's pending rule (the digest in the bot's own repo,
   `docs/reference/gdo-report-bot.md` section 6) changes `derm.fn_gdo_pending()` in the same cycle, and the count and the
-  list follow together. Rehearsed rolled back with fake bot attempts (old body 1 = new 1); the bell's whole answer for Fred
+  list follow together. 🛑 **Since `2026-12-03_1400` (Trello #266; Fred: "Yes, list them by name") the function is a
+  SUPERSET of the digest:** its error rows are still the digest's rule word for word, plus one row per (manifest,
+  permit) the bot NEVER tried, waiting over 24 h (`attempted_at` NULL). Why: Miami-Dade's Cloudflare check times the bot
+  out at the county login, its breaker stops each run after 3 timeouts, and the rest of the queue (leased, never
+  attempted) was named nowhere. Readers use counts and distinct ids, never `attempted_at`. Standing check
+  `scripts/checks/gdo_pending_never_tried.mjs` (its lease-based expectation failed on the old body with 6 missing). Rehearsed rolled back with fake bot attempts (old body 1 = new 1); the bell's whole answer for Fred
   was identical before and after applying. Rollback beside the migration. The portal decides which
   key goes on which menu item and which the bell shows; the Home's "Needs you" keeps its rows. Since `2026-11-18_0840`
   (Fred: "E 2") `site_files` counts LOCATIONS with a Site file version waiting, not versions, so the menu, the bell and the
