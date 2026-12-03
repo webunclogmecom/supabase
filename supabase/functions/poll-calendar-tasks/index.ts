@@ -696,6 +696,20 @@ Deno.serve(async (req) => {
         const d = derive(node);
         if (d === null) { errors.push(`${gid}: Jobber node not representable (blank title or unreadable date); skipped`); continue; }
         const keys = diffKeys(o, d);
+        // 2026-12-03 (Trello #255 follow-up; Fred: "Sit with their visit", "i want them to be next to the correct visit, and
+        // with the same length"): an intake form task is placed in Jobber at its night visit's route place
+        // (public.fn_task_jobber_slot), while the Calendar keeps its real time. That Jobber time is OURS, not a person's change:
+        // never copy it back. Every other difference (a completion first) is still adopted. If the place cannot be read, skip
+        // the task this run rather than risk copying a route time over the real one.
+        if (keys.has("schedule") && d.taskDate !== null && d.minutes !== null) {
+          const { data: slot, error: slotErr } = await db.rpc("fn_task_jobber_slot", { p_task_id: taskId });
+          if (slotErr) { errors.push(`${gid}: night place unreadable (${slotErr.message}); skipped`); unadopted++; continue; }
+          const s = Array.isArray(slot) && slot[0]?.slot_start ? etWallOf(String(slot[0].slot_start)) : null;
+          if (s && s.date === d.taskDate && s.minutes === d.minutes) {
+            keys.delete("schedule");
+            details.night_slot_kept = Number(details.night_slot_kept ?? 0) + 1;
+          }
+        }
         if (keys.size === 0) continue;
         const expected = fingerprint(d);
 
