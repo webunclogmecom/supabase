@@ -6590,3 +6590,5 @@ ordered him to do it ... saved in the Activity History of that visit."*
 ---
 
 *Every structural change to schema, architecture, or sync must update this file and/or relevant `docs/`. No drift between code and docs.*
+
+- 🛑 **THE DOCS AND THE MEMORY NOTES LIVE IN THE VAULT `C:\Users\FRED\Desktop\Virtrify\Yannick\UnclogMe` SINCE 2026-12-02 (Trello #262).** It mirrors the workspace: a path under `Supabase/docs/`, `Building Apps/<App>/docs/`, `Building Apps/docs/`, `docs/`, `handoffs/*.md` or `system-audit-2026-10-05/`, and `docs/...` in this repo is that same path under the vault. A new migration goes in `<vault>/Supabase/docs/migrations/`. The vault is its own PRIVATE git repo `unclogme/unclogme-docs` (commit docs there, with a path list as everywhere; the memory notes stay out of it and keep their own local history in `<vault>/memory/`). Code repos no longer hold docs; their history up to the move is the tag `pre-vault-2026-12`. Scripts find the docs through `Supabase/scripts/lib/docs-root.js` (env `UNCLOGME_VAULT` overrides).

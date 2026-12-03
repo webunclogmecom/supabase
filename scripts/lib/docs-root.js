@@ -8,9 +8,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const DOCS = process.env.UNCLOGME_VAULT
-  ? path.join(process.env.UNCLOGME_VAULT, 'Supabase', 'docs')
-  : path.resolve(__dirname, '..', '..', 'docs')
+// Since move day the docs live in the vault, the workspace's sibling folder UnclogMe (Trello #262)
+const DOCS = path.join(process.env.UNCLOGME_VAULT || path.resolve(__dirname, '..', '..', '..', '..', 'UnclogMe'), 'Supabase', 'docs')
 
 // A doc's path. Reading a missing file throws by itself.
 exports.docPath = (...parts) => path.join(DOCS, ...parts)

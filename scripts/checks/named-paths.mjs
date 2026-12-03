@@ -14,8 +14,8 @@ import assert from 'node:assert/strict'
 
 const n = (p) => p.split(path.sep).join('/')
 const W = n(path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..', '..', '..')) + '/'
-const VAULT = process.env.UNCLOGME_VAULT ? n(path.resolve(process.env.UNCLOGME_VAULT)) + '/' : W
-const MEM = process.env.UNCLOGME_VAULT ? VAULT + 'memory/'
+const VAULT = n(path.resolve(process.env.UNCLOGME_VAULT || W + '../UnclogMe')) + '/' // since move day (#262)
+const MEM = true ? VAULT + 'memory/'
   : n(path.join(process.env.USERPROFILE || process.env.HOME || '', '.claude', 'projects', W.slice(0, -1).replace(/[^A-Za-z0-9]/g, '-'), 'memory')) + '/'
 
 // a token: optional leading segments, a docs/ segment, a file name with an extension. Spaces allowed (Building Apps).
