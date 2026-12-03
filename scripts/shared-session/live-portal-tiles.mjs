@@ -30,6 +30,9 @@ import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const PORTAL = process.env.PORTAL || 'https://ops.unclogme.app/'
+// The phone bar (below 768 px): the md:hidden wrapper around the dark bar. Not by its layer: the layer moved from z-50 to
+// z-40 on 2026-12-02 (d0b0713, a drawer's close X), and a z-50 selector then found no bar and failed the three bell cases.
+const PHONE_BAR = 'div.md\\:hidden:has(> div.bg-nav)'
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')
 
 // The apps outside the portal at the bottom of Home, each in a new tab: Sales App and Review Assist need an app open.
@@ -810,7 +813,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
 
   // The one bar: the bell and the theme at the top right, each page's name in the bar and not again in the page.
   await block(w, h, 'one bar, bell, theme', ADMIN, PORTAL, async ({ page, seen, fails }) => {
-    const bar = w >= 768 ? 'header.shell-header' : 'div.relative.z-50'
+    const bar = w >= 768 ? 'header.shell-header' : PHONE_BAR
     // The bell's number and its rows are live data, so the check asks that they agree rather than pinning a count.
     const label = (await page.locator(`${bar} button[aria-label^="Notifications"]`).first().getAttribute('aria-label').catch(() => null)) ?? ''
     const waiting = Number((label.match(/^Notifications, (\d+) waiting/) ?? [])[1] ?? NaN)
@@ -848,7 +851,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
   // need someone and reviews stay on the Home only, so TEN's values for them must NOT show here. The number on the bell is
   // the number of rows, each row carries one icon and its own second line, and opens its list already filtered.
   await block(w, h, 'bell, every row', { ...ADMIN, waiting: { ...TEN, gdo_pending: 2, intake_back: 4 } }, PORTAL, async ({ page, seen, fails }) => {
-    const bar = w >= 768 ? 'header.shell-header' : 'div.relative.z-50', bell = page.locator(`${bar} button[aria-label^="Notifications"]`)
+    const bar = w >= 768 ? 'header.shell-header' : PHONE_BAR, bell = page.locator(`${bar} button[aria-label^="Notifications"]`)
     // Stage C step 2: for a person with the DERM Tracker the sheets row opens Manifests on "Needs someone" (its href carries
     // ?needs=true; the landing is checked by path)
     const want = [['/calendar?tbs=true', 'Call them, then schedule in To Be Scheduled'], ['/derm/manifests?needs=true', 'Address sheets still to stamp'],
@@ -892,7 +895,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
   })
   // A failed bell read says so, and never reads as nothing waiting.
   await block(w, h, 'bell read fails', { ...ADMIN, waitingFails: true }, PORTAL, async ({ page, fails }) => {
-    const bar = w >= 768 ? 'header.shell-header' : 'div.relative.z-50'
+    const bar = w >= 768 ? 'header.shell-header' : PHONE_BAR
     await page.waitForTimeout(2500)
     await tap(page.locator(`${bar} button[aria-label^="Notifications"]`), fails, 'the bell')
     await page.waitForTimeout(400)
