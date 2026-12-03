@@ -8,6 +8,7 @@
 //                                           night Start against the clock date's first visit with the 30-minute block)
 // Exit 0 = all pass, 1 = a case failed, 2 = UNKNOWN.
 import { readFileSync } from 'node:fs'
+import { docPath } from '../lib/docs-root.js'
 import { resolve } from 'node:path'
 
 const body = (file) => {
@@ -18,7 +19,7 @@ const body = (file) => {
 let pre = ''
 for (let i = 2; i < process.argv.length; i++) if (process.argv[i] === '--with') pre += body(process.argv[++i])
 if (process.argv.includes('--control')) {
-  const rb = readFileSync(resolve('docs/migrations/2026-12-01_rollback_night_start.sql'), 'utf8').replace(/\r\n/g, '\n')
+  const rb = readFileSync(docPath('migrations', '2026-12-01_rollback_night_start.sql'), 'utf8').replace(/\r\n/g, '\n')
   const judge = /CREATE OR REPLACE FUNCTION ops\.fn_start_judge\(\)[\s\S]*?\$function\$;\n/.exec(rb)
   if (!judge) { console.log('UNKNOWN: could not read the old judge from the rollback file'); process.exit(2) }
   pre += judge[0]

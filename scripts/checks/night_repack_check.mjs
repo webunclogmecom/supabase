@@ -9,6 +9,7 @@
 //   Since 2026-12-01 both 2200 and 2210 are applied: a plain run checks the live database (all pass). Before 2210, R11 failed.
 // Exit 0 = all pass, 1 = a case failed, 2 = UNKNOWN.
 import { readFileSync } from 'node:fs'
+import { docPath } from '../lib/docs-root.js'
 import { resolve } from 'node:path'
 
 const body = (file) => {
@@ -19,7 +20,7 @@ const body = (file) => {
 let pre = ''
 for (let i = 2; i < process.argv.length; i++) if (process.argv[i] === '--with') pre += body(process.argv[++i])
 if (process.argv.includes('--control')) {
-  const rb = readFileSync(resolve('docs/migrations/2026-12-01_rollback_night_chain_repack.sql'), 'utf8').replace(/\r\n/g, '\n')
+  const rb = readFileSync(docPath('migrations', '2026-12-01_rollback_night_chain_repack.sql'), 'utf8').replace(/\r\n/g, '\n')
   const stamp = /CREATE OR REPLACE FUNCTION ops\.fn_marker_push_stamp\(\)[\s\S]*?\$function\$;\n/.exec(rb)
   if (!stamp) { console.log('UNKNOWN: could not read the old stamp trigger from the rollback file'); process.exit(2) }
   pre += stamp[0]

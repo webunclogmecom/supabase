@@ -11,6 +11,7 @@
 // results); each case in its own savepoint. Fixtures: test client 112-YA (job 766, property 162), push held back, a made-up
 // Jobber link, Sat 2026-12-19 on David (truck 3); the run refuses if a real NIGHT visit is on that night.
 import { readFileSync } from 'node:fs'
+import { docPath } from '../lib/docs-root.js'
 import { resolve } from 'node:path'
 
 const body = (file) => {
@@ -21,7 +22,7 @@ const body = (file) => {
 let pre = ''
 for (let i = 2; i < process.argv.length; i++) if (process.argv[i] === '--with') pre += body(process.argv[++i])
 if (process.argv.includes('--control')) {
-  const rb = readFileSync(resolve('docs/migrations/2026-12-01_rollback_night_guard_rules.sql'), 'utf8').replace(/\r\n/g, '\n')
+  const rb = readFileSync(docPath('migrations', '2026-12-01_rollback_night_guard_rules.sql'), 'utf8').replace(/\r\n/g, '\n')
   const view = /CREATE OR REPLACE VIEW ops\.v_calendar_push_health AS\n[\s\S]*?;\n/.exec(rb)
   const adopt = /CREATE OR REPLACE FUNCTION public\.adopt_visit_schedule_from_jobber\([\s\S]*?\$function\$;\n/.exec(rb)
   if (!view || !adopt) { console.log('UNKNOWN: could not read the old bodies from the rollback file'); process.exit(2) }
