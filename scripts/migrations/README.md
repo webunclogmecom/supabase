@@ -3,7 +3,7 @@
 These `.sql` files are the schema migrations from the **initial build**
 (2026-04-13 → 2026-05-13). **This folder is frozen — do NOT add new migrations here.**
 
-➡ **Active migrations now live in [`../../docs/migrations/`](../../docs/migrations/)**
+➡ **Active migrations now live in [`../../docs/migrations/`](https://github.com/unclogme/unclogme-docs/tree/main/Supabase/docs/migrations)**
 (dated `YYYY-MM-DD<letter>_name.sql`, applied via `scripts/sync/apply_sql.js`).
 
 The files here are kept in place — not moved — because ADRs (`docs/decisions/`),
