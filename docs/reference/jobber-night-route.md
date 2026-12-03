@@ -6,6 +6,17 @@ hours"*). The Calendar keeps every visit's real time; Jobber gets the route. The
 below: `Building Apps/Ops Portal/docs/specs/2026-11-30-255-night-shift-view-plan.md` (sections 2, 4, 8 and 12). Fred's picks
 are in `docs/decisions-to-build.md` (#255).
 
+**State on 2026-12-02 at 7:56 PM ET: STEP 7 DONE, THE NIGHT ROUTE IS ON** (Fred: "do it now"). Every Calendar night visit
+from the night of Dec 2 on goes to Jobber as a route; the Calendar keeps the real times. How it went on: health check OK; Jobber
+backup of the 36 night visits from Dec 2 to Dec 10 (all matched before; file in the workspace `backups/`,
+`2026-12-02_night_route_before_go_live.json`); `2026-12-02_1430_night_guard_on` at 7:55 PM; `night_guard_ready.mjs 2026-12-02`
+READY; `2026-12-02_1431_night_route_on` at 7:56 PM, its sweep asked 36 schedule pushes (sync_log `night_chain_sweep`); the
+read-back at 7:57 PM: 36 checked, 0 different. Tonight Moises: Jobber 9:30, 9:45, 10:00, 10:15, 10:30 PM; real times 9:30 to
+11:55 PM unchanged; the portal's night Day view showed the night's 5 visits with no error. ⚠ The message to Diego, Serena and
+Viktor was still a draft in #new-app-issues when it went on. Switches now: `night_guard_from` and `night_chain_from`
+'2026-12-02'; `night_guard_slack`, `night_chain_mode`, `night_start_mode` 'on'. Kill switch:
+`2026-12-02_rollback_night_route_on.sql`, then the read-back (section Undo).
+
 **State on 2026-12-02 about 1:05 PM ET: steps 1 to 6 are built, Fred's clicks are done (two rounds on a 112-YA test
 night), the three things they found are fixed and live (section "After Fred's clicks" below), and everything is switched OFF
 again. Next: step 7, going live, only with Fred's OK.** The paragraph below is the state of 2026-12-01 evening.
