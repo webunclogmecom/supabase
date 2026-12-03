@@ -986,6 +986,21 @@ Deno.serve(async (req) => {
     //    ET 23:59 on the same date is correct on all three kinds of day.
     // An UNSCHEDULED task has no window at all: startAt/endAt are null (sent as null on an edit so
     // a dated task is unscheduled again, omitted on a create) and allDay is false.
+    // 2026-12-03 about 5:10 PM ET (Fred: "we don't need to link them to a visit, it's just that them have the same length of
+    // 15 minutes in jobber"): a site survey form's task keeps its own time and lasts at most 15 minutes in JOBBER, like a
+    // visit there; our row keeps `duration` (30 by default), so only the Jobber end and its read-back use jobberLen.
+    // poll-calendar-tasks knows this shape and never copies the 15 back.
+    let jobberLen = duration;
+    if (scheduled && !allDay) {
+      let isForm = intakeId !== null;
+      if (!isForm && op === "edit") {
+        const { data: form, error: fErr } = await db.from("property_intakes").select("id").eq("calendar_task_id", taskId).limit(1);
+        if (fErr) return fail(500, "db_error", `property_intakes lookup failed: ${fErr.message}`);
+        isForm = (form ?? []).length > 0;
+      }
+      if (isForm) jobberLen = Math.min(duration, 15);
+    }
+
     let startAt: string | null = null;
     let endAt: string | null = null;
     if (scheduled) {
@@ -1001,7 +1016,7 @@ Deno.serve(async (req) => {
       }
       endAt = allDay
         ? new Date(new Date(endBase as string).getTime() + 59_000).toISOString()   // ET 23:59:00 -> 23:59:59
-        : new Date(new Date(startAt).getTime() + duration * 60_000).toISOString();
+        : new Date(new Date(startAt).getTime() + jobberLen * 60_000).toISOString();
     }
 
     // ========================================================================================

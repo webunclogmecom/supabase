@@ -701,6 +701,19 @@ Deno.serve(async (req) => {
         // (public.fn_task_jobber_slot), while the Calendar keeps its real time. That Jobber time is OURS, not a person's change:
         // never copy it back. Every other difference (a completion first) is still adopted. If the place cannot be read, skip
         // the task this run rather than risk copying a route time over the real one.
+        // 2026-12-03 about 5:10 PM ET (Fred: "it's just that them have the same length of 15 minutes in jobber"): an intake
+        // form keeps its own time and lasts at most 15 minutes in Jobber (save-calendar-task sends it so), while the Calendar
+        // keeps its own length. Same start + that Jobber length on an intake form's task is OURS: never copy the 15 back.
+        const ourLen = o.all_day ? null : o.duration_minutes;
+        if (keys.has("schedule") && ourLen !== null && o.task_date === d.taskDate && o.minutes === d.minutes &&
+            d.duration === Math.min(ourLen, 15)) {
+          const { data: form, error: formErr } = await db.from("property_intakes").select("id").eq("calendar_task_id", taskId).limit(1);
+          if (formErr) { errors.push(`${gid}: intake form link unreadable (${formErr.message}); skipped`); unadopted++; continue; }
+          if ((form ?? []).length > 0) {
+            keys.delete("schedule");
+            details.intake_length_kept = Number(details.intake_length_kept ?? 0) + 1;
+          }
+        }
         if (keys.has("schedule") && d.taskDate !== null && d.minutes !== null) {
           const { data: slot, error: slotErr } = await db.rpc("fn_task_jobber_slot", { p_task_id: taskId });
           if (slotErr) { errors.push(`${gid}: night place unreadable (${slotErr.message}); skipped`); unadopted++; continue; }
