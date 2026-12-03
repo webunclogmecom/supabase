@@ -1075,10 +1075,20 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
       const open = await size()
       if (open.nav !== 228) fails.push(`open width ${open.nav}`)
       if (open.items !== ADMIN_MENU.length) fails.push(`${open.items} items in the open sidebar`)
-      // In the top bar, not on the sidebar (Fred, 2026-11-06).
-      if (!(await page.locator('header.shell-header button[aria-label="Collapse the sidebar"]').count())) fails.push('the collapse button is not in the top bar')
-      if (await page.locator(`${SIDE} button[aria-label$="the sidebar"]`).count()) fails.push('the collapse button is still on the sidebar')
-      await tap(page.getByRole('button', { name: 'Collapse the sidebar' }), fails, 'the collapse button')
+      // On the sidebar, at the right of the logo; folded, a row of its own under the logo, above the first item (Fred's
+      // pick T1, 2026-12-02). It sat in the top bar from 2026-11-06 to then.
+      if (await page.locator('header.shell-header button[aria-label$="the sidebar"]').count()) fails.push('the collapse button is still in the top bar')
+      const fold = (label) => page.evaluate(([SIDE, label]) => {
+        const nav = document.querySelector(SIDE), b = nav && nav.querySelector(`button[aria-label="${label}"]`)
+        const logo = nav && nav.querySelector('a[aria-label="Home"]'), first = nav && nav.querySelector('a[data-menu]')
+        if (!b || !logo || !first) return null
+        const r = b.getBoundingClientRect(), l = logo.getBoundingClientRect(), f = first.getBoundingClientRect()
+        return { w: Math.round(r.width), h: Math.round(r.height), rightOfLogo: r.left >= l.right - 1, sameRowAsLogo: Math.abs((r.top + r.bottom) / 2 - (l.top + l.bottom) / 2) <= 2, underLogo: r.top >= l.bottom - 1, aboveFirst: r.bottom <= f.top + 1 }
+      }, [SIDE, label])
+      const fOpen = await fold('Collapse the sidebar')
+      if (!fOpen) fails.push('no collapse button on the sidebar')
+      else if (!(fOpen.rightOfLogo && fOpen.sameRowAsLogo && fOpen.w === 28 && fOpen.h === 28)) fails.push('collapse button not 28 px at the right of the logo: ' + JSON.stringify(fOpen))
+      await tap(page.locator(`${SIDE} button[aria-label="Collapse the sidebar"]`), fails, 'the collapse button')
       const shut = await size()
       if (shut.nav !== 64) fails.push(`collapsed width ${shut.nav}`)
       if (shut.main !== open.main + 164) fails.push(`main ${open.main} to ${shut.main}`)
@@ -1098,7 +1108,10 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
       await page.reload(); await page.waitForTimeout(2500)
       const after = await size()
       if (after.nav !== 64) fails.push(`after a reload ${after.nav}`)
-      await tap(page.getByRole('button', { name: 'Expand the sidebar' }), fails, 'the expand button')
+      const fShut = await fold('Expand the sidebar')
+      if (!fShut) fails.push('no expand button on the folded sidebar')
+      else if (!(fShut.underLogo && fShut.aboveFirst && fShut.h === 28)) fails.push('expand button not under the logo above the first item: ' + JSON.stringify(fShut))
+      await tap(page.locator(`${SIDE} button[aria-label="Expand the sidebar"]`), fails, 'the expand button')
       if ((await size()).nav !== 228) fails.push('did not expand')
       if (seen.errors.length) fails.push('page error: ' + seen.errors[0])
     })
