@@ -572,14 +572,21 @@ Deno.serve(async (req) => {
   // ---- AUTH: a real, staff-domain human. Never service_role-by-default. --------------------
   const m = (req.headers.get("authorization") ?? "").match(/^Bearer (.+)$/);
   if (!m) return fail(401, "unauthorized", "Sign in again.");
-  const { data: userData, error: userErr } = await db.auth.getUser(m[1]);
-  const email = (userData?.user?.email ?? "").toLowerCase();
-  if (userErr || !email || !(await isStaffEmail(m[1], email))) {
-    return fail(403, "forbidden", "Not a staff account.");
+  // 2026-12-04 (link a task to a visit): our own poll-calendar-tasks asks a linked task to FOLLOW its visit. The server is
+  // recognised by an EXACT match with this function's own key: verify_jwt is false here, so a prefix or a claim proves
+  // nothing (Supabase CLAUDE.md, "A TOKEN'S CLAIMS ARE ONLY TRUE BEHIND verify_jwt = true"). It may do nothing else.
+  const machine = m[1] === SERVICE_KEY;
+  let email = "";
+  if (!machine) {
+    const { data: userData, error: userErr } = await db.auth.getUser(m[1]);
+    email = (userData?.user?.email ?? "").toLowerCase();
+    if (userErr || !email || !(await isStaffEmail(m[1], email))) {
+      return fail(403, "forbidden", "Not a staff account.");
+    }
+    // Access phase 5 (2026-10-21_0900): hr.check_app_action as the caller. Watch logs, on refuses.
+    const denied = await checkAppAction(m[1], 'save_calendar_task')
+    if (denied) return fail(denied.status, "no_access", denied.message);
   }
-  // Access phase 5 (2026-10-21_0900): hr.check_app_action as the caller. Watch logs, on refuses.
-  const denied = await checkAppAction(m[1], 'save_calendar_task')
-  if (denied) return fail(denied.status, "no_access", denied.message);
 
   let body: Record<string, unknown>;
   try { body = await req.json(); } catch { return fail(400, "bad_request", "Malformed JSON."); }
@@ -596,11 +603,16 @@ Deno.serve(async (req) => {
   // Fred: "when we schedule it, we need to assign it to a person, and it needs to create a Task at jobber and
   // calendar app too". `app` labels the audit trail; `intake_id` links the new task to the form so the form can
   // prefill "Your name". Both are checked here, before anything is read.
-  const app = has(body, "app") ? String(body.app ?? "") : "visit-calendar";
-  if (!APPS.includes(app)) {
+  const follow = body.follow === true;
+  if (machine && (!follow || op !== "edit" || Object.keys(body).some((k) => !["op", "task_id", "follow"].includes(k)))) {
+    return fail(403, "forbidden", "The server may only ask a linked task to follow its visit.");
+  }
+  if (follow && !machine) return fail(400, "bad_request", "follow is sent by the server only.");
+  const app = machine ? "calendar-task-follow" : has(body, "app") ? String(body.app ?? "") : "visit-calendar";
+  if (!machine && !APPS.includes(app)) {
     return fail(400, "bad_request", `app must be one of ${APPS.join(" | ")}.`);
   }
-  const wdb = writeClient(email, app);
+  const wdb = writeClient(machine ? "calendar-task-follow" : email, app);
   let intakeId: number | null = null;
   if (has(body, "intake_id") && body.intake_id !== null) {
     if (op !== "create") {
@@ -997,11 +1009,15 @@ Deno.serve(async (req) => {
     // a stated date or time that differs is refused; linking (visit_id stated) takes the visit's times whatever else came.
     const linkedVisit = visitId !== undefined ? visitId : ((cur?.visit_id as number | null | undefined) ?? null);
     let visitJobber: { start: string; end: string } | null = null;
+    let visitGone = false;
+    if (follow && linkedVisit === null) return json({ ok: true, op: "edit", task_id: taskId, followed: false, note: "not linked" });
     if (linkedVisit !== null) {
       const { data: vt, error: vtErr } = await db.rpc("fn_task_visit_times", { p_visit_id: linkedVisit });
       if (vtErr) return fail(500, "db_error", `visit times lookup failed: ${vtErr.message}`);
       const t = Array.isArray(vt) ? vt[0] : null;
-      if (!t) return fail(409, "visit_gone", "The visit this task follows was removed. Unlink the task or pick another visit. Nothing was saved.");
+      if (!t && !follow) return fail(409, "visit_gone", "The visit this task follows was removed. Unlink the task or pick another visit. Nothing was saved.");
+      if (!t) visitGone = true;   // Fred's pick R1: the visit went away, the link ends, the task keeps its date and time
+      else {
       if (visitId === undefined) {
         const differs = (has(body, "task_date") && body.task_date !== t.task_date)
           || (has(body, "minutes") && (body.minutes ?? null) !== (t.all_day ? null : t.minutes))
@@ -1013,6 +1029,7 @@ Deno.serve(async (req) => {
       minutes = allDay ? null : Number(t.minutes);
       if (!allDay) duration = Number(t.duration_minutes);
       if (!allDay && t.jobber_start && t.jobber_end) visitJobber = { start: new Date(t.jobber_start).toISOString(), end: new Date(t.jobber_end).toISOString() };
+      }
     }
 
     let jobberLen = duration;
@@ -1178,13 +1195,14 @@ Deno.serve(async (req) => {
     // else just changed, a silent revert.
     if (clientId !== undefined) p.client_id = clientId;
     if (propertyId !== undefined) p.property_id = propertyId;
-    if (visitId !== undefined) p.visit_id = visitId;
+    if (visitGone) p.visit_id = null;
+    else if (visitId !== undefined) p.visit_id = visitId;
     if (!allDay) p.duration_minutes = duration;
     // Omitted when empty, matching the omitted assignedTo above so the two sides agree.
     if (assigneeIds?.length) p.assignee_ids = assigneeIds;
 
     const { data: recId, error: rpcErr } = await wdb.schema("ops")
-      .rpc("fn_record_calendar_task", { p, p_actor_email: email });
+      .rpc("fn_record_calendar_task", { p, p_actor_email: email || null });   // null = the machine (a follow)
 
     if (rpcErr) {
       let rolledBack = false;

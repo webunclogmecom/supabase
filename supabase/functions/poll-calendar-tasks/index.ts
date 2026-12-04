@@ -897,6 +897,43 @@ Deno.serve(async (req) => {
       if (upErr) errors.push(`discovery cursor write failed: ${upErr.message}`);
     }
 
+    // ---- follow the visit (2026-12-04, link a task to a visit) -------------------------------------
+    // Fred: "so the timings and dates are the same". An open task linked to a still-scheduled visit whose time here or in
+    // Jobber no longer matches the visit's (public.fn_task_visit_times: the visit moved, got a time, or its night route
+    // place moved) is saved again through save-calendar-task, Jobber first and read back. A removed visit: the same call
+    // ends the link (Fred's pick R1). A done or skipped visit: the task stays where it is.
+    let followed = 0;   // gidByTask (task -> Jobber id) is the map built when the links were read, above
+    const near = (a: string | null | undefined, b: string | null) =>
+      (!a && !b) || (!!a && !!b && Math.abs(new Date(a).getTime() - new Date(b).getTime()) < 60_000);
+    for (const o of ours.values()) {
+      if (o.visit_id === null || o.is_complete) continue;
+      const { data: v, error: vErr } = await db.from("visits").select("visit_status, deleted_at").eq("id", o.visit_id).maybeSingle();
+      if (vErr) { errors.push(`follow: task ${o.id}: visit unreadable (${vErr.message})`); continue; }
+      let stale = !v || v.deleted_at !== null;
+      if (!stale && v!.visit_status === "scheduled") {
+        const { data: vt, error: tErr } = await db.rpc("fn_task_visit_times", { p_visit_id: o.visit_id });
+        if (tErr) { errors.push(`follow: task ${o.id}: visit times unreadable (${tErr.message})`); continue; }
+        const t = Array.isArray(vt) ? vt[0] : null;
+        if (!t) stale = true;
+        else {
+          const n = seen.get(gidByTask.get(o.id) ?? "");
+          stale = o.task_date !== t.task_date || o.all_day !== (t.all_day === true)
+            || (!t.all_day && (o.minutes !== t.minutes || o.duration_minutes !== t.duration_minutes))
+            || (!!n && !t.all_day && (!near(n.startAt, t.jobber_start) || !near(n.endAt, t.jobber_end)));
+        }
+      }
+      if (!stale) continue;
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/save-calendar-task`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "edit", task_id: o.id, follow: true }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok && out?.ok) followed++;
+      else errors.push(`follow: task ${o.id}: ${out?.code ?? res.status} ${out?.message ?? ""}`.trim());
+    }
+    details.followed = followed;
+
     const unmappedAny = unmapped.employees.size + unmapped.clients.size + unmapped.properties.size > 0;
     if (unmappedAny) {
       details.unmapped = {
