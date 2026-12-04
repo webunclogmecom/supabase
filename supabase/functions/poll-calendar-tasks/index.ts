@@ -438,7 +438,7 @@ Deno.serve(async (req) => {
     // grow the working set without bound (about 374 tasks/year), so it is windowed. A reopen older
     // than the window is not mirrored; that is a deliberate, stated limit, not an oversight.
     const cutoff = new Date(Date.now() - REOPEN_WINDOW_DAYS * 86_400_000).toISOString();
-    const COLS = "id, title, instructions, task_date, minutes, duration_minutes, all_day, client_id, property_id, is_complete, calendar_task_assignees(employee_id)";
+    const COLS = "id, title, instructions, task_date, minutes, duration_minutes, all_day, client_id, property_id, visit_id, is_complete, calendar_task_assignees(employee_id)";
     const { data: openRows, error: openErr } = await db.schema("ops").from("calendar_tasks")
       .select(COLS).eq("is_complete", false);
     if (openErr) { errors.push(`open-task read failed: ${openErr.message}`); return await finish("attention", 500); }
@@ -449,7 +449,7 @@ Deno.serve(async (req) => {
     type OurRow = {
       id: number; title: string; instructions: string | null; task_date: string | null; minutes: number | null;
       duration_minutes: number; all_day: boolean; client_id: number | null; property_id: number | null;
-      is_complete: boolean; assignees: number[];
+      is_complete: boolean; assignees: number[]; visit_id: number | null;
     };
     const ours = new Map<number, OurRow>();
     for (const r of [...(openRows ?? []), ...(recentRows ?? [])] as any[]) {
@@ -457,7 +457,7 @@ Deno.serve(async (req) => {
         id: Number(r.id), title: String(r.title ?? ""), instructions: r.instructions ?? null,
         task_date: r.task_date ?? null, minutes: r.minutes ?? null, duration_minutes: Number(r.duration_minutes ?? 30),
         all_day: r.all_day === true, client_id: r.client_id ?? null, property_id: r.property_id ?? null,
-        is_complete: r.is_complete === true,
+        is_complete: r.is_complete === true, visit_id: r.visit_id == null ? null : Number(r.visit_id),
         assignees: ((r.calendar_task_assignees ?? []) as { employee_id: number }[]).map((a) => Number(a.employee_id)).sort((a, b) => a - b),
       });
     }
@@ -704,6 +704,12 @@ Deno.serve(async (req) => {
         // 2026-12-03 about 5:10 PM ET (Fred: "it's just that them have the same length of 15 minutes in jobber"): an intake
         // form keeps its own time and lasts at most 15 minutes in Jobber (save-calendar-task sends it so), while the Calendar
         // keeps its own length. Same start + that Jobber length on an intake form's task is OURS: never copy the 15 back.
+        // 2026-12-04 (Fred: link a task to a visit, "so the timings and dates are the same"): a linked task's time is the
+        // visit's (save-calendar-task, public.fn_task_visit_times); Jobber may hold the visit's night route place. Never adopt it.
+        if (keys.has("schedule") && o.visit_id !== null) {
+          keys.delete("schedule");
+          details.visit_linked_kept = Number(details.visit_linked_kept ?? 0) + 1;
+        }
         const ourLen = o.all_day ? null : o.duration_minutes;
         if (keys.has("schedule") && ourLen !== null && o.task_date === d.taskDate && o.minutes === d.minutes &&
             d.duration === Math.min(ourLen, 15)) {

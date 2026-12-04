@@ -774,10 +774,10 @@ Deno.serve(async (req) => {
     // null unschedules a dated task again. So: task_date absent on a create, or an explicit
     // task_date: null on an edit, means "no date, no time, not all-day"; the RPC accepts exactly
     // that shape since 2026-09-16_1300. An absent key on an EDIT keeps the current date, as before.
-    const taskDate: string | null = has(body, "task_date")
+    let taskDate: string | null = has(body, "task_date")
       ? (body.task_date === null || body.task_date === "" ? null : String(body.task_date))
       : ((cur?.task_date as string | null | undefined) ?? null);
-    const scheduled = taskDate !== null;
+    let scheduled = taskDate !== null;   // let: a task linked to a visit takes the visit's date (below)
     if (scheduled) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(taskDate)) {
         return fail(400, "invalid_input", "task_date must be YYYY-MM-DD, or null for a task with no date yet.");
@@ -990,8 +990,33 @@ Deno.serve(async (req) => {
     // 15 minutes in jobber"): a site survey form's task keeps its own time and lasts at most 15 minutes in JOBBER, like a
     // visit there; our row keeps `duration` (30 by default), so only the Jobber end and its read-back use jobberLen.
     // poll-calendar-tasks knows this shape and never copies the 15 back.
+    // ---- a task linked to a visit takes the visit's times (2026-12-04) -------------------------
+    // Fred: "link it to a visit? so the timings and dates are the same", then "go ahead and all defaults". The visit decides:
+    // our Calendar gets its date, time and length (no time = Anytime, all day); Jobber gets where the visit sits in Jobber
+    // (its night route place when it has one). One rule: public.fn_task_visit_times. On a task that already follows a visit
+    // a stated date or time that differs is refused; linking (visit_id stated) takes the visit's times whatever else came.
+    const linkedVisit = visitId !== undefined ? visitId : ((cur?.visit_id as number | null | undefined) ?? null);
+    let visitJobber: { start: string; end: string } | null = null;
+    if (linkedVisit !== null) {
+      const { data: vt, error: vtErr } = await db.rpc("fn_task_visit_times", { p_visit_id: linkedVisit });
+      if (vtErr) return fail(500, "db_error", `visit times lookup failed: ${vtErr.message}`);
+      const t = Array.isArray(vt) ? vt[0] : null;
+      if (!t) return fail(409, "visit_gone", "The visit this task follows was removed. Unlink the task or pick another visit. Nothing was saved.");
+      if (visitId === undefined) {
+        const differs = (has(body, "task_date") && body.task_date !== t.task_date)
+          || (has(body, "minutes") && (body.minutes ?? null) !== (t.all_day ? null : t.minutes))
+          || (has(body, "duration_minutes") && !t.all_day && body.duration_minutes !== t.duration_minutes)
+          || (has(body, "all_day") && (body.all_day === true) !== t.all_day);
+        if (differs) return fail(409, "task_follows_visit", "This task follows a visit. Unlink it to move it on its own. Nothing was saved.");
+      }
+      taskDate = t.task_date; scheduled = true; allDay = t.all_day === true;
+      minutes = allDay ? null : Number(t.minutes);
+      if (!allDay) duration = Number(t.duration_minutes);
+      if (!allDay && t.jobber_start && t.jobber_end) visitJobber = { start: new Date(t.jobber_start).toISOString(), end: new Date(t.jobber_end).toISOString() };
+    }
+
     let jobberLen = duration;
-    if (scheduled && !allDay) {
+    if (scheduled && !allDay && linkedVisit === null) {
       let isForm = intakeId !== null;
       if (!isForm && op === "edit") {
         const { data: form, error: fErr } = await db.from("property_intakes").select("id").eq("calendar_task_id", taskId).limit(1);
@@ -1017,6 +1042,7 @@ Deno.serve(async (req) => {
       endAt = allDay
         ? new Date(new Date(endBase as string).getTime() + 59_000).toISOString()   // ET 23:59:00 -> 23:59:59
         : new Date(new Date(startAt).getTime() + jobberLen * 60_000).toISOString();
+      if (visitJobber) { startAt = visitJobber.start; endAt = visitJobber.end; }   // J1: where the visit sits in Jobber
     }
 
     // ========================================================================================
