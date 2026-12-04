@@ -399,6 +399,28 @@ Deno.serve(async (req) => {
   if (isSecretKeyCaller(req)) role = "service_role"; // a secret key (2026-10-23, legacy-keys plan)
   if (role !== "service_role") return json({ ok: false, error: "forbidden" }, 403);
 
+  // 2026-12-04, follow NOW (Fred: "if i move the visit is linked to, it doesn't follows"): the database
+  // (public.fn_visit_follow_tasks, on a visit's date, time or removal) asks for an immediate follow of just its linked tasks,
+  // with no Jobber scan. Each goes through save-calendar-task's follow, the same call as the pass at the end of a full run,
+  // which stays the safety net (and still covers a night route place that moved without the visit moving).
+  let reqBody: Record<string, unknown> = {};
+  try { reqBody = await req.json(); } catch { reqBody = {}; }
+  if (Array.isArray(reqBody?.follow_task_ids)) {
+    const ids = (reqBody.follow_task_ids as unknown[]).filter((x): x is number => Number.isInteger(x) && (x as number) > 0).slice(0, 50);
+    const out: { task_id: number; status: number; ok: boolean; code: string | null }[] = [];
+    for (const id of ids) {
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/save-calendar-task`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ op: "edit", task_id: id, follow: true }),
+      });
+      const j = await res.json().catch(() => ({}));
+      out.push({ task_id: id, status: res.status, ok: j?.ok === true, code: j?.code ?? null });
+      if (j?.ok !== true) console.error(`[task-poll] follow-now task ${id}: ${j?.code ?? res.status} ${j?.message ?? ""}`);
+    }
+    return json({ ok: out.every((o) => o.ok), follow_now: out });
+  }
+
   const details: Record<string, unknown> = {};
   const missing: string[] = [];
   const dateUnrepresentable: string[] = [];
