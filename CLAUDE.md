@@ -870,7 +870,7 @@ address sheet (measured: HTTP 200 and a signed URL). Fixed in v26.
   2026-10-27 until 2026-11-17 all three answered it 401, and `generate-fog-manifest` (server only) refused everyone.
   Each gate now starts with `isSecretKeyCaller(req)`; a new decode-the-role gate needs the same line.
 - 🛑 **The edge access check sends a server key (`sb_secret_...`) as the apikey AND the bearer (2026-11-17).**
-  `_shared/access-check.ts` (25 functions) used to send the anon apikey with it, PostgREST refused the non-JWT
+  `_shared/access-check.ts` (26 functions on 2026-12-06) used to send the anon apikey with it, PostgREST refused the non-JWT
   (`PGRST301`), and every server-key caller got "Access could not be checked" (503). Now the gateway verifies the key
   and `hr.check_app_action` runs as service_role. Never skip the check on a prefix or a claim instead.
   [docs/security.md](docs/security.md) "Edge functions: the access check and the server key"; standing check
