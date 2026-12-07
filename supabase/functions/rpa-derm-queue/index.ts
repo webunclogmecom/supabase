@@ -11,6 +11,12 @@
 //     and order as live, NO lease (2026-10-20). For the bot's 08:00 digest "in queue"
 //     count: its live fetch leased every waiting row for 20h, so a visit waiting at
 //     08:00 was filed about 20h late. Never file a peeked row: it is not leased.
+// GET /functions/v1/rpa-derm-queue?mode=waiting → READ ONLY, NO lease (2026-12-07, Trello #266 step 3): the reports
+//     the Tracker counts as waiting that the bot NEVER tried (derm.fn_gdo_pending() rows with attempted_at NULL, the
+//     rule the Ops Portal counts and Fred's health email names). For the bot's 08:00 digest "Not tried yet" group:
+//     when the county times out, a run stops after 3 timeouts and the rest of the queue gets no ledger row, so the
+//     bot's own lists could not name it. Shape: { generated_at, mode: 'waiting', count, reports: [{ visit_id,
+//     manifest_id, gdo_id, gdo_number, client_code, client_name, ticket_number, visit_date }] }. Never file these.
 //
 // Auth: header `x-rpa-key` matched against the RPA_BOT_KEYS secret
 // (comma-separated list so a key rotation is add-new, swap, remove-old with
@@ -18,7 +24,7 @@
 // JWT; this header IS the auth. Server-to-server only, no CORS surface.
 //
 // Response shape (documented for Jonathan in the repo README):
-// { generated_at, mode: 'live'|'dryrun'|'peek', count, reports: [{
+// { generated_at, mode: 'live'|'dryrun'|'peek', count, reports: [{   (mode 'waiting': its own shape, above)
 //     visit_id, manifest_id, dry_run, client_code, client_name, client_email,
 //     address, city, zip, county, gdo_number, service_date, dump_ticket_date,
 //     ticket_number, jurisdiction, white_manifest_number, disposal_facility,
@@ -102,10 +108,10 @@ Deno.serve(async (req: Request) => {
     return json({ error: 'unknown_query', allowed: ['mode'], note: 'omit mode for the live queue' }, 400)
   }
   const rawMode = url.searchParams.get('mode')
-  if (rawMode !== null && rawMode !== 'dryrun' && rawMode !== 'peek') {
-    return json({ error: 'unknown_mode', allowed: ['dryrun', 'peek'], note: 'omit mode for the live queue' }, 400)
+  if (rawMode !== null && rawMode !== 'dryrun' && rawMode !== 'peek' && rawMode !== 'waiting') {
+    return json({ error: 'unknown_mode', allowed: ['dryrun', 'peek', 'waiting'], note: 'omit mode for the live queue' }, 400)
   }
-  const mode = rawMode === 'dryrun' ? 'dryrun' : rawMode === 'peek' ? 'peek' : 'live'
+  const mode = rawMode === 'dryrun' ? 'dryrun' : rawMode === 'peek' ? 'peek' : rawMode === 'waiting' ? 'waiting' : 'live'
   const view = mode === 'dryrun' ? 'v_derm_portal_dryrun' : 'v_derm_portal_queue'
 
   // x-app-source tags the lease writes as 'gdo-report-bot' for the activity
@@ -115,6 +121,34 @@ Deno.serve(async (req: Request) => {
     Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
     { global: { headers: { 'x-app-source': 'gdo-report-bot' } } },
   )
+
+  // WAITING (2026-12-07, #266): read only, never leases, never the queue view. The rule lives once, in
+  // derm.fn_gdo_pending() (service_role holds EXECUTE since 2026-12-07_1200); names come from the DERM fields view.
+  if (mode === 'waiting') {
+    const { data: pend, error: pErr } = await sb.schema('derm').rpc('fn_gdo_pending')
+    if (pErr) {
+      console.error('waiting query failed:', pErr.message)
+      return json({ error: 'waiting_query_failed' }, 500)
+    }
+    const never = ((pend ?? []) as Row[]).filter((p) => p.attempted_at === null && p.gdo_id !== null)
+    let reports: Row[] = []
+    if (never.length > 0) {
+      const { data: f, error: fErr } = await sb
+        .from('v_derm_portal_fields')
+        .select('visit_id, manifest_id, gdo_id, gdo_number, client_code, client_name, ticket_number, visit_date')
+        .in('visit_id', [...new Set(never.map((p) => p.visit_id))])
+      if (fErr) {
+        console.error('waiting names failed:', fErr.message)
+        return json({ error: 'waiting_query_failed' }, 500)
+      }
+      const want = new Set(never.map((p) => `${p.visit_id}:${p.gdo_id}`))
+      reports = ((f ?? []) as Row[])
+        .filter((r) => want.has(`${r.visit_id}:${r.gdo_id}`))
+        .sort((a, b) => String(a.visit_date).localeCompare(String(b.visit_date)) || a.visit_id - b.visit_id
+          || String(a.gdo_number).localeCompare(String(b.gdo_number)))
+    }
+    return json({ generated_at: new Date().toISOString(), mode, count: reports.length, reports }, 200)
+  }
 
   // LIVE: oldest first, capped, the DB decides. Unchanged since launch.
   //
