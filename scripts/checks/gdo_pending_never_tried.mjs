@@ -28,13 +28,12 @@ with expected as (   -- permits the queue served (a lease), never attempted, man
      and not exists (select 1 from public.derm_portal_submissions s
                       where s.visit_id = l.visit_id and not s.dry_run and (s.gdo_id is null or s.gdo_id = l.gdo_id))),
 pending as (select * from derm.fn_gdo_pending()),
-old_rule as (
+old_rule as (   -- since 2026-12-07_1430 any filing on the manifest + permit settles an error, whatever its date
   select e.id from public.derm_portal_submissions e
    where e.status like 'ERROR%' and not e.dry_run and e.attempted_at >= now() - interval '30 days'
      and not exists (select 1 from public.derm_portal_submissions s
                       where s.manifest_id = e.manifest_id and not s.dry_run
                         and (s.status = 'SUCCESS' or s.portal_confirmation is not null)
-                        and s.attempted_at > e.attempted_at
                         and (s.gdo_id = e.gdo_id or (e.gdo_id is null and s.visit_id = e.visit_id))))
 select (select count(*) from public.derm_portal_leases) leases,
        (select count(*) from expected) expected,
