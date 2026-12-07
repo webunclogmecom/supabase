@@ -4,7 +4,17 @@
 -- 2026-10-30: "file it with the expired one") were hidden from the client: 7849 and 7992. Fixed by 2026-11-03_1600.
 -- Run read-only as the owner (Management API). Expect: missing = [] and control_reported_rows > 0 (a zero control means
 -- the instrument read nothing, not that all is well). On the pre-1600 view this returns missing = [7849, 7992].
+-- Since 2026-12-07_1530 (Trello #272, Fred: "The filing date") also: not_the_filing_date = [] (each reported row's date is
+-- its filing's attempted_at, the date the county took it, never the day it was recorded). The 2026-11-03 body fails it on
+-- nearly every reported row (its date was created_at, seconds after attempted_at for a bot filing); only 043-MIL 9246
+-- was a different DAY (recorded Dec 7 for a Nov 26 filing). Control: run it after the rollback file in a rolled-back
+-- transaction; it must list visits.
 select json_build_object(
+  'not_the_filing_date', coalesce((
+    select json_agg(r.visit_id order by r.visit_id) from customer.gdo_reports r
+     where r.reported and not exists (
+       select 1 from public.derm_portal_submissions s where s.visit_id = r.visit_id and s.gdo_id = r.gdo_id and not s.dry_run
+          and s.attempted_at = r.reported_at and (s.status = 'SUCCESS' or s.portal_confirmation is not null))), '[]'::json),
   'missing', coalesce((
     select json_agg(json_build_object('visit_id', s.visit_id, 'submission', s.id, 'gdo', g.gdo_number, 'permit_status', g.status) order by s.visit_id)
       from public.derm_portal_submissions s
