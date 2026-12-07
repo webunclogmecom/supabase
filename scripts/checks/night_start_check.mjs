@@ -124,6 +124,13 @@ ${kase('S7 the route reads the real night Start: its place first, the visit at i
                  FROM ops.fn_night_chain(nd, T, NULL) z ORDER BY (z.kind = 'start') DESC, z.stop_no)
          || ARRAY(SELECT (z.item_id = mk)::integer FROM ops.fn_night_chain(nd, T, NULL) z WHERE z.kind = 'start');
     w := ARRAY[1260, 1280, 1];   -- Start 9:00 PM, the 9:20 PM visit at 9:20 (Fred 12-02: "Visits at their own time"; was 1275)`)}
+${kase('S9 #271 point 3: in Night shift (p_night) a date\'s Start reads ITS night, not a 2 AM stop of the night before; All hours keeps the clock date', `
+    a := pg_temp.ncs_mk(((nd) + time '02:00') AT TIME ZONE 'America/New_York', T);
+    b := pg_temp.ncs_mk(((nd) + time '21:20') AT TIME ZONE 'America/New_York', T);
+    s := ARRAY[(SELECT (x.id = a)::integer FROM ops.start_first_visit(nd, T) x),
+               (SELECT (x.id = b)::integer FROM ops.start_first_visit(nd, T, true) x),
+               (SELECT x.block_minutes FROM ops.start_first_visit(nd, T, true) x)];
+    w := ARRAY[1, 1, 0];`)}
 ${kase('S8 a night whose first visit is 12:20 AM, drive 30: the Start is 11:50 PM the evening before, whatever date the page sends', `
     a := pg_temp.ncs_mk(((nd + 1) + time '00:20') AT TIME ZONE 'America/New_York', T);
     s := ARRAY(SELECT x.block_minutes FROM ops.start_first_visit(nd + 1, T) x);
