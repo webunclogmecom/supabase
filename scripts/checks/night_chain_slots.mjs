@@ -15,6 +15,9 @@
 // Not here yet: 20 (a Start placed from its drive time: step 5), 23 to 25 (ripple and day Start: later steps).
 // Since 2026-12-02_1300 (Fred, after his clicks: "Visits at their own time") the stops begin at the first stop's real time and
 // the Start keeps its own minute in front (case 1 changed; 26 to 29 added). On the older body 1, 26, 27, 28 and 29 FAIL.
+// Since 2026-12-07_1300 (Trello #271, Fred: a task at a visit's time is at that time in Jobber too; a task alone takes a
+// 15-minute place) tasks not linked to a visit are route stops: cases T1 to T5 (on the older body T1, T2, T3, T5 FAIL; T4 is
+// a guard), and case 22 lets a task share its visit's minute and nothing else.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -62,6 +65,21 @@ CREATE FUNCTION pg_temp.ncs_start(p_asif jsonb) RETURNS integer LANGUAGE sql AS 
 CREATE FUNCTION pg_temp.ncs_sent(p_id bigint, p_day date, p_min integer, p_chain bigint) RETURNS void LANGUAGE sql AS $f$
   SELECT public.fn_record_schedule_sent('visit', p_id, (p_day + make_interval(mins => p_min)) AT TIME ZONE 'America/New_York',
     (p_day + make_interval(mins => p_min + 15)) AT TIME ZONE 'America/New_York', false, p_chain) $f$;
+-- #271: a test task of 112-YA (property 162 unless given), linked to Jobber by a made-up id, optionally given a person
+CREATE FUNCTION pg_temp.ncs_task(p_day date, p_min integer, p_property bigint DEFAULT 162, p_emp bigint DEFAULT NULL) RETURNS bigint LANGUAGE plpgsql AS $f$
+DECLARE v_id bigint;
+BEGIN
+  INSERT INTO ops.calendar_tasks (title, instructions, task_date, minutes, duration_minutes, client_id, property_id)
+  VALUES ('[TEST] #271 night task check', 'Rolled back by scripts/checks/night_chain_slots.mjs', p_day, p_min, 15, 381, p_property)
+  RETURNING id INTO v_id;
+  IF p_emp IS NOT NULL THEN INSERT INTO ops.calendar_task_assignees (task_id, employee_id) VALUES (v_id, p_emp); END IF;
+  INSERT INTO public.entity_source_links (entity_type, entity_id, source_system, source_id, match_method)
+  VALUES ('calendar_task', v_id, 'jobber', encode(convert_to('gid://Jobber/Task/925500' || v_id, 'UTF8'), 'base64'), 'night_chain_check');
+  RETURN v_id;
+END $f$;
+CREATE FUNCTION pg_temp.ncs_tslot(p_id bigint) RETURNS integer LANGUAGE sql AS $f$
+  SELECT (extract(epoch FROM ((z.slot_start AT TIME ZONE 'America/New_York') - date '2026-12-19'::timestamp)) / 60)::integer
+  FROM ops.fn_night_chain(date '2026-12-19', 3, NULL) z WHERE z.kind = 'task' AND z.item_id = p_id $f$;
 CREATE FUNCTION pg_temp.ncs_done(p_id bigint, p_day date, p_min integer, p_chain bigint) RETURNS void LANGUAGE sql AS $f$
   UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '25 minutes' WHERE id = p_id;
   SELECT pg_temp.ncs_sent(p_id, p_day, p_min, p_chain) $f$;
@@ -108,6 +126,30 @@ ${kase('29 Start sent 8:32 and stop A finished: B and C keep the places they wer
     PERFORM pg_temp.ncs_sent(b, nd, 1275, T); PERFORM pg_temp.ncs_sent(c, nd, 1290, T); PERFORM pg_temp.ncs_done(a, nd, 1260, T);
     q := '{"start_min":1232,"start_sent_min":1232}';
     s := ARRAY[pg_temp.ncs_slot(b, q), pg_temp.ncs_slot(c, q)]; w := ARRAY[1275, 1290];`)}
+${kase('T1 #271 a task at the same time as a visit of its site shares that visit\'s place; the next stop is not pushed', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1260); b := pg_temp.ncs_mk(${at('nd', '21:30')}, T);
+    s := ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_tslot(x), pg_temp.ncs_slot(b)]; w := ARRAY[1260, 1260, 1275];`)}
+${kase('T2 #271 a task alone at 9:30 PM takes a 15-minute place after the 9:00 PM visit; later stops move', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1290); b := pg_temp.ncs_mk(${at('nd', '22:00')}, T);
+    s := ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_tslot(x), pg_temp.ncs_slot(b),
+               (SELECT (extract(epoch FROM ((t.slot_start AT TIME ZONE 'America/New_York') - t.shift_date::timestamp)) / 60)::integer
+                  FROM public.fn_task_jobber_slot(x) t)];
+    w := ARRAY[1260, 1275, 1290, 1275];`)}
+${kase('T3 #271 a task with no site joins the truck of its person\'s visit; with no person and no site it keeps its own time', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1290, NULL, 59); e := pg_temp.ncs_task(nd, 1320, NULL);
+    s := ARRAY[pg_temp.ncs_tslot(x), (SELECT count(*)::integer FROM public.fn_task_jobber_slot(e)),
+               (SELECT count(*)::integer FROM ops.fn_night_chain(nd, T, NULL) z WHERE z.kind = 'task')];
+    w := ARRAY[1275, 0, 1];`)}
+${kase('T4 #271 a task linked to a visit is not a route stop (it follows its visit); the next stop is not pushed', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1290); b := pg_temp.ncs_mk(${at('nd', '22:00')}, T);
+    UPDATE ops.calendar_tasks SET visit_id = a WHERE id = x;
+    s := ARRAY[pg_temp.ncs_slot(b), (SELECT count(*)::integer FROM ops.fn_night_chain(nd, T, NULL) z WHERE z.kind = 'task')];
+    w := ARRAY[1275, 0];`)}
+${kase('T5 #271 a done task keeps the place it was sent (9:00 PM) and the visit still to do goes after it', `
+    x := pg_temp.ncs_task(nd, 1260); a := pg_temp.ncs_mk(${at('nd', '21:30')}, T);
+    UPDATE ops.calendar_tasks SET is_complete = true, completed_at = ${at('nd', '21:10')}, completed_source = 'jobber' WHERE id = x;
+    PERFORM public.fn_record_schedule_sent('calendar_task', x, ${at('nd', '21:00')}, ${at('nd', '21:15')}, false, T);
+    s := ARRAY[pg_temp.ncs_tslot(x), (pg_temp.ncs_slot(a) > 1260)::integer]; w := ARRAY[1260, 1];`)}
 ${kase('2 no Start, 3 visits from 8:30 PM', `
     a := pg_temp.ncs_mk(${at('nd', '20:30')}, T); b := pg_temp.ncs_mk(${at('nd', '21:30')}, T); c := pg_temp.ncs_mk(${at('nd', '22:30')}, T);
     s := ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_slot(b), pg_temp.ncs_slot(c)];
@@ -203,7 +245,10 @@ ${kase('21 no place: switch off; night over; before the cutoff; test mode with a
     UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';
     UPDATE public.visits SET start_at = '2026-11-20 21:00-05', end_at = '2026-11-20 21:30-05' WHERE id = a;
     s := s || pg_temp.ncs_slot(a);
-    SELECT v.vehicle_id, sh.shift_date INTO g FROM public.visits v JOIN public.clients cl ON cl.id = v.client_id,
+    SELECT v.vehicle_id, sh.shift_date,
+           (SELECT max(v2.start_at) FROM public.visits v2, LATERAL public.fn_visit_shift(v2.visit_date, v2.start_at, v2.end_at) s2
+             WHERE v2.deleted_at IS NULL AND v2.vehicle_id = v.vehicle_id AND s2.is_night AND s2.shift_date = sh.shift_date) AS last_at
+      INTO g FROM public.visits v JOIN public.clients cl ON cl.id = v.client_id,
       LATERAL public.fn_visit_shift(v.visit_date, v.start_at, v.end_at) sh
     WHERE v.deleted_at IS NULL AND v.visit_status = 'scheduled' AND sh.is_night AND v.start_at > now()
       AND v.source IN ('visit-calendar', 'supabase_cron') AND cl.client_code <> '112-YA'
@@ -211,7 +256,9 @@ ${kase('21 no place: switch off; night over; before the cutoff; test mode with a
     ORDER BY v.start_at LIMIT 1;
     IF g IS NULL THEN note := 'NOT_RUN no real linked night visit ahead';
     ELSE
-      b := pg_temp.ncs_mk(((g.shift_date) + time '18:01') AT TIME ZONE 'America/New_York', g.vehicle_id);
+      -- after the route's last real stop: at 6:01 PM it pushed a real 9:35 PM Start before 6 PM ("not a route", case 28's
+      -- rule), so the cell failed on 2026-12-07 with nothing wrong
+      b := pg_temp.ncs_mk(g.last_at + interval '1 minute', g.vehicle_id);
       s := s || pg_temp.ncs_slot(b);
       UPDATE public.app_config SET value = 'on' WHERE key = 'night_chain_mode';
       UPDATE public.app_config SET value = '' WHERE key = 'night_chain_from';
@@ -227,9 +274,15 @@ ${kase('22 every real route next 60 days, switch on: start before end, increasin
       IF EXISTS (SELECT 1 FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL)) THEN
         chains := chains + 1;
         IF EXISTS (SELECT 1 FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL) z WHERE z.slot_start IS NOT NULL AND z.slot_end <= z.slot_start)
-           OR EXISTS (SELECT 1 FROM (SELECT z.slot_start, lag(z.slot_start) OVER (ORDER BY (z.kind = 'start') DESC, z.stop_no) AS prev
-                                     FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL) z WHERE z.pending) y WHERE y.prev >= y.slot_start)
-           OR (SELECT count(z.slot_start) <> count(DISTINCT z.slot_start) FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL) z)
+           -- #271 (Fred, 2026-12-07): a task at the same time as a visit shares that visit's place, so it is left out of
+           -- "increasing" and "no shared minute"; a task sharing only another task's minute still fails
+           OR EXISTS (WITH c AS MATERIALIZED (SELECT * FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL)),
+                           o AS (SELECT c.* FROM c WHERE NOT (c.kind = 'task' AND EXISTS (SELECT 1 FROM c v WHERE v.kind = 'visit' AND v.slot_start = c.slot_start)))
+                      SELECT 1 FROM (SELECT o.slot_start, lag(o.slot_start) OVER (ORDER BY (o.kind = 'start') DESC, o.stop_no) AS prev
+                                       FROM o WHERE o.pending) y WHERE y.prev >= y.slot_start)
+           OR (WITH c AS MATERIALIZED (SELECT * FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL)),
+                    o AS (SELECT c.* FROM c WHERE NOT (c.kind = 'task' AND EXISTS (SELECT 1 FROM c v WHERE v.kind = 'visit' AND v.slot_start = c.slot_start)))
+               SELECT count(o.slot_start) <> count(DISTINCT o.slot_start) FROM o)
            OR EXISTS (SELECT 1 FROM ops.fn_night_chain(g.shift_date, g.vehicle_id, NULL) z WHERE z.pending
                         -- a Start may sit before 6 PM at its own real minute since 2026-12-02 (case 28); a stop may not
                         AND ((z.kind <> 'start' AND z.slot_start < (g.shift_date + time '18:00') AT TIME ZONE 'America/New_York')
