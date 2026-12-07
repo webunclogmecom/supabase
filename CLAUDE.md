@@ -322,7 +322,7 @@ recommended but HO1, it doesn't needs to see the like revenue and stuff like tha
   Since `2026-12-07_1200` (#266 step 2) Fred's 4 AM health run `public.log_rpa_derm_health()` names every waiting visit
   from this function: item `gdo_report_waiting`, one per visit (keyed on visit_id), with the client, the visit date and
   each permit with its tries ("not tried yet" or "N failed tries, last <date>"), so the health email lists them by name
-  and resolves each when it is filed or recorded. A change to this function changes that email too. Rehearsed rolled back with fake bot attempts (old body 1 = new 1); the bell's whole answer for Fred
+  and resolves each when it is filed or recorded. A change to this function changes that email too. 🛑 Since `2026-12-07_1430` ANY filing (SUCCESS or a confirmation) on the same manifest + permit settles the error rows, whatever its date (a hand filing dated before the bot's failed tries left them pending: Mila 9246); the same migration adds `public.fn_correct_manual_gdo_filing_date(visit, run, date)` (Trello #272: hand filings only, not in the future, not before the visit, DERM Tracker Edit; the Ops Portal's Edit calls it). Rehearsed rolled back with fake bot attempts (old body 1 = new 1); the bell's whole answer for Fred
   was identical before and after applying. Rollback beside the migration. The portal decides which
   key goes on which menu item and which the bell shows; the Home's "Needs you" keeps its rows. Since `2026-11-18_0840`
   (Fred: "E 2") `site_files` counts LOCATIONS with a Site file version waiting, not versions, so the menu, the bell and the
