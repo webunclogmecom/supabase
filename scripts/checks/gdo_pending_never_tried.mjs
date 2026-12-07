@@ -1,5 +1,6 @@
-// gdo_pending_never_tried.mjs: derm.fn_gdo_pending() names the GDO Online Reports the bot never tried (Trello #266,
-// migration 2026-12-03_1400_gdo_pending_never_tried). Read only.
+// gdo_pending_never_tried.mjs: derm.fn_gdo_pending() names the GDO Online Reports the bot never tried, and Fred's
+// health run names every waiting visit (Trello #266,
+// migrations 2026-12-03_1400_gdo_pending_never_tried and 2026-12-07_1200_health_names_waiting_gdo_reports). Read only.
 // Run: node scripts/checks/gdo_pending_never_tried.mjs   (reads SUPABASE_PAT from .env, never prints it)
 //
 // Why: when the county's Cloudflare check times the bot out, its breaker stops each run after 3 timeouts and the rest
@@ -46,7 +47,26 @@ select (select count(*) from public.derm_portal_leases) leases,
        (select count(*) from pending p where p.attempted_at is not null) error_rows,
        (select count(*) from old_rule) old_rule_rows`);
 
+// Step 2 (2026-12-07_1200): Fred's health run names every waiting visit. Run the logger inside a savepoint that is always
+// rolled back (nothing is kept), then compare its gdo_report_waiting items with the rule's visits. The DO block always
+// ends in an exception, so the answer is read from the error text.
+const hr = await fetch("https://api.supabase.com/v1/projects/wbasvhvvismukaqdnouk/database/query",
+  { method: "POST", headers: { Authorization: `Bearer ${env.SUPABASE_PAT}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query: `do $c$ declare v jsonb; n_items int; n_visits int; begin
+  begin
+    perform public.log_rpa_derm_health();
+    select s.details into v from public.sync_log s where s.sync_source = 'rpa-derm-health' order by s.id desc limit 1;
+    raise exception using errcode = 'P0099', message = v::text;
+  exception when sqlstate 'P0099' then v := sqlerrm::jsonb;
+  end;
+  select count(*) into n_items from jsonb_array_elements(v -> 'reasons') e where e ->> 'kind' = 'gdo_report_waiting';
+  select count(distinct visit_id) into n_visits from derm.fn_gdo_pending();
+  raise exception 'HEALTH % %', n_items, n_visits;
+end $c$` }) });
+const hm = (await hr.text()).match(/HEALTH (\d+) (\d+)/);
+
 const checks = [
+  [`the health run names every waiting visit (${hm ? `${hm[1]} items, ${hm[2]} visits` : "could not run"})`, !!hm && hm[1] === hm[2]],
   [`control: the lease table is read (${row.leases} lease rows)`, Number(row.leases) > 0],
   [`every never-tried permit the bot was served is listed (${row.expected} expected${Number(row.expected) ? "" : ": none today, nothing to test"})`, !row.missing],
   [`no listed never-tried permit has an attempt (${row.never_tried} never-tried rows)`, !row.tried_but_listed],

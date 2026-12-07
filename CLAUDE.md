@@ -318,7 +318,11 @@ recommended but HO1, it doesn't needs to see the like revenue and stuff like tha
   permit) the bot NEVER tried, waiting over 24 h (`attempted_at` NULL). Why: Miami-Dade's Cloudflare check times the bot
   out at the county login, its breaker stops each run after 3 timeouts, and the rest of the queue (leased, never
   attempted) was named nowhere. Readers use counts and distinct ids, never `attempted_at`. Standing check
-  `scripts/checks/gdo_pending_never_tried.mjs` (its lease-based expectation failed on the old body with 6 missing). Rehearsed rolled back with fake bot attempts (old body 1 = new 1); the bell's whole answer for Fred
+  `scripts/checks/gdo_pending_never_tried.mjs` (its lease-based expectation failed on the old body with 6 missing).
+  Since `2026-12-07_1200` (#266 step 2) Fred's 4 AM health run `public.log_rpa_derm_health()` names every waiting visit
+  from this function: item `gdo_report_waiting`, one per visit (keyed on visit_id), with the client, the visit date and
+  each permit with its tries ("not tried yet" or "N failed tries, last <date>"), so the health email lists them by name
+  and resolves each when it is filed or recorded. A change to this function changes that email too. Rehearsed rolled back with fake bot attempts (old body 1 = new 1); the bell's whole answer for Fred
   was identical before and after applying. Rollback beside the migration. The portal decides which
   key goes on which menu item and which the bell shows; the Home's "Needs you" keeps its rows. Since `2026-11-18_0840`
   (Fred: "E 2") `site_files` counts LOCATIONS with a Site file version waiting, not versions, so the menu, the bell and the
