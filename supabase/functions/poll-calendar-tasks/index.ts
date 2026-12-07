@@ -742,11 +742,14 @@ Deno.serve(async (req) => {
             details.intake_length_kept = Number(details.intake_length_kept ?? 0) + 1;
           }
         }
+        // 2026-12-07 (Trello #271, Fred: a task alone at night takes "the 15 minute order in jobber next to a visit"): any task
+        // not linked to a visit sits at its night route place in Jobber. Jobber's start is ours when it is that place now OR the
+        // place we last sent (a re-pack moves the place seconds before the new send lands): public.fn_task_jobber_time_is_ours.
         if (keys.has("schedule") && d.taskDate !== null && d.minutes !== null) {
-          const { data: slot, error: slotErr } = await db.rpc("fn_task_jobber_slot", { p_task_id: taskId });
-          if (slotErr) { errors.push(`${gid}: night place unreadable (${slotErr.message}); skipped`); unadopted++; continue; }
-          const s = Array.isArray(slot) && slot[0]?.slot_start ? etWallOf(String(slot[0].slot_start)) : null;
-          if (s && s.date === d.taskDate && s.minutes === d.minutes) {
+          const { data: mine, error: mineErr } = await db.rpc("fn_task_jobber_time_is_ours",
+            { p_task_id: taskId, p_date: d.taskDate, p_minutes: d.minutes });
+          if (mineErr) { errors.push(`${gid}: night place unreadable (${mineErr.message}); skipped`); unadopted++; continue; }
+          if (mine === true) {
             keys.delete("schedule");
             details.night_slot_kept = Number(details.night_slot_kept ?? 0) + 1;
           }

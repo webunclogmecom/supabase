@@ -11,6 +11,9 @@
 //     since 2026-09-29: `app` (audit label, allowlisted) and `intake_id` (create only: a site survey form of the
 //     same property, checked before Jobber, linked to the task after the RPC). The Client App's Schedule intake.
 //     A create whose Jobber reply is not a clear yes or no answers jobber_unknown (maybe_created), not jobber_rejected.
+//     since 2026-12-07 (Trello #271): a task not linked to a visit sits at its NIGHT ROUTE place in Jobber (fn_task_jobber_slot)
+//     when the save keeps its stored time, the server's follow does the same for any task, and every edit records what it
+//     sent (fn_record_schedule_sent 'calendar_task') before our row is written.
 //
 // Fred, verbatim: "like a transaction ... if jobber gets an issue while completing it on our app,
 // then our app also shows that error so it can't be completed. I don't want discrepancies."
@@ -605,7 +608,7 @@ Deno.serve(async (req) => {
   // prefill "Your name". Both are checked here, before anything is read.
   const follow = body.follow === true;
   if (machine && (!follow || op !== "edit" || Object.keys(body).some((k) => !["op", "task_id", "follow"].includes(k)))) {
-    return fail(403, "forbidden", "The server may only ask a linked task to follow its visit.");
+    return fail(403, "forbidden", "The server may only ask a task to follow its visit or its night route place.");
   }
   if (follow && !machine) return fail(400, "bad_request", "follow is sent by the server only.");
   const app = machine ? "calendar-task-follow" : has(body, "app") ? String(body.app ?? "") : "visit-calendar";
@@ -1010,7 +1013,8 @@ Deno.serve(async (req) => {
     const linkedVisit = visitId !== undefined ? visitId : ((cur?.visit_id as number | null | undefined) ?? null);
     let visitJobber: { start: string; end: string } | null = null;
     let visitGone = false;
-    if (follow && linkedVisit === null) return json({ ok: true, op: "edit", task_id: taskId, followed: false, note: "not linked" });
+    // A follow of a task NOT linked to a visit (2026-12-07, Trello #271) re-sends its night route place, or its own time when it
+    // sits in no route (the kill switch, or it left the route): the route place step below.
     if (linkedVisit !== null) {
       const { data: vt, error: vtErr } = await db.rpc("fn_task_visit_times", { p_visit_id: linkedVisit });
       if (vtErr) return fail(500, "db_error", `visit times lookup failed: ${vtErr.message}`);
@@ -1060,6 +1064,26 @@ Deno.serve(async (req) => {
         ? new Date(new Date(endBase as string).getTime() + 59_000).toISOString()   // ET 23:59:00 -> 23:59:59
         : new Date(new Date(startAt).getTime() + jobberLen * 60_000).toISOString();
       if (visitJobber) { startAt = visitJobber.start; endAt = visitJobber.end; }   // J1: where the visit sits in Jobber
+    }
+
+    // ---- a task alone at night takes its route place in Jobber (2026-12-07, Trello #271) ------------------------
+    // Fred: "if a task have the same time in calendar as a visit ... they need to be at the same time in jobber too", and a task
+    // alone takes "the 15 minute order in jobber next to a visit". public.fn_task_jobber_slot reads the place from the STORED row,
+    // so it is used only when this save keeps the stored time (a follow, a title or person change). A save that moves the task
+    // sends its own time; writing our row then re-packs the night (ops.fn_task_night_chain_fanout) and the follow it asks for
+    // sends the place, seconds later. routeVehicle: the route truck recorded with the send (0 = the "no truck yet" route).
+    let routeVehicle: number | null = null;
+    if (scheduled && !allDay && linkedVisit === null && op === "edit" && cur && cur.all_day !== true
+        && taskDate === ((cur.task_date as string | null) ?? null) && minutes === ((cur.minutes as number | null) ?? null)
+        && duration === Number(cur.duration_minutes ?? 30)) {
+      const { data: rs, error: rsErr } = await db.rpc("fn_task_jobber_slot", { p_task_id: taskId });
+      if (rsErr) return fail(500, "db_error", `night route place lookup failed: ${rsErr.message}`);
+      const r = Array.isArray(rs) ? rs[0] : null;
+      if (r?.slot_start && r?.slot_end) {
+        startAt = new Date(r.slot_start).toISOString();
+        endAt = new Date(r.slot_end).toISOString();
+        routeVehicle = Number(r.chain_vehicle_id ?? 0);
+      }
     }
 
     // ========================================================================================
@@ -1173,6 +1197,17 @@ Deno.serve(async (req) => {
             ? (rolledBack ? "The Jobber task was removed, no orphan." : `ORPHANED Jobber task ${gid} — MANUAL CLEANUP NEEDED.`)
             : undefined,
         });
+    }
+
+    // #271: record what Jobber now holds BEFORE our row is written, so the night re-pack that our write triggers compares the route
+    // place with this send (sync.jobber_schedule_sent; a done task holds the place recorded with a route truck). A create has no
+    // id yet: the follow its insert asks for records it. A failed record is logged, never fatal: the night sweep re-sends.
+    if (op === "edit" && scheduled) {
+      const { error: sErr } = await db.rpc("fn_record_schedule_sent", {
+        p_entity_type: "calendar_task", p_entity_id: taskId, p_start: startAt, p_end: allDay ? null : endAt,
+        p_all_day: allDay, p_chain_vehicle_id: routeVehicle, p_all_day_date: allDay ? taskDate : null,
+      });
+      if (sErr) console.error(`[calendar-task] task ${taskId}: sent record not written (${sErr.message}); the night sweep re-sends if needed`);
     }
 
     // ========================================================================================

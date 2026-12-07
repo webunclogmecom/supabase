@@ -133,8 +133,9 @@ ${kase('T2 #271 a task alone at 9:30 PM takes a 15-minute place after the 9:00 P
     a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1290); b := pg_temp.ncs_mk(${at('nd', '22:00')}, T);
     s := ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_tslot(x), pg_temp.ncs_slot(b),
                (SELECT (extract(epoch FROM ((t.slot_start AT TIME ZONE 'America/New_York') - t.shift_date::timestamp)) / 60)::integer
-                  FROM public.fn_task_jobber_slot(x) t)];
-    w := ARRAY[1260, 1275, 1290, 1275];`)}
+                  FROM public.fn_task_jobber_slot(x) t),
+               public.fn_task_jobber_time_is_ours(x, nd, 1275)::integer, public.fn_task_jobber_time_is_ours(x, nd, 1290)::integer];
+    w := ARRAY[1260, 1275, 1290, 1275, 1, 0];   -- the poll keeps Jobber's 9:15 (ours) and would adopt 9:30 (a person's)`)}
 ${kase('T3 #271 a task with no site joins the truck of its person\'s visit; with no person and no site it keeps its own time', `
     a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1290, NULL, 59); e := pg_temp.ncs_task(nd, 1320, NULL);
     s := ARRAY[pg_temp.ncs_tslot(x), (SELECT count(*)::integer FROM public.fn_task_jobber_slot(e)),
@@ -145,11 +146,33 @@ ${kase('T4 #271 a task linked to a visit is not a route stop (it follows its vis
     UPDATE ops.calendar_tasks SET visit_id = a WHERE id = x;
     s := ARRAY[pg_temp.ncs_slot(b), (SELECT count(*)::integer FROM ops.fn_night_chain(nd, T, NULL) z WHERE z.kind = 'task')];
     w := ARRAY[1275, 0];`)}
+${kase('T7 #271 Fred "Own time, in front": a task before the first visit is no stop and never pulls the visits earlier', `
+    x := pg_temp.ncs_task(nd, 1245); a := pg_temp.ncs_mk(${at('nd', '22:00')}, T); e := pg_temp.ncs_task(nd, 1320);
+    s := ARRAY[pg_temp.ncs_tslot(x), (SELECT count(*)::integer FROM public.fn_task_jobber_slot(x)), pg_temp.ncs_slot(a), pg_temp.ncs_tslot(e)];
+    w := ARRAY[NULL, 0, 1320, 1320];`)}
 ${kase('T5 #271 a done task keeps the place it was sent (9:00 PM) and the visit still to do goes after it', `
-    x := pg_temp.ncs_task(nd, 1260); a := pg_temp.ncs_mk(${at('nd', '21:30')}, T);
+    d := pg_temp.ncs_mk(${at('nd', '20:45')}, T); x := pg_temp.ncs_task(nd, 1260); a := pg_temp.ncs_mk(${at('nd', '21:30')}, T);
     UPDATE ops.calendar_tasks SET is_complete = true, completed_at = ${at('nd', '21:10')}, completed_source = 'jobber' WHERE id = x;
     PERFORM public.fn_record_schedule_sent('calendar_task', x, ${at('nd', '21:00')}, ${at('nd', '21:15')}, false, T);
-    s := ARRAY[pg_temp.ncs_tslot(x), (pg_temp.ncs_slot(a) > 1260)::integer]; w := ARRAY[1260, 1];`)}
+    s := ARRAY[pg_temp.ncs_tslot(x), (pg_temp.ncs_slot(a) > 1260)::integer,
+               public.fn_task_jobber_time_is_ours(x, nd, 1260)::integer, public.fn_task_jobber_time_is_ours(x, nd, 1261)::integer];
+    w := ARRAY[1260, 1, 1, 0];   -- what was last sent counts as ours`)}
+${kase('T6 #271 a task sent at its place but with no route truck is sent once more; with its truck it is not', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1290);
+    PERFORM pg_temp.ncs_sent(a, nd, 1260, T);
+    PERFORM public.fn_record_schedule_sent('calendar_task', x, ${at('nd', '21:15')}, ${at('nd', '21:30')}, false, NULL);
+    s := ARRAY[ops.request_night_chain_push(nd, T, '{}', false)];
+    PERFORM public.fn_record_schedule_sent('calendar_task', x, ${at('nd', '21:15')}, ${at('nd', '21:30')}, false, T);
+    s := s || ops.request_night_chain_push(nd, T, '{}', false); w := ARRAY[1, 0];`)}
+${kase('T8 #271 (1400) a new task is re-packed at commit, once its Jobber link exists; removing it re-packs with no error', `
+    a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); e := (SELECT coalesce(max(id), 0) FROM public.sync_log);
+    x := pg_temp.ncs_task(nd, 1290);
+    SET CONSTRAINTS ops.trg_zz_task_night_chain_ins IMMEDIATE;   -- fires the deferred trigger now, as COMMIT would
+    SET CONSTRAINTS ops.trg_zz_task_night_chain_ins DEFERRED;
+    s := ARRAY[(SELECT count(*)::integer FROM public.sync_log WHERE id > e AND sync_source = 'night_chain_repack' AND details -> 'tasks' @> jsonb_build_array(x))];
+    DELETE FROM ops.calendar_tasks WHERE id = x;
+    s := s || (SELECT count(*)::integer FROM public.sync_log WHERE id > e AND sync_source = 'night_chain_repack' AND status = 'error');
+    w := ARRAY[1, 0];`)}
 ${kase('2 no Start, 3 visits from 8:30 PM', `
     a := pg_temp.ncs_mk(${at('nd', '20:30')}, T); b := pg_temp.ncs_mk(${at('nd', '21:30')}, T); c := pg_temp.ncs_mk(${at('nd', '22:30')}, T);
     s := ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_slot(b), pg_temp.ncs_slot(c)];
