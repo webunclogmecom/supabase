@@ -470,7 +470,8 @@ portal still see only GDO"*; the PDF is optional for every type; CCN (Boca Raton
 - 🛑 **Permit STATUS differs by reader.**
   - The bot files ACTIVE and EXPIRED permits (`v_derm_portal_fields`, 2026-10-30).
   - The Field Portal's GDO report block (`customer.gdo_reports`) shows ACTIVE permits, plus an EXPIRED one only when a
-    report was filed on it (`2026-11-03_1600`, Fred: "Show it when filed").
+    report was filed on it (`2026-11-03_1600`, Fred: "Show it when filed"). Its date (`reported_at`) is the filing date
+    (`attempted_at`) since `2026-12-07_1530` (Trello #272, Fred: "The filing date"), never the day it was recorded.
   - `customer.permits` and `customer.clients` show ACTIVE only.
   - A new filing reader must decide expired permits on purpose. Check: `scripts/checks/fp_gdo_reports_complete.sql`.
 - 🛑 **A manifest's permit is worked out on read: `public.derm_manifests.gdo_id` is FROZEN (2026-11-14, Fred: "Yes, work
