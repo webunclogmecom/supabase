@@ -2,7 +2,8 @@
 //   node --test supabase/functions/sync-jobber-visit-drift/night-guard.test.mjs        (from Supabase/)
 //   HANDLER_SOURCE=<older index.ts> node --test ...   the control: on the body before #255, every case but the slack one
 //   must FAIL (that body adopts our own stale value, adopts a guarded visit, adopts in flight, and compares a route visit
-//   with its real time).
+//   with its real time). On the body before #275 (2026-12-08, it put a moved night visit back and posted), the two #275 cases
+//   and the no-post case must FAIL.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
@@ -98,19 +99,30 @@ test('Rule B: Jobber holds the last value we sent; it is re-sent, schedule only,
   assert.equal(s.calls.pushes.length, 1); assert.ok(schedOnly(s.calls.pushes[0]))
 })
 
-test('Rule A: a guarded night visit moved by a person is logged first, put back, read back; never adopted; no post while off', async (t) => {
+test('Rule A (#275): a guarded night visit moved by a person is listed for the warning; never put back, adopted or posted', async (t) => {
   const moved = { startAt: '2026-12-20T02:30:00Z', endAt: '2026-12-20T03:00:00Z', allDay: false }
   const back = { startAt: '2026-12-20T02:00:00Z', endAt: '2026-12-20T02:30:00Z', allDay: false }
   const s = fixture(t, { cands: [cand({ start_at: back.startAt, end_at: back.endAt, guarded: true })], jobberPage: [{ id: 'gid-11', ...moved }],
-    jobberById: [moved, moved, back], guardFacts: facts() })
-  await s.run()
-  assert.equal(s.calls.adopts.length, 0)
-  assert.equal(s.calls.events.length, 1)
-  assert.deepEqual(s.calls.events[0].lines[0].moved, { kind: 'time', time: '9:30 PM' })
-  assert.deepEqual(s.calls.events[0].lines[0].back, { kind: 'time', time: '9:00 PM' })
-  assert.ok(s.calls.pushes.length === 1 && schedOnly(s.calls.pushes[0]))
-  assert.equal(s.calls.eventUpdates.at(-1).details.verified, true)
-  assert.equal(s.calls.claims.length, 0)
+    jobberById: [moved, moved], guardFacts: facts(), slack: 'on' })
+  const r = await s.run()
+  assert.equal(s.calls.adopts.length + s.calls.pushes.length + s.calls.events.length + s.calls.slack.length, 0)
+  assert.equal(r.surfaced_visits.length, 1)
+  assert.equal(r.surfaced_visits[0].reason, 'jobber_night_moved')
+  assert.equal(r.surfaced_visits[0].jobber_start_at, moved.startAt)
+  assert.equal(r.surfaced_visits[0].place_start_at, null)
+  assert.equal(s.calls.runLog.details.night_surfaced, 1)
+})
+
+test('#275: a route visit moved by a person is listed with its route place', async (t) => {
+  const moved = { startAt: '2026-12-20T01:15:00Z', endAt: '2026-12-20T01:30:00Z', allDay: false }
+  const place = { startAt: '2026-12-20T02:15:00Z', endAt: '2026-12-20T02:30:00Z', allDay: false }
+  const s = fixture(t, { cands: [cand({ start_at: '2026-12-20T02:30:00Z', end_at: '2026-12-20T03:00:00Z', chained: true,
+    expected_start_at: place.startAt, expected_end_at: place.endAt })], jobberPage: [{ id: 'gid-11', ...moved }], jobberById: [moved, moved],
+    guardFacts: facts({ chained: true, expected_start: place.startAt, expected_end: place.endAt, sent_start: place.startAt, sent_end: place.endAt }) })
+  const r = await s.run()
+  assert.equal(s.calls.adopts.length + s.calls.pushes.length + s.calls.events.length, 0)
+  assert.equal(r.surfaced_visits[0].reason, 'jobber_night_moved')
+  assert.equal(r.surfaced_visits[0].place_start_at, place.startAt)
 })
 
 test('G3: a guarded visit where Jobber holds our last send is re-sent silently, no event', async (t) => {
@@ -127,8 +139,9 @@ test('G1: a night that is not settled waits for the next run', async (t) => {
   const moved = { startAt: '2026-12-20T02:30:00Z', endAt: '2026-12-20T03:00:00Z', allDay: false }
   const s = fixture(t, { cands: [cand({ start_at: '2026-12-20T02:00:00Z', end_at: '2026-12-20T02:30:00Z', guarded: true })], jobberPage: [{ id: 'gid-11', ...moved }],
     jobberById: [moved], guardFacts: facts({ settled: false }) })
-  await s.run()
+  const r = await s.run()
   assert.equal(s.calls.events.length + s.calls.pushes.length + s.calls.adopts.length, 0)
+  assert.equal(r.surfaced_visits.length, 0)
 })
 
 test('a visit whose push is in flight is never adopted', async (t) => {
@@ -146,14 +159,10 @@ test('a route visit is compared with its 15-minute place, not its real time', as
   assert.equal(s.calls.adopts.length + s.calls.pushes.length, 0)
 })
 
-test('test mode posts a 112-YA event once, claimed first, as Visit Calendar in #apps-notifications', async (t) => {
+test('#275: nothing is posted, even with the old post switch on (Fred: "No post, warning only")', async (t) => {
   const moved = { startAt: '2026-12-20T02:30:00Z', endAt: '2026-12-20T03:00:00Z', allDay: false }
-  const back = { startAt: '2026-12-20T02:00:00Z', endAt: '2026-12-20T02:30:00Z', allDay: false }
-  const s = fixture(t, { cands: [cand({ start_at: back.startAt, end_at: back.endAt, guarded: true })], jobberPage: [{ id: 'gid-11', ...moved }],
-    jobberById: [moved, moved, back], guardFacts: facts(), slack: 'test' })
+  const s = fixture(t, { cands: [cand({ start_at: '2026-12-20T02:00:00Z', end_at: '2026-12-20T02:30:00Z', guarded: true })], jobberPage: [{ id: 'gid-11', ...moved }],
+    jobberById: [moved, moved], guardFacts: facts(), slack: 'test' })
   await s.run()
-  assert.equal(s.calls.slack.length, 1)
-  assert.equal(s.calls.slack[0].channel, 'C0BJYHQKZM1')
-  assert.match(s.calls.slack[0].text, /^\[TEST\] Visit Calendar: David, night of Sat, Dec 19: 1 visit moved in Jobber was put back\.$/)
-  assert.ok(s.calls.claims.some((c) => c.p_dry_run) && s.calls.claims.some((c) => !c.p_dry_run))
+  assert.equal(s.calls.slack.length + s.calls.claims.length + s.calls.events.length, 0)
 })

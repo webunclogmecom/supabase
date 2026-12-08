@@ -60,8 +60,6 @@
 // ============================================================================
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { isSecretKeyCaller } from "../_shared/service-caller.ts";
-import { slackHeader, slackIdentity, slackSections } from "../_shared/slack-notify.ts";
-import { nightRouteMessage, type NightLine, type Where } from "../_shared/night-route-message.ts";
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -279,10 +277,13 @@ async function jobberStartAtByGid(token: string, gid: string): Promise<string | 
 }
 
 // ================================================================================================
-// THE NIGHT PUT-BACK (Trello #255, build step 4c; plan section 6, G1 to G11). Fred's pick 4: "a night visit moved or
-// reordered in Jobber: the Calendar wins and the office is told". Only guarded or route visits reach it, and none exists
-// while night_guard_from is '' and night_chain_mode is 'off'. The post has its own switch, night_guard_slack ('off' |
-// 'test' = 112-YA events only | 'on'); while it is off an event is logged in sync_log only (plan phase 2b).
+// A NIGHT VISIT MOVED IN JOBBER (Trello #255 step 4c, changed by #275 on 2026-12-08). Fred, voice note 2026-12-08: "leave it like that
+// in Jobber, but in the calendar to have the little warning that says that it's not matching, it's not synchronized with Jobber".
+// Until then (Nov 30 pick 4, "the Calendar wins and the office is told") a guarded or route visit moved by a person was put back and
+// posted in #apps-notifications; on Dec 7 that put back 12 of Diego's moves. Now it is listed with reason jobber_night_moved: the
+// Calendar shows the warning with "Use Jobber's schedule" and "Keep Calendar's schedule" (ops.v_calendar_push_health). Nothing is
+// put back and nothing is posted (Fred's pick: "No post, warning only"). G1 to G3 and the two live reads still tell a person's move
+// from our own late write, which is re-sent as before.
 // ================================================================================================
 type Sched = { start: string | null; end: string | null; allDay: boolean }
 type JSched = { startAt?: string | null; endAt?: string | null; allDay?: boolean } | null
@@ -296,58 +297,6 @@ function sameSched(j: JSched, s: Sched): boolean {
 async function jobberSchedByGid(token: string, gid: string): Promise<JSched> {
   const d = await gql(token, `{ visit(id:"${gid}"){ startAt endAt allDay } }`)
   return d?.visit ?? null
-}
-// Deno's ICU writes a narrow no-break space before AM/PM (U+202F; seen in the first [TEST] post), Node's a plain one: the
-// post says "9:40 PM" with a plain space, so a search for it in Slack finds it.
-const clockEt = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso)).replace(/[  ]/g, ' ')
-const dayLabel = (date: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
-// Where Jobber has it, in the post's words: onto another stop's place, another time, another day, or no time.
-function whereInJobber(j: JSched, f: any): Where {
-  if (!j?.startAt || j.allDay) return { kind: 'none' }
-  if (f.chained) {
-    const other = (f.route ?? []).find((r: any) => r.visit_id !== f.visit_id && r.start && minuteOf(r.start) === minuteOf(j.startAt!))
-    if (other) return { kind: 'stop', stop: other.stop }
-  }
-  const jd = etParts(new Date(j.startAt)).date
-  const xd = f.expected_start ? etParts(new Date(f.expected_start)).date : f.visit_date
-  return jd !== xd ? { kind: 'day', day: dayLabel(jd) } : { kind: 'time', time: clockEt(j.startAt) }
-}
-// G6: one post per event, claimed first, as "Visit Calendar" in #apps-notifications; later events of the night in the
-// first post's thread. Returns true when Slack took it.
-async function postNightEvent(eventId: number): Promise<boolean> {
-  const { data: sw } = await supabase.from('app_config').select('value').eq('key', 'night_guard_slack').maybeSingle()
-  const mode = sw?.value ?? 'off'
-  if (mode !== 'test' && mode !== 'on') return false
-  const { data: peek } = await supabase.rpc('fn_night_route_slack_claim', { p_event_id: eventId, p_post_test: true, p_dry_run: true })
-  if (!peek || peek.skip || (mode === 'test' && !peek.test)) return false
-  const { data: facts, error } = await supabase.rpc('fn_night_route_slack_claim', { p_event_id: eventId, p_post_test: true })
-  if (error || !facts || facts.skip) return false
-  const first = (facts.visit_ids ?? [])[0]
-  const msg = nightRouteMessage({
-    test: !!facts.test, truck: facts.truck, night: dayLabel(facts.shift_date), chained: !!facts.chained,
-    link: first ? `https://calendar.unclogme.app/?visit=${first}&date=${facts.shift_date}` : undefined,
-    lines: facts.lines ?? [], verified: !!facts.verified, nth: Number(facts.nth ?? 1), threadReply: !!facts.thread_ts,
-    postedAtEtHour: Number(etParts(new Date()).time.slice(0, 2)),
-  })
-  let ts: string | null = null, err: string | null = null
-  try {
-    const token = Deno.env.get('SLACK_BOT_TOKEN')
-    if (!token) throw new Error('SLACK_BOT_TOKEN is not set')
-    const r = await fetch('https://slack.com/api/chat.postMessage', {
-      method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({
-        channel: 'C0BJYHQKZM1', text: msg.text, ...(facts.thread_ts ? { thread_ts: facts.thread_ts } : {}),
-        ...(await slackIdentity(token, 'Visit Calendar', 'visit-calendar')),
-        blocks: [slackHeader(msg.header), ...slackSections([msg.main, ...msg.lines, msg.last].join('\n'))],
-      }),
-    })
-    const j = await r.json()
-    if (!j.ok) throw new Error(j.error ?? 'Slack refused the post')
-    ts = j.ts
-  } catch (e) { err = e instanceof Error ? e.message : String(e) }
-  await supabase.from('slack_event_posts').update({ posted_at: ts ? new Date().toISOString() : null, message_ts: ts, error: err })
-    .eq('event_kind', 'night_route_guard').eq('ref_id', eventId)
-  return !!ts
 }
 
 async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
@@ -427,15 +376,15 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
     // same-DATE time disagreements, one of them a time that had originally come FROM Jobber).
     const surfaced: Array<{
       id: number; jobber_date: string; reason: string; app_source: string | null
-      jobber_start_at?: string | null; jobber_all_day?: boolean; our_start_at?: string | null
+      jobber_start_at?: string | null; jobber_all_day?: boolean; our_start_at?: string | null; place_start_at?: string | null
     }> = []
     // SHADOW MODE: what the last-writer-wins rule WOULD have decided on each surfaced visit.
     // Written to sync_log.details only. Nothing reads it to act.
     const lwwShadow: LwwShadow[] = []
-    // #255 (plan section 6): our own stale writes (Rule B), the night visits to put back (Rule A), and visits left for the
-    // next run (push in flight, or Rule B unreadable).
+    // #255 (plan section 6): our own stale writes (Rule B), the guarded or route visits that differ (Rule A; #275: listed for the
+    // Calendar's warning, never put back), and visits left for the next run (push in flight, or Rule B unreadable).
     const staleSends: Cand[] = []
-    const putBack: Cand[] = []
+    const nightMoved: Cand[] = []
     const inFlight: number[] = []
     // null-safe instant compare (audit JSONB text vs PostgREST ISO text — formats differ, compare epochs)
     const sameInstant = (a: string | null | undefined, b: string | null | undefined): boolean =>
@@ -451,8 +400,8 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
         p_visit_id: c.id, p_date: jDate, p_start: jv.allDay ? null : jv.startAt, p_end: jv.allDay ? null : jv.endAt, p_all_day: !!jv.allDay })
       if (staleErr) { inFlight.push(c.id); continue }
       if (stale === true) { staleSends.push(c); continue }
-      // #255 RULE A: a guarded visit, or one in a night route, is only ever put back (G1 to G11, below).
-      if (c.guarded || c.chained) { putBack.push(c); continue }
+      // #255 RULE A: a guarded visit, or one in a night route, is never adopted by this run. #275: a person's move is listed (below).
+      if (c.guarded || c.chained) { nightMoved.push(c); continue }
       // #255: a visit whose own push is still in flight is never adopted or shown as a card (healing it is still allowed).
       const confirmedNow = !c.sync_state || c.sync_state === 'confirmed'
       const { data: le, error: leErr } = await supabase.rpc('visit_last_schedule_edit', { p_visit_id: c.id })
@@ -547,68 +496,35 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
       adoptFail += Math.max(0, adoptable.length - MAX_RECONCILE_PER_RUN)
     } else { healFail = healable.length; adoptFail = adoptable.length }
 
-    // #255: Rule B resends, then the night put-back (plan section 6). Detect-only runs change nothing here either.
-    let staleResent = 0, ourLateResent = 0, putBackSkipped = 0, nightEvents = 0, nightVerified = 0, nightPosts = 0
-    if (reconcile) {
-      const sendSchedule = (id: number) => supabase.rpc('fn_request_jobber_push', { p_visit_id: id, p_op: 'upsert', p_changed: ['schedule'] })
-      for (const c of staleSends.slice(0, MAX_RECONCILE_PER_RUN)) { const { error } = await sendSchedule(c.id); if (!error) staleResent++ }
-      const groups = new Map<string, { facts: any[]; seen: JSched[]; ids: number[]; gids: string[] }>()
-      for (const c of putBack.slice(0, MAX_RECONCILE_PER_RUN)) {
-        try {
-          const { data: f } = await supabase.rpc('fn_night_guard_facts', { p_visit_id: c.id })          // G1: fresh facts
-          if (!f || !f.settled) { putBackSkipped++; continue }                                         // its night is not settled
-          const j1 = await jobberSchedByGid(token, c.jobber_gid)
-          if (sameSched(j1, { start: f.expected_start, end: f.expected_end, allDay: !!f.expected_all_day })) continue   // G2
-          if (f.sent_start && sameSched(j1, { start: f.sent_start, end: f.sent_end, allDay: !!f.sent_all_day })) {       // G3
-            await sendSchedule(c.id); ourLateResent++; continue                                        // our own late write
-          }
-          if (!f.sent_at || Date.now() - new Date(f.sent_at).getTime() < 120_000) { putBackSkipped++; continue }
-          await new Promise((s) => setTimeout(s, 1500))
-          const j2 = await jobberSchedByGid(token, c.jobber_gid)
-          if (JSON.stringify(j1) !== JSON.stringify(j2)) { putBackSkipped++; continue }                // two live reads must agree
-          const key = `${f.shift_date}|${f.vehicle_id}`
-          const g = groups.get(key) ?? { facts: [], seen: [], ids: [], gids: [] }
-          g.facts.push(f); g.seen.push(j1); g.ids.push(c.id); g.gids.push(c.jobber_gid); groups.set(key, g)
-        } catch { putBackSkipped++ }
-      }
-      for (const [, g] of groups) {
-        const f0 = g.facts[0]
-        const lines: NightLine[] = g.facts.map((f, i) => ({
-          link: `https://calendar.unclogme.app/?visit=${f.visit_id}&date=${f.visit_date}`,
-          label: `${f.client_code ?? ''} ${f.client_name ?? ''}`.trim(),
-          wasStop: f.chained ? f.stop : null,
-          moved: whereInJobber(g.seen[i], f),
-          back: f.chained ? { kind: 'stop' as const, stop: f.stop } : { kind: 'time' as const, time: f.expected_start ? clockEt(f.expected_start) : 'Anytime' },
-        }))
-        const details = { shift_date: f0.shift_date, vehicle_id: f0.vehicle_id, truck: f0.truck, chained: !!f0.chained,
-          test: g.facts.every((f) => !!f.test), visit_ids: g.ids, jobber: g.seen, lines, verified: false }
-        // G4: the event first, so a run that dies after this is finished by the next one
-        const { data: ev, error: evErr } = await supabase.from('sync_log').insert({
-          sync_source: 'night_route_guard', started_at: new Date().toISOString(), status: 'attention',
-          rows_updated: g.ids.length, rows_errored: 0, details }).select('id').single()
-        if (evErr || !ev) { putBackSkipped += g.ids.length; continue }
-        nightEvents++
-        // G5: put back, schedule only, then read Jobber again: it must equal the place read after the push
-        for (const id of g.ids) await sendSchedule(id)
-        await new Promise((s) => setTimeout(s, 8000))
-        let verified = true
-        for (let i = 0; i < g.ids.length; i++) {
-          try {
-            const { data: f2 } = await supabase.rpc('fn_night_guard_facts', { p_visit_id: g.ids[i] })
-            const j3 = await jobberSchedByGid(token, g.gids[i])
-            if (!f2 || !sameSched(j3, { start: f2.expected_start, end: f2.expected_end, allDay: !!f2.expected_all_day })) verified = false
-          } catch { verified = false }
+    // #255: Rule B resends (reconcile runs only). #275: a guarded or route visit a PERSON moved in Jobber is listed for the Calendar's
+    // warning (reason jobber_night_moved, with Jobber's value and the route place), whatever the mode: listing changes nothing.
+    let staleResent = 0, ourLateResent = 0, nightSkipped = 0, nightSurfaced = 0
+    const sendSchedule = (id: number) => supabase.rpc('fn_request_jobber_push', { p_visit_id: id, p_op: 'upsert', p_changed: ['schedule'] })
+    if (reconcile) for (const c of staleSends.slice(0, MAX_RECONCILE_PER_RUN)) { const { error } = await sendSchedule(c.id); if (!error) staleResent++ }
+    for (const c of nightMoved.slice(0, MAX_RECONCILE_PER_RUN)) {
+      try {
+        const { data: f } = await supabase.rpc('fn_night_guard_facts', { p_visit_id: c.id })          // G1: fresh facts
+        if (!f || !f.settled) { nightSkipped++; continue }                                             // its night is not settled
+        const j1 = await jobberSchedByGid(token, c.jobber_gid)
+        if (sameSched(j1, { start: f.expected_start, end: f.expected_end, allDay: !!f.expected_all_day })) continue   // G2
+        if (f.sent_start && sameSched(j1, { start: f.sent_start, end: f.sent_end, allDay: !!f.sent_all_day })) {       // G3
+          if (reconcile) { await sendSchedule(c.id); ourLateResent++ }                                 // our own late write
+          continue
         }
-        if (verified) nightVerified++
-        await supabase.from('sync_log').update({ status: verified ? 'success' : 'attention', finished_at: new Date().toISOString(),
-          details: { ...details, verified } }).eq('id', ev.id)
-        if (await postNightEvent(ev.id)) nightPosts++                                                  // G6, after G5
-      }
+        if (!f.sent_at || Date.now() - new Date(f.sent_at).getTime() < 120_000) { nightSkipped++; continue }
+        await new Promise((s) => setTimeout(s, 1500))
+        const j2 = await jobberSchedByGid(token, c.jobber_gid)
+        if (JSON.stringify(j1) !== JSON.stringify(j2) || !j1?.startAt) { nightSkipped++; continue }   // two live reads must agree
+        surfaced.push({ id: c.id, jobber_date: etParts(new Date(j1.startAt)).date, reason: 'jobber_night_moved', app_source: null,
+          jobber_start_at: j1.startAt, jobber_all_day: !!j1.allDay, our_start_at: c.start_at ?? null,
+          place_start_at: f.chained ? (f.expected_start ?? null) : null })
+        nightSurfaced++
+      } catch { nightSkipped++ }
     }
 
     const residual = healFail + adoptFail   // reconcile writes that didn't land
     const dur = Math.round((Date.now() - startMs) / 1000)
-    const needsAttention = residual > 0 || surfaced.length > 0 || nightEvents > nightVerified
+    const needsAttention = residual > 0 || surfaced.length > 0
     const status = drifted.length === 0 ? 'success' : (needsAttention ? 'attention' : 'success')
     await supabase.from('sync_log').insert({
       sync_source: 'jobber_visit_drift', started_at: startedAt, finished_at: new Date().toISOString(),
@@ -624,8 +540,8 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
         time_refined_visit_ids: refinedIds.slice(0, 100),
         // #255 (plan section 6)
         stale_resent: staleResent, stale_send_ids: staleSends.map((c) => c.id).slice(0, 100),
-        put_back_candidates: putBack.length, our_late_resent: ourLateResent, put_back_skipped: putBackSkipped,
-        night_events: nightEvents, night_verified: nightVerified, night_posts: nightPosts, in_flight_ids: inFlight.slice(0, 100),
+        night_moved_candidates: nightMoved.length, our_late_resent: ourLateResent, night_skipped: nightSkipped,
+        night_surfaced: nightSurfaced, in_flight_ids: inFlight.slice(0, 100),
       },
     })
     return { reconcile_enabled: reconcile, checked: cands.length, drift_found: drifted.length, healable: healable.length, healed, adoptable: adoptable.length, adopted, time_refined: refinedIds.length, jobber_origin_surfaced: surfaced.length, surfaced_visits: surfaced.slice(0, 50), lww_shadow: lwwShadow.slice(0, 50), residual, read_fail: readFail }
