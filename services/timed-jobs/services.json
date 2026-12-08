@@ -37,6 +37,15 @@
       ],
       "restartPolicyType": "NEVER",
       "builder": "RAILPACK"
+    },
+    "db-watchdog": {
+      "startCommand": "node scripts/watchdog/db_watchdog.js",
+      "cronSchedule": "*/5 * * * *",
+      "watchPatterns": [
+        "scripts/watchdog/**"
+      ],
+      "restartPolicyType": "NEVER",
+      "builder": "RAILPACK"
     }
   }
 }
