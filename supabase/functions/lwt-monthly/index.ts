@@ -505,5 +505,29 @@ Deno.serve(async (req) => {
   const { data: cfg } = await sb.from('app_config').select('key, value').in('key', ['lwt_county_email', 'lwt_county_cc'])
   const val = (k: string) => String(cfg?.find((r: { key: string }) => r.key === k)?.value ?? '').trim()
   const county = val('lwt_county_email'), countyCc = val('lwt_county_cc')
-  return json({ ...data, me: { name: actor, email, can_edit: canEdit }, county_email: county || null, county_cc: countyCc || null }, 200, cors)
+  const sent = await filingEmails(sb)
+  const rows = Array.isArray(data.rows) ? (data.rows as Record<string, unknown>[]).map((r) => (sent.has(Number(r.id)) ? { ...r, email: sent.get(Number(r.id)) } : r)) : data.rows
+  return json({ ...data, rows, me: { name: actor, email, can_edit: canEdit }, county_email: county || null, county_cc: countyCc || null }, 200, cors)
 })
+
+// Trello #238 (Fred, 2026-12-08: "go with P1 and O1, all defaults"): each filing's NEWEST REAL email to the county, as
+// public.v_email_delivery reads it (the one rule of every email chip, Building Apps rule 1e; a CC or BCC in the same email
+// makes the open unknown). Tests never show. A failed read shows no chip, never a wrong one.
+// deno-lint-ignore no-explicit-any
+async function filingEmails(sb: any): Promise<Map<number, { delivery_status: unknown; delivery_at: unknown; delivery_detail: unknown }>> {
+  const out = new Map<number, { delivery_status: unknown; delivery_at: unknown; delivery_detail: unknown }>()
+  const { data: sends, error } = await sb.schema('derm').from('lwt_monthly_sends').select('id, filing_id')
+    .eq('is_test', false).not('resend_email_id', 'is', null).order('sent_at', { ascending: false }).limit(500)
+  if (error) { console.error('lwt-monthly overview: sends not read:', error.message); return out }
+  const newest = new Map<number, number>()
+  for (const s of sends ?? []) if (!newest.has(Number(s.filing_id))) newest.set(Number(s.filing_id), Number(s.id))
+  if (!newest.size) return out
+  const { data: rows, error: e2 } = await sb.from('v_email_delivery').select('send_id, delivery_status, delivery_at, delivery_detail')
+    .eq('source_table', 'lwt_monthly_sends').in('send_id', [...newest.values()])
+  if (e2) { console.error('lwt-monthly overview: delivery not read:', e2.message); return out }
+  for (const [filing, send] of newest) {
+    const d = rows?.find((x: { send_id: number }) => Number(x.send_id) === send)
+    if (d) out.set(filing, { delivery_status: d.delivery_status, delivery_at: d.delivery_at, delivery_detail: d.delivery_detail })
+  }
+  return out
+}
