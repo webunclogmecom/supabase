@@ -8,6 +8,9 @@
 // history and are never rewritten), which it counts. A path is a token ending in a file extension with "docs/" in it.
 // A path counts as present when it exists under the file's own folder, its repo or app folder, the workspace or the
 // vault. "Archived" names the place the cleanup of 2026-12-02 moved it to (<docs root>/_archive/<same sub-path>).
+// LINKS (2026-12-08, Fred: "go with your recommendation"): the vault's real links, the ones Obsidian draws in its graph and its
+// "what links here". Reported, never failing the run: a memory [[name]] with no note of that name (a click makes an empty note),
+// a memory note no other note or the index links to, and a doc's markdown link to a .md file that does not exist. --all lists them.
 import fs from 'node:fs'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -100,5 +103,32 @@ for (const [g, files] of Object.entries(groups)) {
   if (g === 'rules') failRules = missing
   console.log(`${g}: ${files.length} files, ${named} paths named, ${missing} missing (${archived} of them archived)`)
   if (g === 'rules' || all) lines.forEach((l) => console.log(l))
+}
+// ---- LINKS ----
+const linksIn = (txt) => ({
+  wiki: [...txt.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim()),
+  md: [...txt.matchAll(/\]\(([^)#\s]+\.md)(?:#[^)]*)?\)/g)].map((m) => m[1]).filter((u) => !/^[a-z]+:/i.test(u)).map((u) => { try { return decodeURIComponent(u) } catch { return u } }),
+})
+// positive control: both kinds found, an alias and a heading cut, a web address left out
+assert.deepEqual(linksIn('a [[x_y]] b [[z|alias]] [t](../a%20b.md) [u](https://h/x.md) [v](c.md#h)'), { wiki: ['x_y', 'z'], md: ['../a b.md', 'c.md'] })
+{
+  const notes = new Set(groups.memory.map(([rf]) => path.posix.basename(rf, '.md')))
+  const inbound = new Set(); const noNote = []
+  for (const [rf, abs] of groups.memory) {
+    const me = path.posix.basename(rf, '.md'); const { wiki, md } = linksIn(fs.readFileSync(abs, 'utf8'))
+    for (const t of wiki) { if (notes.has(t)) { if (t !== me) inbound.add(t) } else noNote.push(`  ${rf}: [[${t}]]`) }
+    for (const u of md) { const t = path.posix.basename(u.replace(/\\/g, '/'), '.md'); if (notes.has(t) && t !== me) inbound.add(t) }
+  }
+  const unlinked = [...notes].filter((x) => x !== 'MEMORY' && !inbound.has(x)).map((x) => `  memory/${x}.md`)
+  const dead = []; let docLinks = 0
+  for (const [rf, abs] of groups.docs) {
+    for (const u of new Set(linksIn(fs.readFileSync(abs, 'utf8')).md)) {
+      docLinks++
+      const rel = path.posix.normalize(path.posix.dirname(rf) + '/' + u.replace(/\\/g, '/'))
+      if (!(exists(VAULT + rel) || exists(W + rel) || exists(VAULT + u) || exists(W + u))) dead.push(`  ${rf}: ${u}`)
+    }
+  }
+  console.log(`links: memory ${noNote.length} [[links]] to a note that does not exist, ${unlinked.length} notes nothing links to; docs ${docLinks} links, ${dead.length} lead nowhere`)
+  if (all) [...noNote, ...unlinked, ...dead].forEach((l) => console.log(l))
 }
 process.exit(failRules ? 1 : 0)
