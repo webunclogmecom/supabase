@@ -73,5 +73,6 @@
  "pg_cron | truck-gps-health | 17 13 * * *",
  "pg_cron | unopened-email-reminder | 12 15,16 * * *",
  "pg_cron | vehicle-gps-reconcile-nightly | 5 7 * * *",
- "pg_cron | vehicle-stop-facts | 35 * * * *"
+ "pg_cron | vehicle-stop-facts | 35 * * * *",
+ "pg_cron | warranty-billing-health | 19 13 * * *"
 ]
