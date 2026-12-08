@@ -220,7 +220,8 @@ const EMAIL_ICON: Record<EmailFace['icon'], ReactNode> = {
   clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
 };
 // The hover is drawn on document.body, because the history table clips what overflows it. It opens on hover, on keyboard
-// focus and on a tap, like the white tooltip of the other apps (never a native title).
+// focus and on a tap (a tap focuses it too, so the click only shows; leaving it or tapping elsewhere hides it), like the
+// white tooltip of the other apps (never a native title).
 function EmailChip({ email }: { email?: CountyEmail | null }) {
   const face = countyEmailFace(email);
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
@@ -230,7 +231,7 @@ function EmailChip({ email }: { email?: CountyEmail | null }) {
     <>
       <span className={`lw-dc ${face.tone}`} tabIndex={0} aria-label={`${face.label}. ${face.sentence}`}
         onMouseEnter={e => show(e.currentTarget)} onMouseLeave={() => setTip(null)} onFocus={e => show(e.currentTarget)} onBlur={() => setTip(null)}
-        onClick={e => (tip ? setTip(null) : show(e.currentTarget))}>
+        onClick={e => show(e.currentTarget)}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{EMAIL_ICON[face.icon]}</svg>
         {face.label}
       </span>
