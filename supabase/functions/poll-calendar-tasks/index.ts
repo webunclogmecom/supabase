@@ -578,6 +578,18 @@ Deno.serve(async (req) => {
 
     // ---- 3. WALK. The ids filter is uncapped; the page is capped at 100 and truncates silently. --
     const seen = new Map<string, any>();                 // gid -> the raw Jobber node
+    // #275: one row per night task a person moved in Jobber (ops.calendar_task_jobber_drift); a task read this cycle without one
+    // loses its old row at the end of the run.
+    const nightMoved = new Set<number>();
+    const keepNightMove = async (o: OurRow, d: Derived, linked: boolean) => {
+      const { error } = await db.schema("ops").from("calendar_task_jobber_drift").upsert({
+        task_id: o.id, jobber_task_date: d.taskDate, jobber_minutes: d.minutes, jobber_all_day: d.taskDate !== null && d.minutes === null,
+        our_task_date: o.task_date, our_minutes: o.minutes, linked, observed_at: new Date().toISOString(),
+      }, { onConflict: "task_id" });
+      if (error) errors.push(`task ${o.id}: night move not recorded (${error.message})`);
+      nightMoved.add(o.id);
+      details.night_moved_kept = Number(details.night_moved_kept ?? 0) + 1;
+    };
     if (gids.length > 0) {
       let after: string | null = null;
       let totalCount: number | null = null;
@@ -752,6 +764,17 @@ Deno.serve(async (req) => {
           if (mine === true) {
             keys.delete("schedule");
             details.night_slot_kept = Number(details.night_slot_kept ?? 0) + 1;
+          }
+        }
+        // 2026-12-08 (Trello #275, Fred's pick for tasks: "Same as visits"): a NIGHT task a person moved in Jobber stays moved
+        // there; the Calendar keeps its own time and length and shows the warning (ops.v_calendar_task_jobber_drift). Day tasks
+        // still follow Jobber. On Dec 7 this copy moved four intake forms and gave them Jobber's 15-minute length.
+        if (keys.has("schedule")) {
+          const { data: g, error: gErr } = await db.rpc("fn_task_guarded", { p_task_id: taskId });
+          if (gErr) { errors.push(`${gid}: night guard unreadable (${gErr.message}); skipped`); unadopted++; continue; }
+          if (g === true) {
+            keys.delete("schedule");
+            await keepNightMove(o, d, false);
           }
         }
         if (keys.size === 0) continue;
@@ -942,9 +965,26 @@ Deno.serve(async (req) => {
         if (!t) stale = true;
         else {
           const n = seen.get(gidByTask.get(o.id) ?? "");
-          stale = o.task_date !== t.task_date || o.all_day !== (t.all_day === true)
-            || (!t.all_day && (o.minutes !== t.minutes || o.duration_minutes !== t.duration_minutes))
-            || (!!n && !t.all_day && (!near(n.startAt, t.jobber_start) || !near(n.endAt, t.jobber_end)));
+          const calendarMoved = o.task_date !== t.task_date || o.all_day !== (t.all_day === true)
+            || (!t.all_day && (o.minutes !== t.minutes || o.duration_minutes !== t.duration_minutes));
+          const jobberDiffers = !!n && !t.all_day && (!near(n.startAt, t.jobber_start) || !near(n.endAt, t.jobber_end));
+          stale = calendarMoved || jobberDiffers;
+          // #275 (2026-12-08): only Jobber differs, on a night task, and not with a time we sent: a person moved it. It stays
+          // moved and the Calendar warns; a change made in the Calendar is still followed.
+          if (!calendarMoved && jobberDiffers) {
+            const dn = derive(n);
+            const { data: g, error: gErr } = await db.rpc("fn_task_guarded", { p_task_id: o.id });
+            if (gErr) { errors.push(`follow: task ${o.id}: night guard unreadable (${gErr.message})`); continue; }
+            if (g === true && dn !== null && dn.taskDate !== null) {
+              let mine = false;
+              if (dn.minutes !== null) {
+                const { data: m, error: mErr } = await db.rpc("fn_task_jobber_time_is_ours", { p_task_id: o.id, p_date: dn.taskDate, p_minutes: dn.minutes });
+                if (mErr) { errors.push(`follow: task ${o.id}: sent record unreadable (${mErr.message})`); continue; }
+                mine = m === true;
+              }
+              if (!mine) { await keepNightMove(o, dn, true); continue; }
+            }
+          }
         }
       }
       if (!stale) continue;
@@ -958,6 +998,12 @@ Deno.serve(async (req) => {
       else errors.push(`follow: task ${o.id}: ${out?.code ?? res.status} ${out?.message ?? ""}`.trim());
     }
     details.followed = followed;
+    // #275: a task read this cycle that no longer differs (or was sent again) loses its warning row.
+    const settledIds = [...ours.values()].filter((o) => seen.has(gidByTask.get(o.id) ?? "") && !nightMoved.has(o.id)).map((o) => o.id);
+    for (let i = 0; i < settledIds.length; i += 200) {
+      const { error } = await db.schema("ops").from("calendar_task_jobber_drift").delete().in("task_id", settledIds.slice(i, i + 200));
+      if (error) { errors.push(`night move rows not cleared: ${error.message}`); break; }
+    }
 
     const unmappedAny = unmapped.employees.size + unmapped.clients.size + unmapped.properties.size > 0;
     if (unmappedAny) {
