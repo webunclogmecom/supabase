@@ -386,3 +386,35 @@
 .lw-fmt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.lw-fmt .lw-tile{margin-bottom:0}
 /* Download and Send Email on the right of the check step (Fred, 2026-11-21: "to be to the right"). */
 .lw-chkacts{justify-content:flex-end}
+
+/* Trello #238 (Fred, 2026-12-08: "go with P1 and O1, all defaults"): the county email's chip. Its own Email column from a
+   1150 px page; narrower, the column would push the buttons off the edge, so the chip sits under Filed. A month filed
+   without Send Email keeps an empty slot. The chip's colours and its white hover are Building Apps rule 1e. */
+.lw-hem,.lw-hst-em{display:none}
+@container (min-width:1150px){
+  .lw-htbl{grid-template-columns:46px minmax(140px,1.3fr) minmax(92px,1fr) 62px 74px 84px 104px 132px minmax(118px,1fr) minmax(128px,auto)}
+  .lw-hem{display:block}
+}
+@container (max-width:1149px){
+  .lw-hrow.em>.lw-hst{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+  .lw-hrow.em .lw-hst-em{display:block}
+}
+@container (min-width:900px) and (max-width:1149px){
+  .lw-htbl{grid-template-columns:46px minmax(140px,1.3fr) minmax(92px,1fr) 62px 74px 84px 128px minmax(118px,1fr) minmax(128px,auto)}
+}
+@container (min-width:680px) and (max-width:899px){
+  .lw-htbl{grid-template-columns:46px minmax(110px,1.2fr) 58px 64px 70px 112px minmax(112px,1fr) minmax(112px,auto)}
+}
+@container (max-width:679px){
+  .lw-hrow.em>.lw-hst{align-items:flex-end}
+}
+.lw-dc{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;border:1px solid;border-radius:6px;padding:1px 7px 1px 6px;font-size:11px;font-weight:600;line-height:1.5;cursor:help;vertical-align:middle}
+.lw-dc svg{width:12px;height:12px;flex:none}
+.lw-dc:focus-visible{outline:2px solid var(--lw-brand);outline-offset:1px}
+.lw-dc.green{background:#ecfdf5;color:#047857;border-color:#a7f3d0}
+.lw-dc.teal{background:#f0fdfa;color:#0f766e;border-color:#99f6e4}
+.lw-dc.slate{background:#f1f5f9;color:#475569;border-color:#cbd5e1}
+.lw-dc.red{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+.lw-dc.amber{background:#fffbeb;color:#b45309;border-color:#fde68a}
+.lw-dc.grey{background:#f4f4f5;color:#52525b;border-color:#e4e4e7}
+.lw-etip{position:fixed;z-index:1000;max-width:320px;width:max-content;background:#fff;color:#0f172a;border:1px solid #e5e7eb;border-radius:10px;box-shadow:0 4px 6px -1px rgb(0 0 0/.1),0 2px 4px -2px rgb(0 0 0/.1);padding:6px 12px;font:400 14px/20px Manrope,ui-sans-serif,system-ui,sans-serif;transform:translate(-50%,calc(-100% - 8px));pointer-events:none;white-space:normal}

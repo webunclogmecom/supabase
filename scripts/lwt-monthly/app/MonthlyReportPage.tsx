@@ -7,6 +7,7 @@
 // Plan: Building Apps/DERM Tracker/docs/specs/2026-11-05-monthly-report-in-the-app.md
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { CSSProperties, DragEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ARCHIVE_REASONS, DECAL_GALLONS, MonthlyRules, explainError, serviceSilent, isHeld, isOutOfCounty, monthLabel, offloadMonth, parseTickets,
   recordOutcome, resolvedGallons, ruleInfo,
@@ -40,6 +41,8 @@ interface Visit {
 interface FilingRow {
   period: string; invoice_id: string | null; ticket_count: number; gallons: string; fee: string; status_text: string; tone: string;
   who: string | null; when: string | null; id: number; ym: string; filed: boolean; tickets: string[]; discarded: unknown; report: boolean;
+  // Trello #238: the newest real email to the county for this filing (lwt-monthly's overview, from public.v_email_delivery).
+  email?: CountyEmail | null;
 }
 interface Overview {
   current: { period: string; due: string; days_left: number; badge: string; tone: string; note: string; cta: string };
@@ -172,6 +175,68 @@ async function saveBlob(r: Response, fallback: string) {
   a.download = m ? m[1] : fallback;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+// Trello #238 (Fred, 2026-12-08: "go with P1 and O1, all defaults"): the county email's chip, Building Apps rule 1e with
+// "the county" in place of "the city". The Ops Portal holds the same words in its lib/email-delivery.ts: change both. The
+// state is public.v_email_delivery's (lwt-monthly's overview); this page never works one out. A CC or BCC in the same email
+// makes the open unknown, so a real send (Diego in CC) never reads Opened (pick O1).
+type CountyEmail = { delivery_status?: string | null; delivery_at?: string | null; delivery_detail?: Record<string, unknown> | null };
+type EmailFace = { label: string; tone: 'green' | 'teal' | 'slate' | 'red' | 'amber' | 'grey'; icon: 'eye' | 'check' | 'alert' | 'clock'; sentence: string };
+const etWhen = (v: unknown, mode: 'dateTime' | 'time' = 'dateTime') => {
+  if (typeof v !== 'string' || !v) return '';
+  const t = new Date(v);
+  return Number.isNaN(t.getTime()) ? '' : new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...(mode === 'dateTime' ? { month: 'short', day: 'numeric' } as const : {}), hour: 'numeric', minute: '2-digit' }).format(t);
+};
+function countyEmailFace(e?: CountyEmail | null): EmailFace | null {
+  if (!e?.delivery_status || e.delivery_status === 'no_record') return null;
+  const d = e.delivery_detail ?? {}, at = etWhen(e.delivery_at);
+  const reason = typeof d.bounce_reason === 'string' && d.bounce_reason ? `: ${d.bounce_reason.replace(/[^\s<>()[\],;:"']+@[^\s<>()[\],;:"']+/g, '[email address hidden]')}` : '';
+  const todo = 'Download the report from this row and email it to the county from contact@unclogme.com. It is also in the daily health email.';
+  switch (e.delivery_status) {
+    case 'opened': return { label: 'Opened', tone: 'green', icon: 'eye', sentence: typeof d.open_gap_seconds === 'number' && d.open_gap_seconds < 60
+      ? `Opened ${d.open_gap_seconds} seconds after it arrived, most likely automatically by their email app, so we can't tell if a person read it.`
+      : `Delivered ${etWhen(d.delivered_at)}, opened ${etWhen(d.opened_at, 'time')}. A hint, not proof: phones and mail filters can open emails by themselves.` };
+    case 'delivered': return { label: 'Delivered', tone: 'teal', icon: 'check', sentence: `Delivered ${etWhen(d.delivered_at)}. No open recorded yet. Many email apps block the image we use, so this does not mean unread.` };
+    case 'delivered_open_unknown': return { label: 'Delivered', tone: 'slate', icon: 'check', sentence: d.open_unknown_reason === 'other_recipients'
+      ? `Delivered to the county ${at}. We can't tell if they opened it: a copy went out in the same email (CC or BCC), and its opens would count as theirs.`
+      : `Delivered to the county ${at}. We can't tell if they opened it.` };
+    case 'partly_delivered': return { label: `Delivered ${d.delivered_count} of ${d.to_count}`, tone: 'teal', icon: 'check', sentence: `Delivered to ${d.delivered_count} of ${d.to_count} county inboxes so far. Waiting for the rest.` };
+    case 'partly_bounced': return { label: `Bounced ${d.refused_count} of ${d.to_count}`, tone: 'red', icon: 'alert', sentence: `Delivered to ${d.delivered_count} of ${d.to_count} county inboxes. The rest refused it${reason}. ${todo}` };
+    case 'not_delivered': return { label: 'Not delivered', tone: 'red', icon: 'alert', sentence: d.summary_only === true
+      ? `Not delivered. Our email service reported that the county's email system refused it. ${todo}`
+      : `Not delivered. The county's email system refused it on ${at}${reason}. ${todo}` };
+    case 'spam': return { label: 'Marked as spam', tone: 'amber', icon: 'alert', sentence: 'Delivered, then reported as spam by their email system.' };
+    case 'delayed': return { label: 'Delayed', tone: 'amber', icon: 'clock', sentence: 'Not delivered yet. Their email system is holding it and we keep retrying.' };
+    case 'sending': return { label: 'Sending', tone: 'grey', icon: 'clock', sentence: 'Handed to our email service. Waiting for their email system to answer.' };
+    case 'no_status': return { label: 'No report', tone: 'grey', icon: 'alert', sentence: 'No delivery report came back. It is listed in the daily health email.' };
+    default: return null;
+  }
+}
+const EMAIL_ICON: Record<EmailFace['icon'], ReactNode> = {
+  check: <path d="M20 6 9 17l-5-5" />,
+  eye: <><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></>,
+  alert: <><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></>,
+  clock: <><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></>,
+};
+// The hover is drawn on document.body, because the history table clips what overflows it. It opens on hover, on keyboard
+// focus and on a tap, like the white tooltip of the other apps (never a native title).
+function EmailChip({ email }: { email?: CountyEmail | null }) {
+  const face = countyEmailFace(email);
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  if (!face) return null;
+  const show = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setTip({ x: Math.min(Math.max(r.left + r.width / 2, 168), window.innerWidth - 168), y: r.top }); };
+  return (
+    <>
+      <span className={`lw-dc ${face.tone}`} tabIndex={0} aria-label={`${face.label}. ${face.sentence}`}
+        onMouseEnter={e => show(e.currentTarget)} onMouseLeave={() => setTip(null)} onFocus={e => show(e.currentTarget)} onBlur={() => setTip(null)}
+        onClick={e => (tip ? setTip(null) : show(e.currentTarget))}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{EMAIL_ICON[face.icon]}</svg>
+        {face.label}
+      </span>
+      {tip && createPortal(<div className="lw-etip" role="tooltip" style={{ left: tip.x, top: tip.y }}>{face.sentence}</div>, document.body)}
+    </>
+  );
 }
 
 const Ic = ({ d, style }: { d: string; style?: CSSProperties }) => (
@@ -1911,18 +1976,22 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
               <span className="lw-hn" role="columnheader" aria-sort={sortAria('gallons')}>{sortBtn('gallons', 'Gallons')}</span>
               <span className="lw-hn" role="columnheader" aria-sort={sortAria('fee')}>{sortBtn('fee', 'Fee')}</span>
               <span className="lw-hst" role="columnheader" aria-sort={sortAria('status')}>{sortBtn('status', 'Status')}</span>
+              <span className="lw-hem" role="columnheader">Email</span>
               <span className="lw-hwho" role="columnheader" aria-sort={sortAria('who')}>{sortBtn('who', 'Handled by')}</span>
               <span className="lw-hact" role="columnheader"><button type="button" className={`lw-b ${chosen.length ? 'p' : ''}`} disabled={!chosen.length || busy === 'dlmany'} onClick={() => void downloadPicked(chosen)}><Ic d={I.down} /> {busy === 'dlmany' ? 'Downloading' : `Download${chosen.length ? ` ${chosen.length}` : ''}`}</button></span>
             </div>
             {visible.map(x => (
-              <div key={x.id} role="row" className={`lw-hrow ${picked.has(x.id) && x.report ? 'on' : ''} ${x.discarded ? 'off' : ''} ${!x.filed && !x.discarded ? 'draft' : ''}`} style={{ '--rail': x.tone === 'ok' ? 'var(--lw-ok)' : x.tone === 'warn' ? 'var(--lw-warn)' : 'var(--lw-line2)' } as CSSProperties}>
+              <div key={x.id} role="row" className={`lw-hrow ${picked.has(x.id) && x.report ? 'on' : ''} ${x.discarded ? 'off' : ''} ${!x.filed && !x.discarded ? 'draft' : ''} ${countyEmailFace(x.email) ? 'em' : ''}`} style={{ '--rail': x.tone === 'ok' ? 'var(--lw-ok)' : x.tone === 'warn' ? 'var(--lw-warn)' : 'var(--lw-line2)' } as CSSProperties}>
                 <span className="lw-hck" role="cell">{x.report && <label className="lw-cku"><input type="checkbox" className="lw-ck" aria-label={`Select ${x.period}`} checked={picked.has(x.id)} onChange={() => togglePicked(x.id)} /></label>}</span>
                 <span className="lw-hper" role="cell"><b>{x.period}</b><small>{x.invoice_id || 'No invoice'}</small></span>
                 <span className="lw-hinv" role="cell">{x.invoice_id || 'None'}</span>
                 <span className="lw-hn t" role="cell" data-l="Tickets">{x.ticket_count}</span>
                 <span className="lw-hn g" role="cell" data-l="Gallons">{x.gallons}</span>
                 <span className="lw-hn f" role="cell" data-l="Fee">{x.fee}</span>
-                <span className="lw-hst" role="cell"><span className={`lw-chip ${tone(x.tone)}`}>{x.filed && <Ic d={I.check} />}{x.status_text}</span></span>
+                <span className="lw-hst" role="cell"><span className={`lw-chip ${tone(x.tone)}`}>{x.filed && <Ic d={I.check} />}{x.status_text}</span>{countyEmailFace(x.email) && <span className="lw-hst-em"><EmailChip email={x.email} /></span>}</span>
+                {/* Trello #238: its own Email column from a 1150 px page (empty for a month filed without Send Email); narrower,
+                    the chip sits under Filed (monthly-report.css). */}
+                <span className="lw-hem" role="cell"><EmailChip email={x.email} /></span>
                 <span className="lw-hwho" role="cell">{x.who && <><span className="lw-hav" aria-hidden="true">{x.who[0].toUpperCase()}</span><span><b>{x.who}</b><small>{mdy(x.when)}</small></span></>}</span>
                 <span className="lw-hact" role="cell">{actions(x)}</span>
               </div>
