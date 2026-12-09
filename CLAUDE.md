@@ -5334,6 +5334,23 @@ still flagged (that arm is its purpose).
 minutes. **If `blackout-health` moves, move `health-escalation` too**, or it reports a day-stale
 blackout verdict and says nothing changed.
 
+✅ **THE DATABASE ITSELF IS WATCHED FROM OUTSIDE IT (Trello #265, live 2026-12-08).** On Dec 2 the database ran out of
+memory and went down with nobody told (Fred's pick G1). Railway service `db-watchdog` (`scripts/watchdog/db_watchdog.js`,
+every 5 minutes) reads Supabase's health page and the metrics page and posts in #apps-notifications only when free
+memory is under 15%, swap is over 50 MB, connections pass 100, a service is unhealthy or a page does not answer: once at
+the start (pings Fred), every 30 minutes while it lasts, once when it is over; a yellow line at most once a day past 80%
+committed memory. It writes a `sync_log` row (source `db-watchdog`) each run when the database answers.
+**The morning digest** (Fred's D1: every morning, even when all is zero) is one health-email item a day,
+`db-digest:<yesterday>`, from `public.log_db_digest_health()` (cron `db-digest-health`, 13:28 UTC): the logs part
+(8-second stops by object, server errors by app, slowest reads) that the watchdog reads once a day after 6 AM ET into
+`sync_log` source `db-digest`; the 3 heaviest queries from `ops.db_query_snapshots` (the top 50 of `pg_stat_statements`,
+cron `db-query-snapshot` 04:50 UTC, kept 90 days, RLS on, no grant, not audited); and the watchdog's own day. The
+same logger raises `db-watchdog:stopped` when the watchdog has not written for 30 minutes. Migration
+`2026-12-08_2200_db_digest_health` (rollback beside it). `health-escalate` v35 shows an item that carries `lines` as a
+block, never as an issue. 🛑 The statement label rule lives TWICE, `public.fn_db_query_label` and the watchdog's
+`queryLabel`, with the same fixtures in the migration's VERIFY and the script's `--selftest`: change them together.
+Railway trap and test mode: `services/timed-jobs/README.md`. Spec: `docs/specs/2026-12-08-db-watchdog-265.md`.
+
 
 ### ✅ CALENDAR "HOURS WORKED" = `ops.calendar_hours_estimates`, ONE ROW PER VISIT, READ LIVE (2026-10-16)
 

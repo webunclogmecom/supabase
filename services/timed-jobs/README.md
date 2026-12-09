@@ -41,7 +41,20 @@ Railway **cron service per schedule**. Decision log: `docs/audits/2026-10-07_tim
 | samsara-readings | `services.json` | `*/5 * * * *` | `railway_samsara_readings` | SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SAMSARA_API_TOKEN, RUN_TIMEOUT_MIN=10 | created 2026-10-12 (tank sensors on Moises + truck RPM/PTO/geofence events, plan `docs/superpowers/specs/2026-10-12-samsara-tank-sensors-db-plan.md`); history from 2026-08-20 backfilled locally the same day (sync_log 77921 = the resume point); live on Railway since 2026-10-12 ~17:10 ET (secrets set by Fred); health-watched at 30 min (`2026-10-12_2120`); watchdog every 10 min + manual fallback workflow "Samsara tank readings (fallback)" (2026-10-16) |
 | note-photo | `services.json` | `5 * * * *` | `railway_note_photo` (and the script's own `jobber_note_photo_sync`) | SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (the timed_jobs secret key, set by Fred 2026-11-24), RUN_TIMEOUT_MIN=45 | live since 2026-11-24 ~12:08 ET (Trello #247); sole runner (GitHub schedule removed, its workflow kept as a manual button); 14 days at 05 UTC, else 3; "no run" after 2 h reaches Fred at once (`log_jobber_note_photo_health` hourly, fast lane) and the daily health email (`log_jobber_sync_health`) |
 
+| db-watchdog | `services.json` | `*/5 * * * *` | `db-watchdog` (its own row, NOT through `run_logged.js`: that wrapper writes to the database, the thing it watches) and once a day `db-digest` | SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY (references to samsara-gps), SUPABASE_PAT and SLACK_BOT_TOKEN (pasted by Fred, 2026-12-08); a volume at `/data` holds its state file | live since 2026-12-08 7:46 PM ET (Trello #265): posts in #apps-notifications only when the database is in trouble (spec `docs/specs/2026-12-08-db-watchdog-265.md`); since 2026-12-08 ~10 PM ET it also reads yesterday's logs once a day after 6 AM ET for the morning health email (Fred chose this over a GitHub job, whose daily runs start 8 to 14 hours late). If it stops, the health email says so (`db-watchdog:stopped`, 30 minutes without a row) |
+
 Planned next (plan section 3.3): notes-import (temporary), jobber-visit-nightly.
+
+🛑 **db-watchdog: check the deployment after EVERY change (measured 2026-12-08/09).** A variable change through the API
+or the dashboard started NO deployment (the dashboard stages it until "Deploy" is pressed), and the first push to
+`scripts/watchdog/**` (c8bea9c0, Dec 9 00:11 UTC) did not deploy either, while a later push (e3ba93ec, 03:06 UTC) did.
+So after a change, read the newest deployment and its commit; if it is not yours, redeploy with the GraphQL mutation
+`serviceInstanceDeployV2(serviceId, environmentId)` (the session's Railway CLI login may; refresh it with
+`railway whoami` if it answers "Not Authorized"). The CLI login may NOT create a service: Fred created db-watchdog
+in the dashboard (Railway's GitHub authorization opens a popup the built-in browser blocks).
+⚠ A run before its tokens existed marked an alert as sent with nothing posted (fixed in c8bea9c0: no Slack token
+never counts as sent). Test mode: `WATCHDOG_TEST=1` marks posts [TEST] and never pings; any limit is an env value
+(`WATCHDOG_MEM_MIN_PCT=95` forces a memory alert). Remove both, and deploy, when done.
 
 ## Secrets
 
