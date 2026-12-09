@@ -5336,10 +5336,14 @@ blackout verdict and says nothing changed.
 
 ✅ **THE DATABASE ITSELF IS WATCHED FROM OUTSIDE IT (Trello #265, live 2026-12-08).** On Dec 2 the database ran out of
 memory and went down with nobody told (Fred's pick G1). Railway service `db-watchdog` (`scripts/watchdog/db_watchdog.js`,
-every 5 minutes) reads Supabase's health page and the metrics page and posts in #apps-notifications only when free
-memory is under 15%, swap is over 50 MB, connections pass 100, a service is unhealthy or a page does not answer: once at
-the start (pings Fred), every 30 minutes while it lasts, once when it is over; a yellow line at most once a day past 80%
-committed memory. It writes a `sync_log` row (source `db-watchdog`) each run when the database answers.
+every 5 minutes) reads Supabase's health page and the metrics page and posts in #apps-notifications, as "Database
+Watchdog", only when free memory is under 15%, swap is over 50 MB, connections pass 100, a service is unhealthy or the
+metrics page does not answer: once at the start (pings Fred), every 30 minutes while it lasts, once when it is over, and
+once when the server restarted between two checks. Since 2026-12-09 a problem is read again 65 s later before it is posted,
+🛑 Supabase's health page alone not answering is never an alert (management API, three false alarms on Dec 9), and there
+are no yellow posts (Fred: "No yellow posts at all"); both figures are in the digest (`2026-12-09_1715`).
+🛑 **Supabase's servers run with `vm.panic_on_oom=1`: out of memory reboots the whole machine** (Dec 8, 1:02 PM). Sources and
+the server-size advice: `docs/audits/2026-12-09_database_server_audit.md`. It writes a `sync_log` row (source `db-watchdog`) each run when the database answers.
 **The morning digest** (Fred's D1: every morning, even when all is zero) is one health-email item a day,
 `db-digest:<yesterday>`, from `public.log_db_digest_health()` (cron `db-digest-health`, 13:28 UTC): the logs part
 (8-second stops by object, server errors by app, slowest reads) that the watchdog reads once a day after 6 AM ET into

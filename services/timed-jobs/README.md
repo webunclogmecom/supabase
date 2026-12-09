@@ -55,6 +55,9 @@ in the dashboard (Railway's GitHub authorization opens a popup the built-in brow
 ⚠ A run before its tokens existed marked an alert as sent with nothing posted (fixed in c8bea9c0: no Slack token
 never counts as sent). Test mode: `WATCHDOG_TEST=1` marks posts [TEST] and never pings; any limit is an env value
 (`WATCHDOG_MEM_MIN_PCT=95` forces a memory alert). Remove both, and deploy, when done.
+2026-12-09: posts as "Database Watchdog" (icon `_brand/favicons/database-watchdog`), reads a problem twice 65 s apart
+(`WATCHDOG_CONFIRM_SEC`), never alerts on Supabase's health page alone, posts once per server restart, no yellow posts
+(`97f010ee`, `f456b9c6`). Both pushes deployed by themselves.
 
 ## Secrets
 
