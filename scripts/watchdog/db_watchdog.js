@@ -6,6 +6,9 @@
 // Since 2026-12-09 (Fred: "it's sending often"): a problem is read again about a minute later before it is posted; the health
 // page alone not answering is never an alert (it is Supabase's management API, which gave three 502s that day while the
 // database was fine); no yellow posts (W1 reversed, "No yellow posts at all"). Both figures go to the morning digest.
+// One post when the server restarted since the last check, even if it was up again in time: Supabase's servers run with
+// vm.panic_on_oom=1 (supabase/postgres ansible/tasks/setup-tuned.yml), so running out of memory reboots the whole machine, and
+// the Dec 8 1:01 to 1:03 PM outage fell between two checks.
 // Spec: Supabase/docs/specs/2026-12-08-db-watchdog-265.md
 // DRY_RUN=1 prints instead of posting. WATCHDOG_TEST=1 marks posts [TEST] and never pings. Every limit is an env value.
 // It never runs through run_logged.js (that writes to the database, the thing that may be down); it writes its own
@@ -71,6 +74,8 @@ async function readNow() {
     s.commitLimit = metric(t, 'node_memory_CommitLimit_bytes');
     s.conns = metric(t, 'pg_stat_database_num_backends');
     s.pgUp = metric(t, 'pg_up');
+    s.boot = metric(t, 'node_boot_time_seconds');
+    s.stall = metric(t, 'node_pressure_memory_stalled_seconds_total'); // seconds everything waited for memory since the server started
   }
   return s;
 }
@@ -203,6 +208,9 @@ async function readState() {
   return {};
 }
 
+// The server started again since the last check. shortcut: a restart of Postgres alone (the machine stays up) is only in the morning digest.
+const restarted = (s, st) => !!(s.boot && st.boot && s.boot - st.boot > 60);
+
 // One reading, and when it shows a problem that is not posted yet, a second one: only what is still wrong counts.
 async function check(st, read = readNow) {
   const first = await read();
@@ -218,10 +226,12 @@ async function main() {
   const st = await readState();
   const s = await check(st);
   const p = problems(s);
-  let action = 'none';
+  const ping = TEST ? '' : `<@${FRED}> `;
+  const re = restarted(s, st);
+  const reAt = re ? et(s.boot * 1000) + ' ET' : '';
+  let action = 'none', told = !re;
 
   if (p.length && !st.since) {
-    const ping = TEST ? '' : `<@${FRED}> `;
     const ok = await post('🔴 ' + title(p), `${ping}Since ${et(now)} ET: ${p.map((x) => x.t).join('; ')}. When the database stops, every app stops with it, as on Dec 2.`, fields(s), `Checked every 5 minutes. A reminder at ${et(now + LIM.remindMin * 60000)} ET if it lasts, and a message when it is back to normal.`);
     if (ok) Object.assign(st, { since: now, lastPost: now, title: title(p) });
     action = 'alert';
@@ -232,15 +242,19 @@ async function main() {
     action = 'reminder';
   } else if (!p.length && st.since) {
     const mins = Math.round((now - st.since) / 60000);
-    const ok = await post('✅ Database: back to normal', `Since ${et(now)} ET: ${fields(s).map(([a, b]) => `${a.startsWith('Supabase') ? a : a.toLowerCase()} ${b}`).join(', ')}. It lasted ${mins} minutes (${et(st.since)} to ${et(now)} ET).`);
-    if (ok) { delete st.since; delete st.lastPost; delete st.title; }
+    const ok = await post('✅ Database: back to normal', `Since ${et(now)} ET: ${fields(s).map(([a, b]) => `${a.startsWith('Supabase') ? a : a.toLowerCase()} ${b}`).join(', ')}. It lasted ${mins} minutes (${et(st.since)} to ${et(now)} ET).${re ? ` The server restarted at ${reAt}.` : ''}`);
+    if (ok) { delete st.since; delete st.lastPost; delete st.title; told = true; }
     action = 'back to normal';
+  } else if (re) {
+    told = await post('🟠 Database: the server restarted', `${ping}It restarted at ${reAt} and is answering again. Every app was down just before that.`, fields(s), 'One message per restart.');
+    action = 'restart';
   }
+  if (s.boot && told) st.boot = s.boot;
 
   const commitPct = s.committed && s.commitLimit ? (100 * s.committed) / s.commitLimit : null;
   if (!DRY && E.WATCHDOG_NO_LOG !== '1') await digest(st, now).catch((e) => console.error('digest', String(e))); // never fails the check
   try { if (!DRY) fs.writeFileSync(STATE_FILE, JSON.stringify(st)); } catch (e) { console.error('state file', String(e)); }
-  const reading = { memFreePct: s.memTotal && s.memAvail != null ? Math.round((1000 * s.memAvail) / s.memTotal) / 10 : null, swapMb: s.swapUsed != null ? Math.round(s.swapUsed / 1e5) / 10 : null, conns: s.conns, commitPct: commitPct != null ? Math.round(commitPct) : null, unhealthy: (s.health || []).filter((x) => !x.healthy).map((x) => x.name), healthWhy: s.healthWhy, metricsWhy: s.metricsWhy };
+  const reading = { memFreePct: s.memTotal && s.memAvail != null ? Math.round((1000 * s.memAvail) / s.memTotal) / 10 : null, swapMb: s.swapUsed != null ? Math.round(s.swapUsed / 1e5) / 10 : null, conns: s.conns, commitPct: commitPct != null ? Math.round(commitPct) : null, unhealthy: (s.health || []).filter((x) => !x.healthy).map((x) => x.name), healthWhy: s.healthWhy, metricsWhy: s.metricsWhy, memStallSec: s.stall != null ? Math.round(s.stall) : null };
   console.log(JSON.stringify({ action, problems: p.map((x) => x.k), reading }));
   if (DRY || E.WATCHDOG_NO_LOG === '1') return;
   try { // best effort: the database may be the thing that is down
@@ -273,6 +287,7 @@ if (process.argv.includes('--selftest')) {
   assert.equal(appOf(''), 'server jobs');
   assert.equal(appOf('calendar.unclogme.app'), 'Visit Calendar');
   assert.equal(top([['a', 5], ['b', 3], ['c', 2], ['d', 1], ['e', 1]], 3), 'a 5, b 3, c 2, other 2');
+  assert.deepEqual([[{ boot: 1000 }, {}], [{ boot: 1000 }, { boot: 1000 }], [{ boot: null }, { boot: 1000 }], [{ boot: 5000 }, { boot: 1000 }]].map(([a, b]) => restarted(a, b)), [false, false, false, true]);
   // the second reading: a blip is dropped, a problem that lasts is kept, an alert already posted is not read twice
   LIM.confirmSec = 0;
   const seq = (...a) => { const f = async () => (f.n++, a.shift()); f.n = 0; return f; };
