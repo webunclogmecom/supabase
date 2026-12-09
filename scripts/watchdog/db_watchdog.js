@@ -110,7 +110,8 @@ async function post(head, text, flds, context) {
   if (flds) blocks.push({ type: 'section', fields: flds.map(([a, b]) => ({ type: 'mrkdwn', text: `*${a}*\n${b}` })) });
   if (context) blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: context }] });
   const msg = { channel: CHANNEL, text: `${h}: ${text.replace(/<@[A-Z0-9]+> /, '')}`, blocks, unfurl_links: false, unfurl_media: false };
-  if (DRY || !E.SLACK_BOT_TOKEN) { console.log('WOULD POST' + (E.SLACK_BOT_TOKEN ? '' : ' (no SLACK_BOT_TOKEN)'), JSON.stringify(msg, null, 1)); return true; }
+  if (DRY) { console.log('WOULD POST', JSON.stringify(msg, null, 1)); return true; }
+  if (!E.SLACK_BOT_TOKEN) { console.error('no SLACK_BOT_TOKEN: nothing posted'); return false; } // never counts as sent (Dec 9: a run before the token existed marked an alert open)
   try {
     const r = await fetch('https://slack.com/api/chat.postMessage', { method: 'POST', headers: { Authorization: `Bearer ${E.SLACK_BOT_TOKEN}`, 'Content-Type': 'application/json; charset=utf-8' }, body: JSON.stringify(msg), signal: AbortSignal.timeout(10000) });
     const j = await r.json();
