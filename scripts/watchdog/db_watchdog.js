@@ -120,6 +120,73 @@ async function post(head, text, flds, context) {
   } catch (e) { console.error('slack', String(e)); return false; } // a Slack failure never fails the run; no blind retry
 }
 
+// Once a day, on the first run after 6 AM ET: yesterday's figures from Supabase's logs for the morning health email
+// (Trello #265 step 6; Fred, Dec 8: here and not a GitHub job, whose daily runs start 8 to 14 hours late). Writes one
+// sync_log row (source db-digest, details.day + details.lines) that public.log_db_digest_health() reads at 13:28 UTC.
+// Logs API facts (measured, see scripts/probes/edge_logs.js): ClickHouse over one table `logs`, both bounds required,
+// 24 hours per query, 1000 rows max, errors inside an HTTP 200, 10 queries a minute per token.
+const APPS = { 'calendar.unclogme.app': 'Visit Calendar', 'ops.unclogme.app': 'Ops Portal', 'admin.unclogme.app': 'Admin Review', 'derm.unclogme.app': 'DERM Tracker', 'clients.unclogme.app': 'Client App', 'fp.unclogme.app': 'Field Portal', 'stamp.unclogme.app': 'Stamp Studio', 'planner.unclogme.app': 'Picture Planner', 'hub.unclogme.app': 'Hub' };
+const appOf = (h) => (!h ? 'server jobs' : APPS[h] || (h.endsWith('.lovable.app') ? 'Lovable previews' : h));
+const isoDay = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+function etMidnight(day) {
+  for (const off of ['-05:00', '-04:00']) { const t = new Date(`${day}T00:00:00${off}`); if (isoDay(t) === day && et(t, { hour: '2-digit', hourCycle: 'h23' }) === '00') return t; }
+  return null;
+}
+// The object a statement works on: the same rule as public.fn_db_query_label in the database (keep the two in step).
+function queryLabel(q) {
+  const m = /"([a-z_][a-z0-9_]*)"[.]"([a-z_][a-z0-9_]*)"[(]/.exec(q) || /(?:from|join)\s+"?([a-z_][a-z0-9_]*)"?[.]"?([a-z_][a-z0-9_]*)/i.exec(q) || /\b(?!pg_catalog[.])([a-z_][a-z0-9_]*)[.]([a-z_][a-z0-9_]*)\s*[(]/i.exec(q);
+  return m ? `${m[1]}.${m[2]}` : String(q || '').replace(/\s+/g, ' ').slice(0, 60);
+}
+const top = (rows, k) => rows.slice(0, k).map(([name, n]) => `${name} ${n}`).concat(rows.length > k ? [`other ${rows.slice(k).reduce((a, [, n]) => a + n, 0)}`] : []).join(', ');
+
+async function logs(sql, from, to) {
+  const u = new URL(`https://api.supabase.com/v1/projects/${REF}/analytics/endpoints/logs`);
+  u.searchParams.set('sql', sql);
+  u.searchParams.set('iso_timestamp_start', from.toISOString().replace('.000Z', 'Z'));
+  u.searchParams.set('iso_timestamp_end', to.toISOString().replace('.000Z', 'Z'));
+  const r = await fetch(u, { headers: { Authorization: `Bearer ${E.SUPABASE_PAT}` }, signal: AbortSignal.timeout(30000) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || j.error || !Array.isArray(j.result)) throw new Error(`HTTP ${r.status} ${JSON.stringify((j && (j.error || j.message)) || '').slice(0, 120)}`);
+  if (j.result.length >= 1000) throw new Error('hit the 1000-row cap');
+  return j.result;
+}
+
+async function digestLines(day) {
+  const from = etMidnight(day), to = new Date(from.getTime() + 864e5); // shortcut: the one 25-hour day a year loses its last hour (the API clips at 24 h)
+  const stops = await logs(`select log_attributes['parsed.query_id'] id, count() n, any(substring(log_attributes['parsed.query'], 1, 4000)) q from logs where source = 'postgres_logs' and event_message = 'canceling statement due to statement timeout' group by id order by n desc limit 300`, from, to);
+  const hosts = await logs(`select domain(coalesce(nullIf(log_attributes['request.headers.origin'], ''), log_attributes['request.headers.referer'])) h, count() n, countIf(toInt32OrZero(log_attributes['response.status_code']) >= 500) e5 from logs where source = 'edge_logs' group by h order by n desc limit 300`, from, to);
+  const slow = await logs(`select log_attributes['request.path'] p, count() n, quantile(0.95)(toFloat64OrNull(log_attributes['response.origin_time'])) p95 from logs where source = 'edge_logs' and startsWith(log_attributes['request.path'], '/rest/v1/') and (log_attributes['request.method'] = 'GET' or startsWith(log_attributes['request.path'], '/rest/v1/rpc/')) group by p having n >= 20 order by p95 desc limit 3`, from, to);
+  const requests = hosts.reduce((a, x) => a + Number(x.n), 0);
+  if (!requests) return { lines: ['From the logs: Supabase returned no requests at all for this day, so these figures prove nothing.'], requests };
+  const by = (rows, key, val) => [...rows.reduce((m, x) => m.set(key(x), (m.get(key(x)) || 0) + Number(val(x))), new Map())].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const st = by(stops, (x) => queryLabel(x.q), (x) => x.n), er = by(hosts, (x) => appOf(x.h), (x) => x.e5);
+  const nSt = st.reduce((a, [, n]) => a + n, 0), nEr = er.reduce((a, [, n]) => a + n, 0);
+  return {
+    requests, stops: nSt, errors: nEr,
+    lines: [
+      `Stopped at the 8-second limit: ${nSt}${nSt ? ` (${top(st, 3)})` : ''}`,
+      `Server errors: ${nEr}${nEr ? ` (${top(er, 3)})` : ''}, of ${requests.toLocaleString('en-US')} requests`,
+      slow.length ? `Slowest reads (the slowest 1 call in 20): ${slow.map((x) => `${String(x.p).replace(/^\/rest\/v1\/(rpc\/)?/, '')} ${(Number(x.p95) / 1000).toFixed(1)} s`).join(', ')}` : 'Slowest reads: no read was called 20 times',
+    ],
+  };
+}
+
+async function digest(st, now) {
+  const today = isoDay(now);
+  if (Number(et(now, { hour: '2-digit', hourCycle: 'h23' })) < 6 || st.digestDay === today) return;
+  const day = isoDay(etMidnight(today).getTime() - 3600e3); // yesterday, Eastern
+  let d, status = 'success';
+  try { d = await digestLines(day); } catch (e) {
+    st.digestTries = st.digestTriesDay === today ? (st.digestTries || 0) + 1 : 1; st.digestTriesDay = today;
+    console.error('digest', String(e.message || e));
+    if (st.digestTries < 3) return; // the next run, 5 minutes later, tries again
+    d = { lines: [`From the logs: could not read Supabase's logs 3 times this morning (${String(e.message || e).slice(0, 120)}).`] }; status = 'error';
+  }
+  const r = await fetch(`${E.SUPABASE_URL}/rest/v1/sync_log`, { method: 'POST', signal: AbortSignal.timeout(8000), headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+    body: JSON.stringify({ sync_source: 'db-digest', started_at: new Date(now), finished_at: new Date(), status, details: { day, ...d } }) });
+  if (r.ok) st.digestDay = today; else console.error('digest sync_log HTTP', r.status); // not written: the next run tries again
+}
+
 async function readState() {
   try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch {}
   try { // fallback while the database answers: the last run's state in sync_log
@@ -160,6 +227,7 @@ async function main() {
     if (ok) st.warnDay = etDay(now);
   }
 
+  if (!DRY && E.WATCHDOG_NO_LOG !== '1') await digest(st, now).catch((e) => console.error('digest', String(e))); // never fails the check
   try { if (!DRY) fs.writeFileSync(STATE_FILE, JSON.stringify(st)); } catch (e) { console.error('state file', String(e)); }
   const reading = { memFreePct: s.memTotal && s.memAvail != null ? Math.round((1000 * s.memAvail) / s.memTotal) / 10 : null, swapMb: s.swapUsed != null ? Math.round(s.swapUsed / 1e5) / 10 : null, conns: s.conns, commitPct: commitPct != null ? Math.round(commitPct) : null, unhealthy: (s.health || []).filter((x) => !x.healthy).map((x) => x.name), healthWhy: s.healthWhy, metricsWhy: s.metricsWhy };
   console.log(JSON.stringify({ action, problems: p.map((x) => x.k), reading }));
@@ -181,7 +249,20 @@ if (process.argv.includes('--selftest')) {
   const good = { health: [{ name: 'db', healthy: true }], memTotal: 4e9, memAvail: 2.8e9, swapUsed: 20480, conns: 13, pgUp: 1 };
   assert.deepEqual(problems(good), []);
   assert.deepEqual(problems({ healthWhy: 'no answer in 10 seconds', metricsWhy: 'HTTP 503' }).map((x) => x.k), ['health', 'metrics']);
+  // the digest's pure parts: the same label fixtures as the migration 2026-12-08_2200, and Eastern midnight both sides of a clock change
+  assert.equal(queryLabel('WITH pgrst_source AS (SELECT "pgrst_call".* FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL "ops"."calendar_grease_estimates"("p_from" := pgrst_body."p_from") pgrst_call) SELECT pg_catalog.count(_postgrest_t)'), 'ops.calendar_grease_estimates');
+  assert.equal(queryLabel('WITH pgrst_source AS ( SELECT "ops"."v_calendar_visit"."id" FROM "ops"."v_calendar_visit" )'), 'ops.v_calendar_visit');
+  assert.equal(queryLabel('select * from client."v_client_billing" where x = $1'), 'client.v_client_billing');
+  assert.equal(queryLabel('SELECT pg_catalog.count(*), public.fn_refresh_stop_facts()'), 'public.fn_refresh_stop_facts');
+  assert.equal(queryLabel('BEGIN'), 'BEGIN');
+  assert.equal(etMidnight('2026-12-08').toISOString(), '2026-12-08T05:00:00.000Z');
+  assert.equal(etMidnight('2026-07-04').toISOString(), '2026-07-04T04:00:00.000Z');
+  assert.equal(appOf(''), 'server jobs');
+  assert.equal(appOf('calendar.unclogme.app'), 'Visit Calendar');
+  assert.equal(top([['a', 5], ['b', 3], ['c', 2], ['d', 1], ['e', 1]], 3), 'a 5, b 3, c 2, other 2');
   console.log('selftest ok');
+} else if (process.argv.includes('--digest')) { // node db_watchdog.js --digest YYYY-MM-DD: print that day's lines, write nothing
+  digestLines(process.argv[process.argv.indexOf('--digest') + 1]).then((d) => console.log(JSON.stringify(d, null, 1)), (e) => { console.error(e); process.exit(1); });
 } else {
   main().catch((e) => { console.error(e); process.exit(1); });
 }

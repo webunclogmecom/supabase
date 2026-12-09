@@ -107,11 +107,18 @@ function whatToDo(row: Record<string, any>): string | null {
   return w ? String(w) : null;
 }
 
+// A digest item (Trello #265, db-digest-health: "Database, yesterday") carries `lines`: it is information, not an
+// issue. It is new every morning (keyed by the date), shown as a title with its lines, never counted as an issue,
+// never offered a silence, and yesterday's is left out of Resolved.
+const isDigest = (r: any) => Array.isArray(r.item?.lines);
+
 function render(p: any): { subject: string; html: string; text: string } {
-  const nNew = p.new.length, nStale = p.stale.length, nRes = p.resolved.length;
+  const resolved = p.resolved.filter((r: any) => !String(r.item_key).startsWith("db-digest:"));
+  const nNew = p.new.filter((r: any) => !isDigest(r)).length, nStale = p.stale.length, nRes = resolved.length;
   const subject = nStale > 0
     ? `UnclogMe health: ${nStale} unresolved ${nStale === 1 ? "issue" : "issues"}${nNew ? `, ${nNew} new` : ""}`
-    : `UnclogMe health: ${nNew} new ${nNew === 1 ? "issue" : "issues"}`;
+    : nNew > 0 ? `UnclogMe health: ${nNew} new ${nNew === 1 ? "issue" : "issues"}`
+    : `UnclogMe health: nothing new (database digest)`;
 
   const L: string[] = [];
   const T: string[] = [];
@@ -120,6 +127,13 @@ function render(p: any): { subject: string; html: string; text: string } {
     L.push(`<h3 style="margin:18px 0 6px;font:600 15px system-ui">${esc(title)}</h3><ul style="margin:0;padding-left:18px">`);
     T.push(`\n${title}`);
     for (const r of rows) {
+      if (isDigest(r)) {
+        const lines: string[] = r.item.lines.map(String);
+        L.push(`<li style="margin:4px 0;font:14px system-ui"><b>${esc(r.item.reason)}</b>` +
+          lines.map((x) => `<div style="margin:2px 0 0">${esc(x)}</div>`).join("") + `</li>`);
+        T.push(`  ${r.item.reason}\n${lines.map((x) => `     ${x}`).join("\n")}`);
+        continue;
+      }
       const w = whatToDo(r);
       L.push(`<li style="margin:4px 0;font:14px system-ui">${itemLine(r)}` +
         (w ? `<div style="color:#555;font:13px system-ui;margin:2px 0 0">${esc(w)}</div>` : "") +
@@ -134,7 +148,7 @@ function render(p: any): { subject: string; html: string; text: string } {
   if (nRes) {
     L.push(`<h3 style="margin:18px 0 6px;font:600 15px system-ui">Resolved</h3><ul style="margin:0;padding-left:18px">`);
     T.push(`\nResolved`);
-    for (const r of p.resolved) {
+    for (const r of resolved) {
       L.push(`<li style="margin:4px 0;font:14px system-ui">${esc(r.check_name)} · ${esc(r.item_key)}</li>`);
       T.push(`  ${r.check_name} · ${r.item_key}`);
     }
@@ -143,9 +157,10 @@ function render(p: any): { subject: string; html: string; text: string } {
 
   L.push(`<p style="color:#888;font:12px system-ui;margin:20px 0 0">` +
     `You get this only when something is new or has been open ${p.stale_days}+ days. ` +
-    `Silence means nothing changed and nothing has festered. Full state: <code>select * from ops.v_health_status;</code>` +
+    `Silence means nothing changed and nothing has festered. The database digest comes every morning (Fred, Dec 8). ` +
+    `Full state: <code>select * from ops.v_health_status;</code>` +
     `</p>`);
-  T.push(`\nYou get this only when something is new or has been open ${p.stale_days}+ days.`);
+  T.push(`\nYou get this only when something is new or has been open ${p.stale_days}+ days. The database digest comes every morning.`);
 
   return { subject, html: L.join(""), text: T.join("\n") };
 }
