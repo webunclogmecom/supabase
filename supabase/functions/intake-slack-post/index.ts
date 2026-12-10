@@ -58,6 +58,8 @@ type Facts = {
   approvers?: { email: string; name: string }[];
   // form_back
   status?: string | null; answered?: number | null; of?: number | null; photos?: number | null;
+  // Trello #278: only for a part of a survey split between people. part: its place in the form, not the order they come in.
+  part?: number; parts?: number; parts_in?: number;
   // version_waiting
   property_id?: number; version?: number; restored_from?: number | null; live_version?: number | null;
 };
@@ -98,9 +100,12 @@ function buildPost(f: Facts): { header: string; message: string; text: string } 
     const url = `${PLANNER}/forms/${f.ref_id}`;
     // the same words as the card on the Forms list, from the same view. A count that could not be read is left out (rule 5).
     const counts = f.answered == null || f.of == null || f.photos == null ? "" : ` · ${f.answered} of ${f.of} answered · ${plural(f.photos, "photo")}`;
+    // a part says how many are still out, so nobody starts building thinking it is all there; the status and counts are the part's
+    const left = Number(f.parts) > 1 ? Number(f.parts) - Number(f.parts_in) : null;
+    const part = left === null ? "" : ` · part ${f.part} of ${f.parts}, ${left > 0 ? `${plural(left, "part")} still out` : "the survey is all in"}`;
     return {
       header: "📨 Intake form back",
-      message: `📨 ${tag}${mentions}*<${url}|${subject}>*${where}\n${who} · ${clean(f.status, "not read")}${counts}`,
+      message: `📨 ${tag}${mentions}*<${url}|${subject}>*${where}\n${who}${part} · ${clean(f.status, "not read")}${counts}`,
       text: `📨 ${tag}Intake form back: ${subject}, from ${who}`,
     };
   }

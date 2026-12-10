@@ -62,6 +62,14 @@ const version = (o = {}) => ({ kind: 'version_waiting', ref_id: 842, test: false
   assert.deepStrictEqual(r.patches[0].body.message_ts, '1.2'); assert.ok(r.patches[0].body.posted_at); assert.strictEqual(r.patches[0].body.error, null);
   assert.ok(r.patches[0].url.includes('event_kind=eq.form_back&ref_id=eq.1125'));
 }
+// #278: a part of a split survey says which one, and how many are still out; a form sent alone (above) and a survey with one live part say nothing
+{
+  const line = async (o) => (await run(form(o))).posts[0].blocks[1].text.text.split('\n')[1];
+  assert.strictEqual(await line({ part: 2, parts: 2, parts_in: 1 }), 'Michael Escobar · part 2 of 2, 1 part still out · Incomplete · 22 of 23 answered · 5 photos');
+  assert.strictEqual(await line({ part: 1, parts: 3, parts_in: 1 }), 'Michael Escobar · part 1 of 3, 2 parts still out · Incomplete · 22 of 23 answered · 5 photos');
+  assert.strictEqual(await line({ part: 1, parts: 2, parts_in: 2 }), 'Michael Escobar · part 1 of 2, the survey is all in · Incomplete · 22 of 23 answered · 5 photos');
+  assert.strictEqual(await line({ part: 1, parts: 1, parts_in: 1 }), 'Michael Escobar · Incomplete · 22 of 23 answered · 5 photos');
+}
 // a version waits: the Page Builder link, the form link, the maker is not tagged
 {
   const r = await run(version({ who: 'Diego' }), { body: { kind: 'version_waiting', id: 842 } });

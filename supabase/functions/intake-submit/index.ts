@@ -97,6 +97,8 @@
 // intake-collector), so it stops counting under max_photos and PHOTO_CAP and submit never sees it. Nothing is
 // hard-deleted (the workspace rule): the file stays in the private bucket and the photos row stays; nothing shows a file
 // without a live link. The upload ledger keeps its slot (60 uploads per form, ever: a remove gives none back).
+// 2026-12-09 (Trello #278, a survey split between people): load adds rest_by, the first names of the people who have the other
+// parts, for one line at the top of the form. Only for a part; a form sent alone gets the reply it always got.
 //
 // CORS IS `*` ON PURPOSE, and that is not laziness. The authorisation here is the
 // bearer token in the body; there is no cookie and no ambient credential, so an
@@ -157,6 +159,7 @@ type Intake = {
   submitted_at: string | null
   cancelled_at: string | null
   calendar_task_id: number | null
+  survey_id: number | null
 }
 
 /** Resolve the token to a usable intake, or return the reason it is not usable. */
@@ -166,7 +169,7 @@ async function resolveToken(token: unknown): Promise<{ intake?: Intake; error?: 
   }
   const { data, error } = await supabase
     .from('property_intakes')
-    .select('id, property_id, form_snapshot, requested, expires_at, submitted_at, cancelled_at, calendar_task_id')
+    .select('id, property_id, form_snapshot, requested, expires_at, submitted_at, cancelled_at, calendar_task_id, survey_id')
     .eq('token', token)
     .maybeSingle()
 
@@ -212,6 +215,19 @@ async function assigneeName(taskId: number | null): Promise<string | null> {
   if (eErr || !emp) return null
   const n = String(emp.full_name ?? '').trim().slice(0, MAX_COLLECTOR)
   return n || null
+}
+
+/** Trello #278: who has the other questions of a split survey. First names, with an initial when two share one; never a
+ *  state, an email or a phone. [] = nobody is picked for them. null = a form sent alone, or the read failed: the form works
+ *  without the line. */
+async function restOfSurvey(i: Intake): Promise<string[] | null> {
+  if (!i.survey_id) return null
+  const { data, error } = await supabase.rpc('fn_intake_part_rows', { p_survey_id: i.survey_id })
+  if (error || !Array.isArray(data)) return null
+  const others = (data as { intake_id: number; people: string[] | null }[]).filter((p) => Number(p.intake_id) !== Number(i.id))
+  if (!others.length) return null
+  const names = [...new Set(others.flatMap((p) => p.people ?? []).map((n) => String(n).trim()).filter(Boolean))].map((n) => n.split(/\s+/))
+  return names.map(([first, last]) => (last && names.filter((n) => n[0] === first).length > 1 ? `${first} ${last[0]}.` : first).slice(0, 40))
 }
 
 Deno.serve(async (req) => {
@@ -275,7 +291,7 @@ Deno.serve(async (req) => {
       .eq('id', i.property_id)
       .maybeSingle()
     const coord = (x: unknown) => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x))
-    const assignee = await assigneeName(i.calendar_task_id)
+    const [assignee, restBy] = await Promise.all([assigneeName(i.calendar_task_id), restOfSurvey(i)])
 
     return json(200, {
       ok: true,
@@ -291,6 +307,7 @@ Deno.serve(async (req) => {
       photo_cap: PHOTO_CAP,
       // Only when the linked task has exactly one assignee; the page puts it in "Your name" when no draft name is saved.
       ...(assignee ? { assignee_name: assignee } : {}),
+      ...(restBy ? { rest_by: restBy } : {}),
       // The Google Maps BROWSER key for the pin maps (public by design, restricted by referrer to the form's
       // host). No secret, no map: the form falls back to "Use my location".
       maps_key: Deno.env.get('GOOGLE_MAPS_BROWSER_KEY') || null,

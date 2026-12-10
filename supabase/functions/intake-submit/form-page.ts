@@ -89,6 +89,9 @@ header h1{margin:8px 0 0;font-size:22px;line-height:1.25;font-weight:800;color:v
 header p{margin:4px 0 0;font-size:15px;color:var(--mut);overflow-wrap:anywhere}
 .intro{margin:18px 2px 0;font-size:15px;color:var(--ink2)}
 .card,.q{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:10px}
+.card.part{border-left:4px solid #f14714;padding:12px 14px;font-size:15px;line-height:1.45}
+.part b{display:block;font-weight:700}
+.part span{color:var(--ink2)}
 .q>label,.card>label{display:block;font-size:17px;font-weight:700;line-height:1.35;margin-bottom:12px;overflow-wrap:anywhere}
 .tag{font-size:14px;font-weight:500;color:var(--mut)}
 .hint{margin:8px 2px 0;font-size:14px;color:var(--mut)}
@@ -1032,6 +1035,16 @@ function start(r,offline){
   var net=function(){ var b=document.getElementById('net'); if(navigator.onLine!==false){ b.innerHTML=''; return } if(!b.firstChild){ var n=el('div','off',NET); n.setAttribute('role','status'); b.appendChild(n) } };
   window.addEventListener('online',net); window.addEventListener('offline',net); net();
   if(offline&&navigator.onLine!==false){ var o=el('div','off',NET); o.setAttribute('role','status'); document.getElementById('pre').prepend(o) }
+  // Trello #278: a part of a survey split between people says what is in it and who has the rest (Fred's defaults, 2026-12-09).
+  if(Array.isArray(r.rest_by)){
+    var and=function(l){ return l.length<2?(l[0]||''):l.slice(0,-1).join(', ')+' and '+l[l.length-1] }, asked=r.requested||[];
+    var SAY={site_map:'the truck spot',access_entry:'access',access_hours:'hours'};
+    var mine=((r.form||{}).sections||[]).filter(function(s){ return (s.questions||[]).some(function(q){ return !q.show_if&&asked.indexOf(q.key)>=0 }) }).map(function(s){ return SAY[s.id]||String(s.title||s.id).toLowerCase() })
+      .filter(function(t,i,l){ return l.indexOf(t)===i });
+    var pc=el('div','card part'), b1=el('b','','Your part: '+and(mine)+'.'), n=r.rest_by.map(String);
+    pc.appendChild(b1); pc.appendChild(el('span','',(n.length?and(n)+(n.length>1?' collect':' collects'):'Someone else collects')+' the rest of this survey.'));
+    document.querySelector('#pre .intro').after(pc);
+  }
   document.getElementById('pre').className='';
   document.getElementById('foot').className='';
   var ft=document.getElementById('foot'), fh=function(){ document.documentElement.style.setProperty('--fh',(getComputedStyle(ft).position==='sticky'?ft.offsetHeight:0)+'px') };
