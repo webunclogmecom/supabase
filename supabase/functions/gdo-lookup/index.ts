@@ -18,13 +18,20 @@
 //                          new permit row has its document. The save itself is client.upsert_gdo_permit from the
 //                          portal, with its own checks.                                                    gdo_lookup_take
 //
+// While the county refuses us (Trello #279), a search sent with open_list: true is answered from the county's open permit list
+// (_shared/county-open-list.ts) and says source: "open_list": each permit has `current` and `county_link`, no filing dates,
+// and `url` is our own saved copy (our_copy: true) or "". Without that flag the answer is county_down, as before, so a screen
+// that cannot show such a permit never gets one. The county is asked first every time: its own search comes back by itself.
+//
 // 🛑 Never returns a permit page as text: page 1 carries the contact's name and mailing address and the county's
 // temporary password for its reporting site. Only the fields below leave this function.
-// 🛑 Files are fetched only from the county's own store (FILE_RE); anything else is refused (no open proxy).
+// 🛑 Files are fetched only from the county's own store (FILE_RE) or, to read and show, our own permit bucket (OUR_RE); anything
+// else is refused (no open proxy). `take` copies from the county's store only.
 // County calls are 0.5 s apart within a request (the Slack @GDO bot's courtesy). The county keeps 5 digits in its
 // index (GDO-11423); our numbers have 6 since #227 (GDO-011423). Models and keys: docs/reference/anthropic-api-usage.md.
 
 import { checkAppAction } from "../_shared/access-check.ts";
+import { countyLink, CountyDown, openList } from "../_shared/county-open-list.ts";
 import { flattenPdf, parsePermit } from "../_shared/gdo-permit-read.ts";
 import { readScan, scanFields } from "../_shared/gdo-permit-scan.ts";   // moved there 2026-11-24 (#227)
 
@@ -32,6 +39,8 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const COUNTY = "https://api-ecmrer.miamidade.gov/derm/documents";
 const FILE_RE = /^https:\/\/stecmrerportal\.blob\.core\.windows\.net\/dermdocuments\/[0-9a-f]{6,64}\.pdf$/i;
+const OUR_FILES = `${SUPABASE_URL}/storage/v1/object/public/gdo-permits/`;
+const OUR_RE = /^gdo\/GDO-\d{4,6}[A-Za-z0-9-]*\.pdf$/;
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 const ALLOW_HEADERS_FALLBACK = "authorization, x-client-info, apikey, content-type, x-app-source";
 
@@ -49,7 +58,6 @@ function cors(req: Request): Record<string, string> {
 const json = (req: Request, body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors(req), "Content-Type": "application/json" } });
 
-class CountyDown extends Error {}
 class Refused extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -70,6 +78,12 @@ const inList = (xs: (string | number)[]) => `(${xs.map((x) => `"${String(x).repl
 type CountyRow = {
   caseNumber?: string; facilityName?: string; houseNumber?: string; streetDirection?: string; streetName?: string;
   streetType?: string; unitNumber?: string; zipCode?: string; city?: string; folio?: string; date?: string; url?: string;
+  current?: boolean;   // the open list only
+};
+/** Where a search asks: the county's document server, or its open list. `line` (the street as typed) is for the open list. */
+type Source = {
+  all: (over: Record<string, string>, maxPages?: number) => Promise<{ rows: CountyRow[]; total: number; cut: boolean }>;
+  calls: () => number; open: boolean;
 };
 const BASE = {
   page: "1", limit: "100", sortOrder: "date_desc", searchTerm: "", facilityName: "", caseNumber: "GDO", folio: "",
@@ -77,10 +91,10 @@ const BASE = {
   streetType: "", zipCode: "", description: "",
 };
 
-function makeCounty() {
+function makeCounty(): Source {
   let last = 0;
   let calls = 0;
-  async function one(over: Record<string, string>, page: number): Promise<{ data: CountyRow[]; total: number }> {
+  async function one({ line: _line, ...over }: Record<string, string>, page: number): Promise<{ data: CountyRow[]; total: number }> {
     const wait = last + 500 - Date.now();
     if (wait > 0) await sleep(wait);
     last = Date.now();
@@ -98,7 +112,9 @@ function makeCounty() {
     }
     // A busy or broken county can answer 200 with an HTML page: only a JSON body with a data list is an answer.
     const ctype = r.headers.get("content-type") ?? "";
-    if (!r.ok || !ctype.includes("json")) throw new CountyDown(`HTTP ${r.status} ${ctype}`);
+    if (!r.ok || !ctype.includes("json")) {
+      throw new CountyDown(`HTTP ${r.status} ${ctype}`, r.headers.get("cf-mitigated") === "challenge");
+    }
     const j = await r.json().catch(() => null) as { data?: CountyRow[]; total?: number } | null;
     if (!j || !Array.isArray(j.data)) throw new CountyDown("no data list in the answer");
     return { data: j.data, total: Number(j.total ?? j.data.length) || 0 };
@@ -115,7 +131,7 @@ function makeCounty() {
     }
     return { rows, total, cut: rows.length < total };
   }
-  return { all, calls: () => calls };
+  return { all, calls: () => calls, open: false };
 }
 
 const clean = (s: unknown) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -128,6 +144,7 @@ const addrOf = (x: CountyRow) =>
 type Permit = {
   number: string; county_number: string; index_name: string; address: string; unit: string; zip: string; city: string;
   folio: string; newest_doc: string; first_doc: string; docs: number; url: string; via: string[];
+  current?: boolean; county_link?: string; our_copy?: boolean;   // an answer from the open list only
   ours: { gdo_id: number; client_id: number | null; client_code: string | null; property_id: number | null; status: string | null }[];
 };
 
@@ -136,7 +153,8 @@ function group(rows: { row: CountyRow; via: string }[]): Permit[] {
   const by = new Map<string, Permit & { _newest: string }>();
   for (const { row: x, via } of rows) {
     const k = clean(x.caseNumber);
-    if (!/^GDO-\d+$/i.test(k) || !x.url) continue;
+    const open = x.current !== undefined;
+    if (!/^GDO-\d+$/i.test(k) || !(x.url || open)) continue;
     const key = digitsOf(k);
     const d = clean(x.date).slice(0, 10);
     let g = by.get(key);
@@ -147,8 +165,14 @@ function group(rows: { row: CountyRow; via: string }[]): Permit[] {
       };
       by.set(key, g);
     }
-    g.docs++;
     if (!g.via.includes(via)) g.via.push(via);
+    if (open) {   // one row per permit, no documents
+      Object.assign(g, {
+        index_name: clean(x.facilityName), address: addrOf(x), folio: clean(x.folio), current: x.current, county_link: countyLink(k),
+      });
+      continue;
+    }
+    g.docs++;
     if (d && (!g.first_doc || d < g.first_doc)) g.first_doc = d;
     if (!g._newest || clean(x.date) > g._newest) {
       g._newest = clean(x.date);
@@ -165,6 +189,7 @@ function group(rows: { row: CountyRow; via: string }[]): Permit[] {
   // A permit found twice (by name and by an address) counts each document once.
   const seen = new Set<string>();
   for (const { row: x } of rows) {
+    if (x.current !== undefined) continue;
     const id = `${clean(x.caseNumber)}|${x.url}`;
     if (seen.has(id)) {
       const g = by.get(digitsOf(clean(x.caseNumber)));
@@ -182,8 +207,8 @@ const DIRS: Record<string, string> = {
   WEST: "W", NORTHEAST: "NE", NORTHWEST: "NW", SOUTHEAST: "SE", SOUTHWEST: "SW",
 };
 
-/** "112 Northwest 28th Street, Miami 33127" -> house 112, street 28, zip 33127. */
-export function parseAddress(text: string, zipHint = ""): { house: string; street: string; zip: string } | null {
+/** "112 Northwest 28th Street, Miami 33127" -> house 112, street 28, zip 33127, line "Northwest 28th Street". */
+export function parseAddress(text: string, zipHint = ""): { house: string; street: string; zip: string; line: string } | null {
   const m = /^\s*(\d{1,6})\s+(.+?)\s*$/.exec(text);
   if (!m) return null;
   const zip = (/\b(\d{5})(?:-\d{4})?\b/.exec(m[2])?.[1] ?? zipHint.slice(0, 5)) || "";
@@ -191,7 +216,7 @@ export function parseAddress(text: string, zipHint = ""): { house: string; stree
   let i = 0;
   if (DIRS[toks[0]?.toUpperCase() ?? ""]) i = 1;
   const street = (toks[i] ?? "").toUpperCase().replace(/^(\d+)(ST|ND|RD|TH)$/, "$1");
-  return { house: m[1], street, zip };
+  return { house: m[1], street, zip, line: m[2].split(",")[0].replace(/\s\d{5}(?:-\d{4})?$/, "") };
 }
 
 export function classify(q: string): { kind: "client" | "permit" | "address" | "name"; value: string } {
@@ -208,33 +233,34 @@ export function classify(q: string): { kind: "client" | "permit" | "address" | "
 const READ_AS = { client: "Client code", permit: "Permit number", address: "Address", name: "Business name", site: "This site's address" };
 
 // ---------------------------------------------------------------------------------------------------- search
-type Ctx = { county: ReturnType<typeof makeCounty>; rows: { row: CountyRow; via: string }[]; cut: boolean; asked: Set<string> };
+type Ctx = { county: Source; rows: { row: CountyRow; via: string }[]; cut: boolean; asked: Set<string> };
 
-async function byAddress(ctx: Ctx, house: string, zip: string, street: string, via: string) {
+async function byAddress(ctx: Ctx, house: string, zip: string, street: string, via: string, line: string) {
   if (!house || (!zip && !street)) return;
   // One county search per address: a client with five units at one address asks once.
-  const k = `${house}|${zip || street}`;
+  const k = `${house}|${zip || street}${ctx.county.open ? `|${line}` : ""}`;
   if (ctx.asked.has(k)) return;
   ctx.asked.add(k);
-  const over: Record<string, string> = { houseNumber: house };
+  const over: Record<string, string> = { houseNumber: house, line };
   if (zip) over.zipCode = zip;
   else over.streetName = street;
   const a = await ctx.county.all(over, 5);
   ctx.cut ||= a.cut;
-  for (const row of a.rows) if (sameHouse(row, house)) ctx.rows.push({ row, via });
+  for (const row of a.rows) if (ctx.county.open || sameHouse(row, house)) ctx.rows.push({ row, via });
 }
 
 // The county's house number filter is not exact: 650 also brings 5650 (measured 2026-11-23 on 650 NW 33 St, 33127).
 const sameHouse = (row: CountyRow, house: string) => digitsOf(clean(row.houseNumber)) === digitsOf(house);
 
-async function folioOfAddress(ctx: Ctx, house: string, zip: string): Promise<string[]> {
+async function folioOfAddress(ctx: Ctx, house: string, zip: string, line: string): Promise<string[]> {
   if (!house || !zip) return [];
-  const first = await ctx.county.all({ houseNumber: house, zipCode: zip }, 1);
-  let folios = first.rows.filter((r) => sameHouse(r, house)).map((r) => clean(r.folio)).filter(Boolean);
+  const first = await ctx.county.all({ houseNumber: house, zipCode: zip, line }, 1);
+  // The open list has already matched the house number, ranges included ("6766-70").
+  let folios = first.rows.filter((r) => ctx.county.open || sameHouse(r, house)).map((r) => clean(r.folio)).filter(Boolean);
   // No GDO permit filed at the address: any county document there names its parcel.
   if (!folios.length) {
-    const any = await ctx.county.all({ houseNumber: house, zipCode: zip, caseNumber: "", documentType: "" }, 1);
-    folios = any.rows.filter((r) => sameHouse(r, house)).map((r) => clean(r.folio)).filter(Boolean);
+    const any = await ctx.county.all({ houseNumber: house, zipCode: zip, line, caseNumber: "", documentType: "" }, 1);
+    folios = any.rows.filter((r) => ctx.county.open || sameHouse(r, house)).map((r) => clean(r.folio)).filter(Boolean);
   }
   return [...new Set(folios)];
 }
@@ -256,14 +282,17 @@ async function sitePermitNumbers(siteId: number): Promise<string[]> {
   return [...new Set(g.map((x) => x.gdo_number).filter((n) => /^GDO-\d+$/.test(n)))];
 }
 
-async function ours(perms: Permit[]) {
+async function ours(perms: Permit[], open: boolean) {
   if (!perms.length) return;
   const nums = [...new Set(perms.map((p) => p.number))];
   // Exact GDO-nnnnnn numbers only, so a placeholder (client.gdos.is_placeholder, not a public.gdos column) never matches.
-  const rows: { id: number; gdo_number: string; status: string | null; property_id: number | null; client_id: number | null }[] = [];
+  const rows: {
+    id: number; gdo_number: string; status: string | null; property_id: number | null; client_id: number | null;
+    permit_document_path: string | null; permit_expiration: string | null;
+  }[] = [];
   for (let i = 0; i < nums.length; i += 80) {
     rows.push(...await rest<typeof rows>(
-      `gdos?select=id,gdo_number,status,property_id,client_id&gdo_number=in.${inList(nums.slice(i, i + 80))}`,
+      `gdos?select=id,gdo_number,status,property_id,client_id,permit_document_path,permit_expiration&gdo_number=in.${inList(nums.slice(i, i + 80))}`,
     ));
   }
   const live = rows;
@@ -289,11 +318,33 @@ async function ours(perms: Permit[]) {
     byNum.set(r.gdo_number, list);
   }
   for (const p of perms) p.ours = byNum.get(p.number) ?? [];
+  if (!open) return;
+  // Our saved copy stands in for the county's file, only while it is valid: an old copy of a renewed permit would read "expired".
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+  const copies = new Map(rows
+    .filter((r) => r.status === "ACTIVE" && OUR_RE.test(r.permit_document_path ?? "") && (r.permit_expiration ?? "") >= today)
+    .map((r) => [r.gdo_number, OUR_FILES + r.permit_document_path]));
+  for (const p of perms) {
+    p.url = copies.get(p.number) ?? "";
+    p.our_copy = !!p.url;
+  }
 }
 
 type Place = { name?: unknown; address?: unknown; house?: unknown; zip?: unknown };
-async function search(body: { q?: string; site_id?: number; places?: Place[]; places_ok?: boolean }) {
-  const county = makeCounty();
+type Search = { q?: string; site_id?: number; places?: Place[]; places_ok?: boolean; open_list?: boolean };
+
+/** The county first, every time; its open list only when the county does not answer and the caller can show such an answer. */
+async function search(body: Search) {
+  try {
+    return await searchIn(makeCounty(), body);
+  } catch (e) {
+    if (!(e instanceof CountyDown) || body.open_list !== true) throw e;
+    console.error(`county: ${e.message}; answering from the open list`);
+    return await searchIn(openList(), body);
+  }
+}
+
+async function searchIn(county: Source, body: Search) {
   const ctx: Ctx = { county, rows: [], cut: false, asked: new Set() };
   const q = clean(body.q).slice(0, 120);
   const siteId = Number(body.site_id) || null;
@@ -307,7 +358,7 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
   if (!q && site) {
     readAs = READ_AS.site;
     label = [site.address, site.zip].filter(Boolean).join(", ");
-    const folios = new Set(await folioOfAddress(ctx, siteAddr?.house ?? "", siteAddr?.zip ?? ""));
+    const folios = new Set(await folioOfAddress(ctx, siteAddr?.house ?? "", siteAddr?.zip ?? "", siteAddr?.line ?? ""));
     siteFolios = [...folios];
     // the parcels of the permits already on this site
     for (const n of await sitePermitNumbers(site.id)) {
@@ -319,11 +370,11 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
       ctx.cut ||= a.cut;
       for (const row of a.rows) ctx.rows.push({ row, via: "parcel" });
     }
-    if (!folios.size && siteAddr) await byAddress(ctx, siteAddr.house, siteAddr.zip, siteAddr.street, "address");
+    if (!folios.size && siteAddr) await byAddress(ctx, siteAddr.house, siteAddr.zip, siteAddr.street, "address", siteAddr.line);
   } else if (!q) {
     throw new Refused(400, "Type a permit number, a business name, an address or a client code.");
   } else {
-    if (site && siteAddr) siteFolios = await folioOfAddress(ctx, siteAddr.house, siteAddr.zip);
+    if (site && siteAddr) siteFolios = await folioOfAddress(ctx, siteAddr.house, siteAddr.zip, siteAddr.line);
     const c = classify(q);
     readAs = READ_AS[c.kind];
     if (c.kind === "permit") {
@@ -331,7 +382,7 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
       for (const row of a.rows) if (digitsOf(clean(row.caseNumber)) === digitsOf(c.value)) ctx.rows.push({ row, via: "number" });
     } else if (c.kind === "address") {
       const a = parseAddress(c.value);
-      if (a) await byAddress(ctx, a.house, a.zip, a.street, "address");
+      if (a) await byAddress(ctx, a.house, a.zip, a.street, "address", a.line);
     } else if (c.kind === "client") {
       const cl = await rest<{ id: number; client_code: string; name: string | null }[]>(
         `clients?select=id,client_code,name&client_code=eq.${encodeURIComponent(c.value)}`,
@@ -341,7 +392,7 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
         const a = /^\s*\d{1,6}\s+\S/.test(q) ? parseAddress(q) : null;
         if (a) {
           readAs = READ_AS.address;
-          await byAddress(ctx, a.house, a.zip, a.street, "address");
+          await byAddress(ctx, a.house, a.zip, a.street, "address", a.line);
         } else notes.push(`No client of ours has the code ${c.value}.`);
       } else {
         label = `${c.value}${cl[0].name ? " " + cl[0].name : ""}`;
@@ -350,7 +401,7 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
         );
         for (const p of props) {
           const a = parseAddress(p.address ?? "", p.zip ?? "");
-          if (a) await byAddress(ctx, a.house, a.zip, a.street, `client:${p.id}`);
+          if (a) await byAddress(ctx, a.house, a.zip, a.street, `client:${p.id}`, a.line);
         }
         const nums = await rest<{ gdo_number: string }[]>(
           `gdos?select=gdo_number&client_id=eq.${cl[0].id}&status=neq.INACTIVE&gdo_number=like.GDO-*`,
@@ -375,7 +426,7 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
         );
         for (const p of props) {
           const ad = parseAddress(p.address ?? "", p.zip ?? "");
-          if (ad) await byAddress(ctx, ad.house, ad.zip, ad.street, `site:${cl.client_code}`);
+          if (ad) await byAddress(ctx, ad.house, ad.zip, ad.street, `site:${cl.client_code}`, ad.line);
         }
       }
       if (body.places_ok === false) notes.push("Google Maps did not answer, so only the county's list and our sites were searched.");
@@ -383,14 +434,15 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
         const house = String(p.house ?? ""), zip = String(p.zip ?? "");
         if (!/^\d{1,6}$/.test(house) || !/^\d{5}$/.test(zip)) continue;
         const label = `${clean(p.name).slice(0, 80)} (${clean(p.address).replace(/, USA$/, "").slice(0, 120)})`;
-        await byAddress(ctx, house, zip, "", `maps:${label}`);
+        await byAddress(ctx, house, zip, "", `maps:${label}`, parseAddress(clean(p.address))?.line ?? "");
       }
     }
   }
 
   const permits = group(ctx.rows);
-  await ours(permits);
+  await ours(permits, county.open);
   return {
+    source: county.open ? "open_list" : "county",
     read_as: readAs,
     label,
     permits,
@@ -402,8 +454,10 @@ async function search(body: { q?: string; site_id?: number; places?: Place[]; pl
 }
 
 // ---------------------------------------------------------------------------------------------------- read
-async function fetchCountyPdf(url: string): Promise<Uint8Array> {
-  if (!FILE_RE.test(url)) throw new Refused(400, "That is not a file from the county's permit list.");
+const isOurs = (url: string) => url.startsWith(OUR_FILES) && OUR_RE.test(url.slice(OUR_FILES.length));
+
+async function fetchCountyPdf(url: string, oursToo = false): Promise<Uint8Array> {
+  if (!FILE_RE.test(url) && !(oursToo && isOurs(url))) throw new Refused(400, "That is not a file from the county's permit list.");
   let r: Response;
   try {
     r = await fetch(url, { signal: AbortSignal.timeout(30_000) });
@@ -428,9 +482,14 @@ export function fullName(first: string, flat: string): string {
   return best;
 }
 
-async function read(body: { url?: string }) {
-  const pdf = await fetchCountyPdf(String(body.url ?? ""));
+async function read(body: { url?: string; number?: string }) {
+  const pdf = await fetchCountyPdf(String(body.url ?? ""), true);
   const parsed = await parsePermit(pdf);
+  // A few of our saved files are another permit's (Trello #236): never read one as the permit asked for.
+  const printed = parsed.isDermPermit ? parsed.fields.gdo_number : null;
+  if (isOurs(String(body.url)) && body.number && printed && digitsOf(String(printed)) !== digitsOf(body.number)) {
+    return { read: false, source: "text", why: "other_permit" };
+  }
   if (parsed.isDermPermit && parsed.fields.gdo_number) {
     const f = parsed.fields;
     const holder = fullName(clean(f.issued_to), await flattenPdf(pdf));
@@ -499,9 +558,9 @@ Deno.serve(async (req: Request) => {
   if (denied) return json(req, { error: "no_access", message: denied.message }, denied.status);
   try {
     if (action === "search") return json(req, await search(body as Parameters<typeof search>[0]));
-    if (action === "read") return json(req, await read(body as { url?: string }));
+    if (action === "read") return json(req, await read(body as { url?: string; number?: string }));
     if (action === "take") return json(req, await take(body as { url?: string; number?: string }));
-    const pdf = await fetchCountyPdf(String(body.url ?? ""));
+    const pdf = await fetchCountyPdf(String(body.url ?? ""), true);
     return new Response(pdf, {
       headers: {
         ...cors(req), "Content-Type": "application/pdf", "Content-Disposition": "inline; filename=\"permit.pdf\"",
@@ -512,7 +571,10 @@ Deno.serve(async (req: Request) => {
     if (e instanceof Refused) return json(req, { error: "refused", message: e.message }, e.status);
     if (e instanceof CountyDown) {
       console.error(`county: ${e.message}`);
-      return json(req, { error: "county_down", message: "The county's permit list did not answer. Nothing was searched." }, 502);
+      const message = e.blocked
+        ? "Miami-Dade is blocking automatic searches for now, so nothing was searched. The GDO bot in Slack (#gdo-permit) still finds permits."
+        : "The county's permit list did not answer. Nothing was searched.";
+      return json(req, { error: "county_down", message }, 502);
     }
     console.error(`gdo-lookup ${action}: ${(e as Error)?.stack ?? e}`);
     return json(req, { error: "failed", message: "The lookup failed. Try again." }, 500);
