@@ -33,7 +33,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 ## Adding a rule
 
 - The full text goes on its page in the vault (commit and push there). Here goes ONE line: what to do, with the exact name.
-- A save that takes this file over 220 lines is refused (Fred, 2026-12-10): shorten or merge lines, and never raise the limit without him.
+- A save that takes this file over 220 lines is refused (Fred, 2026-12-10): shorten or merge lines, and raise the limit only with Fred's yes.
 - A new page is linked here and on the start page. Check: `node scripts/checks/rules-files.mjs`.
 - An older note that says "Supabase CLAUDE.md" and a TITLE means the section with that title: search for it in the vault's `Supabase/docs/rules/`.
 

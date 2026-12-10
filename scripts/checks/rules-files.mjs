@@ -14,6 +14,7 @@ const W = n(path.resolve(import.meta.dirname, '..', '..', '..')) + '/', V = n(pa
 const MAX_LINES = 220, MAX_CHARS = 40000 // the lines are Fred's pick; the characters stop the same text in longer lines
 const SETS = [
   { name: 'Supabase', short: 'Supabase/CLAUDE.md', pages: 'Supabase/docs/rules/', start: 'database-rules.md' },
+  { name: 'Building Apps', short: 'Building Apps/CLAUDE.md', pages: 'Building Apps/docs/rules/', start: 'app-rules.md' },
 ]
 const links = (t) => [...t.replace(/^\s*```[\s\S]*?^\s*```/gm, '').matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]).filter((u) => !/^([a-z]+:|#)/i.test(u)).map((u) => decodeURIComponent(u.replace(/#.*$/, '')))
 export function check({ short, shortDir, pagesDir, start, pages }, exists = fs.existsSync) { // pages: { 'x.md': text }, null without the vault
