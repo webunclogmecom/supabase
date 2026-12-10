@@ -586,8 +586,9 @@ Access rows `gdo_lookup` (Client App or DERM Tracker View) and `gdo_lookup_take`
 `hr.check_app_action` (`2026-11-23_1845`). 🛑 It never returns a permit page as text (page 1 holds a contact and the county's
 reporting password), fetches files only from the county's store, keeps only rows at the EXACT house number (the county's
 filter is not exact: 650 brings 5650), and a county that does not answer is never "no permit". Places refuses the server
-key (HTTP 403), so the portal sends the Google Maps addresses. Read [docs/reference/gdo-lookup.md](docs/reference/gdo-lookup.md)
-before changing it.
+key (HTTP 403), so the portal sends the Google Maps addresses. Since 2026-12-09 (Trello #279), while the county refuses automated
+requests, a search with `open_list: true` is answered from the county's open permit list (`_shared/county-open-list.ts`; the county is
+asked first every time). Read [docs/reference/gdo-lookup.md](docs/reference/gdo-lookup.md) before changing it.
 
 ## ✅ THE MAP TAB'S READERS (2026-11-30, Trello #241)
 
