@@ -15,8 +15,10 @@ const MAX_LINES = 220, MAX_CHARS = 40000 // the lines are Fred's pick; the chara
 const SETS = [
   { name: 'Supabase', short: 'Supabase/CLAUDE.md', pages: 'Supabase/docs/rules/', start: 'database-rules.md' },
   { name: 'Building Apps', short: 'Building Apps/CLAUDE.md', pages: 'Building Apps/docs/rules/', start: 'app-rules.md' },
+  { name: 'workspace', short: 'CLAUDE.md', pages: 'docs/rules/', start: 'workspace-rules.md' },
 ]
-const links = (t) => [...t.replace(/^\s*```[\s\S]*?^\s*```/gm, '').matchAll(/\]\(([^)\s]+)\)/g)].map((m) => m[1]).filter((u) => !/^([a-z]+:|#)/i.test(u)).map((u) => decodeURIComponent(u.replace(/#.*$/, '')))
+// real links only: not those shown as an example inside a code block or between backticks
+const links = (t) => t.replace(/^\s*```[\s\S]*?^\s*```/gm, '').split('\n').flatMap((l) => [...l.matchAll(/\[(?:[^\[\]]|\[[^\]]*\])*\]\(([^)\s]+)\)/g)].filter((m) => (l.slice(0, m.index).split('`').length - 1) % 2 === 0)).map((m) => m[1]).filter((u) => !/^([a-z]+:|#)/i.test(u)).map((u) => decodeURIComponent(u.replace(/#.*$/, '')))
 export function check({ short, shortDir, pagesDir, start, pages }, exists = fs.existsSync) { // pages: { 'x.md': text }, null without the vault
   const out = [], lines = short.replace(/\r?\n$/, '').split('\n').length
   if (lines > MAX_LINES || short.length > MAX_CHARS) out.push(`the short file has ${lines} lines and ${short.length} characters (at most ${MAX_LINES} and ${MAX_CHARS}). Put the details on the page in ${pagesDir}, keep one line here, or merge two lines`)
@@ -32,7 +34,8 @@ export function check({ short, shortDir, pagesDir, start, pages }, exists = fs.e
 // controls: a good set passes, and each fault is found
 { const ok = { short: '- a [p](../v/p.md)\n', shortDir: '/c/', pagesDir: '/v/', start: 's.md', pages: { 's.md': '[p](p.md)', 'p.md': 'x [o](../o.md)' } }, ex = (u) => ['/v/p.md', '/o.md', '/v/s.md'].includes(u), bad = (o) => check({ ...ok, ...o }, ex).length
   assert.equal(bad({}), 0); assert.equal(bad({ short: ok.short + 'x\n'.repeat(220) }), 1); assert.equal(bad({ short: ok.short + 'x'.repeat(40000) }), 1); assert.equal(bad({ short: '- none\n' }), 1)
-  assert.equal(bad({ pages: { ...ok.pages, 'new.md': '' } }), 2); assert.equal(bad({ pages: { ...ok.pages, 'p.md': '[o](gone.md)' } }), 1); assert.equal(bad({ short: ok.short + '[q](../v/q.md)\n' }), 1); assert.equal(bad({ pages: null }), 0) }
+  assert.equal(bad({ pages: { ...ok.pages, 'new.md': '' } }), 2); assert.equal(bad({ pages: { ...ok.pages, 'p.md': '[o](gone.md)' } }), 1); assert.equal(bad({ short: ok.short + '[q](../v/q.md)\n' }), 1); assert.equal(bad({ pages: null }), 0)
+  assert.equal(bad({ short: ok.short + 'write `[name](no/such.md)`\n' }), 0); assert.equal(bad({ short: ok.short + '[`x`](../v/gone.md)\n' }), 1) }
 
 const want = process.argv[2], sets = SETS.filter((s) => !want || s.name === want); if (!sets.length) throw new Error(`no set called ${want}: ${SETS.map((s) => s.name).join(', ')}`)
 let failed = 0
