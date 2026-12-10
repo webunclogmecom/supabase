@@ -3,6 +3,8 @@
 //   node scripts/intake-collector/tests/fill-live.mjs <intake id> <outdir>
 // The intake normally comes from the Client App (Edit property -> Intake Form -> No, schedule it -> Select all ->
 // Create link), so the office half is exercised too; a [TEST] fixture from mk-test-intake.sql also works.
+// Since 2026-12-10 (Trello #278) also ONE PART of a split survey: only the questions the part asks are filled, and the name stays the one the form starts with.
+// PHOTOS=<folder> uses <question key>.png from there instead of the 1x1 picture.
 // Reads the token from the DB and never prints it. Refuses anything but an OPEN intake on a 112-YA property.
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -30,6 +32,9 @@ const reqs = []; page.on('request', (r) => reqs.push({ url: r.url(), body: r.pos
 await page.goto('https://planner.unclogme.app/intake#code=' + TOKEN)   // the exact link the Client App hands out (308 to /intake.html)
 await page.waitForFunction(() => window.F && document.querySelectorAll('.q').length > 0, null, { timeout: 30000 })
 say('opened: ' + (await page.locator('h1').first().textContent()) + ' | ' + page.url().replace(/#.*/, '#code=<token>'))
+const { asked, part } = await page.evaluate(() => ({ asked: F.requested, part: 'rest_by' in F })), has = (k) => asked.includes(k); let photos = 0
+if (part) say('a part of a split survey: ' + (await page.locator('.card.part').innerText()).replace(/\s+/g, ' ') + ' | name already there: ' + (await page.inputValue('#who')))
+await page.screenshot({ path: out + '/collector_top.png' })
 const settle = async (ms = 400) => { await page.waitForTimeout(ms); await page.waitForFunction(() => typeof busy === 'undefined' || busy === 0, null, { timeout: 60000 }) }
 const card = async (key) => {
   const i = await page.evaluate((k) => { const req = new Set(F.requested); const ks = []; F.form.sections.forEach((s) => s.questions.forEach((q) => { if (req.has(q.key) && visible(q)) ks.push(q.key) })); return ks.indexOf(k) }, key)
@@ -38,22 +43,22 @@ const card = async (key) => {
   if ((await loc.getAttribute('data-q')) !== key) throw new Error('card mismatch ' + key)
   await loc.scrollIntoViewIfNeeded(); return loc
 }
-const click = async (k, t) => { await (await card(k)).getByRole('button', { name: t, exact: true }).click(); await settle() }
-const text = async (k, v) => { const l = (await card(k)).locator('textarea, input[type=text]').first(); await l.fill(v); await l.press('Tab'); await settle() }
-const num = async (k, v) => { const l = (await card(k)).locator('input[type=number]'); await l.fill(String(v)); await l.press('Tab'); await settle() }
+const click = async (k, t) => { if (!has(k)) return; await (await card(k)).getByRole('button', { name: t, exact: true }).click(); await settle() }
+const text = async (k, v) => { if (!has(k)) return; const l = (await card(k)).locator('textarea, input[type=text]').first(); await l.fill(v); await l.press('Tab'); await settle() }
+const num = async (k, v) => { if (!has(k)) return; const l = (await card(k)).locator('input[type=number]'); await l.fill(String(v)); await l.press('Tab'); await settle() }
 // question list version 3 (2026-09-30): every photo needs its explanation, typed in the box drawn under it
-const photo = async (k, f) => { const before = await page.evaluate((k) => (Array.isArray(A[k]) ? A[k].length : 0), k); await (await card(k)).locator('input[type=file]:not([capture])').setInputFiles(f); await page.waitForFunction(([k, n]) => busy === 0 && Array.isArray(A[k]) && A[k].length === n + 1, [k, before], { timeout: 60000 }); await (await card(k)).locator('textarea.pcm').nth(before).fill('[TEST] ' + k.split('.').pop() + ', photo ' + (before + 1)); say('photo attached and explained on ' + k) }
-const tapMap = async (k, fx, fy) => { const c = await card(k); await c.locator('.map').scrollIntoViewIfNeeded(); await page.waitForTimeout(800); const m = await c.locator('.map').boundingBox(); await page.touchscreen.tap(m.x + m.width * fx, m.y + m.height * fy); await settle(1200) }
+const photo = async (k, f) => { if (!has(k)) return; photos++; const own = `${process.env.PHOTOS}/${k}.png`; if (process.env.PHOTOS && fs.existsSync(own)) f = own; const before = await page.evaluate((k) => (Array.isArray(A[k]) ? A[k].length : 0), k); await (await card(k)).locator('input[type=file]:not([capture])').setInputFiles(f); await page.waitForFunction(([k, n]) => busy === 0 && Array.isArray(A[k]) && A[k].length === n + 1, [k, before], { timeout: 60000 }); await (await card(k)).locator('textarea.pcm').nth(before).fill('[TEST] ' + k.split('.').pop() + ', photo ' + (before + 1)); say('photo attached and explained on ' + k) }
+const tapMap = async (k, fx, fy) => { if (!has(k)) return; const c = await card(k); await c.locator('.map').scrollIntoViewIfNeeded(); await page.waitForTimeout(800); const m = await c.locator('.map').boundingBox(); await page.touchscreen.tap(m.x + m.width * fx, m.y + m.height * fy); await settle(1200) }
 const pin = (k) => page.evaluate((k) => A[k] || null, k)
 
 // Site map: the truck spot by address, then a tap to adjust it (the collector may be far from the spot)
-const truck = await card('site_map.truck_parking')
+if (has('site_map.truck_parking')) { const truck = await card('site_map.truck_parking')
 await page.waitForFunction(() => !!document.querySelector('.q .asr input'), null, { timeout: 30000 })
 await truck.locator('.asr input').fill(ADDR); await page.waitForTimeout(3500)
 await truck.locator('.asug').first().click(); await settle(3500)
 say('truck pin after the address pick: ' + JSON.stringify(await pin('site_map.truck_parking')) + ' | ' + (await truck.locator('.ahint').textContent()))
 await tapMap('site_map.truck_parking', 0.62, 0.62)
-say('truck pin after the adjusting tap: ' + JSON.stringify(await pin('site_map.truck_parking')))
+say('truck pin after the adjusting tap: ' + JSON.stringify(await pin('site_map.truck_parking'))) }
 // Access and entry
 await click('access_entry.gate', 'Yes'); await text('access_entry.gate_code', '4821'); await photo('access_entry.gate_photos', IMG[0])
 await click('access_entry.equipment_where', 'Outside'); await click('access_entry.where_outside', 'Back')
@@ -62,7 +67,7 @@ await click('access_entry.how_access', 'Lock box'); await text('access_entry.loc
 await click('access_entry.alarm', 'No')
 await text('access_entry.obstacles', '[TEST] Low tree branch over the driveway. Park on the right side.')
 // When we can come: Monday 21:00 to 05:00, then Tuesday to Friday copy Monday's hours
-{ const h = await card('access_hours.schedule')
+if (has('access_hours.schedule')) { const h = await card('access_hours.schedule')
   await h.getByRole('button', { name: 'Mon', exact: true }).click(); await settle()
   await (await card('access_hours.schedule')).getByLabel('Mon opens', { exact: true }).fill('21:00'); await settle()
   await (await card('access_hours.schedule')).getByLabel('Mon closes', { exact: true }).fill('05:00'); await settle()
@@ -77,10 +82,11 @@ await photo('grease_trap.capacity_photos', IMG[0]); await text('grease_trap.capa
 await num('lift_station.count', 0); await num('water_tank.count', 0)
 say('counter: ' + (await page.textContent('#cnt')))
 await page.screenshot({ path: out + '/collector_filled_top.png' })
-await (await card('site_map.gt_location')).screenshot({ path: out + '/collector_gt_pin.png' })
-await (await card('access_hours.schedule')).screenshot({ path: out + '/collector_hours.png' })
+if (has('site_map.gt_location')) await (await card('site_map.gt_location')).screenshot({ path: out + '/collector_gt_pin.png' })
+if (has('access_hours.schedule')) await (await card('access_hours.schedule')).screenshot({ path: out + '/collector_hours.png' })
 // Submit
-await page.fill('#who', '[TEST] Full flow collector')
+if (!part) await page.fill('#who', '[TEST] Full flow collector')
+const who = await page.inputValue('#who')
 await page.click('#send')
 const any = page.getByRole('button', { name: 'Submit anyway', exact: true })
 if (await any.isVisible({ timeout: 2000 }).catch(() => false)) { say('Submit anyway shown: ' + (await page.textContent('#fmsg')).trim()); await any.click() }
@@ -92,6 +98,6 @@ say(`google requests ${g.length}, carrying the code: ${g.filter((r) => (r.url + 
 await b.close()
 fs.writeFileSync(out + '/collector_log.txt', log.join('\n').replaceAll(TOKEN, '<token>'))
 const [db] = await sql(`select submitted_at is not null s, collector, (select count(*) from public.photo_links l where l.entity_type='property_intake' and l.entity_id=${id} and l.deleted_at is null) photos, (select intake_status from client.v_property_intake v where v.intake_id=${id}) status from public.property_intakes where id=${id}`)
-const pass = db && db.s && db.collector === '[TEST] Full flow collector' && Number(db.photos) === 5 && db.status === 'Complete' && errs.length === 0
+const pass = db && db.s && who && db.collector === who && Number(db.photos) === photos && (part || (photos === 5 && db.status === 'Complete')) && errs.length === 0
 console.log(`DB: ${JSON.stringify(db)}`)
 console.log(pass ? 'ALL PASS' : 'SOME FAILED'); if (!pass) process.exitCode = 1

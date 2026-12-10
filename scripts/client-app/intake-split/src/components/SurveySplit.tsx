@@ -167,8 +167,8 @@ export function SplitGrid({ parts, owners, sections, disabled, icon, about, onGi
                           className="group grid h-full min-h-11 w-full place-items-center disabled:opacity-50 sm:min-h-[41px]"
                         >
                           {on ? (
-                            <span className="inline-flex min-h-[22px] min-w-[22px] rounded-full bg-[#f14714] ring-[1.5px] ring-[#f14714] ring-offset-2 ring-offset-white">
-                              <Faces people={part.staff} size={22} />
+                            <span className="inline-flex rounded-full bg-[#f14714] ring-[1.5px] ring-[#f14714] ring-offset-2 ring-offset-white">
+                              {part.staff.length > 0 ? <Faces people={part.staff} size={22} /> : <span className="h-[22px] w-[22px]" />}
                             </span>
                           ) : (
                             <span className="h-[22px] w-[22px] rounded-full border-[1.5px] border-zinc-200 bg-white group-hover:border-zinc-400" />

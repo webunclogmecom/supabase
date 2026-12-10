@@ -217,17 +217,18 @@ async function assigneeName(taskId: number | null): Promise<string | null> {
   return n || null
 }
 
-/** Trello #278: who has the other questions of a split survey. First names, with an initial when two share one; never a
- *  state, an email or a phone. [] = nobody is picked for them. null = a form sent alone, or the read failed: the form works
+/** Trello #278: who has the other questions of a split survey. First names, with an initial when two people of the survey
+ *  share one, the reader's own part included; never a state, an email or a phone. [] = nobody is picked for them. null = a form sent alone, or the read failed: the form works
  *  without the line. */
 async function restOfSurvey(i: Intake): Promise<string[] | null> {
   if (!i.survey_id) return null
   const { data, error } = await supabase.rpc('fn_intake_part_rows', { p_survey_id: i.survey_id })
   if (error || !Array.isArray(data)) return null
-  const others = (data as { intake_id: number; people: string[] | null }[]).filter((p) => Number(p.intake_id) !== Number(i.id))
+  const parts = data as { intake_id: number; people: string[] | null }[], others = parts.filter((p) => Number(p.intake_id) !== Number(i.id))
   if (!others.length) return null
-  const names = [...new Set(others.flatMap((p) => p.people ?? []).map((n) => String(n).trim()).filter(Boolean))].map((n) => n.split(/\s+/))
-  return names.map(([first, last]) => (last && names.filter((n) => n[0] === first).length > 1 ? `${first} ${last[0]}.` : first).slice(0, 40))
+  const names = (of: typeof parts) => [...new Set(of.flatMap((p) => p.people ?? []).map((n) => String(n).trim()).filter(Boolean))].map((n) => n.split(/\s+/))
+  const everyone = names(parts)
+  return names(others).map(([first, last]) => (last && everyone.filter((n) => n[0] === first).length > 1 ? `${first} ${last[0]}.` : first).slice(0, 40))
 }
 
 Deno.serve(async (req) => {
