@@ -3390,6 +3390,17 @@ comes from the folder's cards or the folder name (the BEFORE INSERT placement tr
 (blocker `completed_not_published`, the clients, and "page N was never uploaded" when that is the cause): before,
 836361 was only a number inside `customer_impact`. 836361 itself waits for page 2 of the paper (the office uploads it).
 
+### 🛑 THE STAMPING ROBOT WAITS WHILE A PERSON IS WORKING ON A SHEET (2026-12-10, `2026-12-10_0219`, Trello #280)
+
+Fred: *"Ok so can we fix it and test it?"* On 2026-12-09 Diego removed the stamps of ticket-847757 to place them himself and the
+finisher cron put them back, then completed the sheet under him. `derm.fn_person_working_on_sheet(folder)` is TRUE for 30
+minutes after a signed-in person's last change to the sheet in Stamp Studio (`audit.logs`, `app_source = 'derm-stamp-studio'`,
+both hosts). The four steps of the finisher ask it: `fn_place_cards_awaiting_page_map`, `fn_ensure_permit_cards`,
+`fn_generated_measure_targets`, `fn_generated_completion_blocker`. 🛑 **A new automatic writer on a stamp sheet asks it too.**
+A DERM Tracker filing carries another label and never counts. The helper is SECURITY DEFINER, owner only (it reads
+`audit.logs`). It needs the audit triggers on `address_row_map`, `page_slots`, `page_block_extents` and
+`stamp_sheet_status`: removing a stamp leaves no trace on the card. Check `scripts/checks/stamp_robot_waits_for_a_person.mjs`.
+
 ### 🛑 THE ORDER OF SEVERAL SCANS IS READ, NEVER GUESSED (2026-12-10, `2026-12-10_0153`, Trello #277)
 
 With no page number read, `derm.fn_sheet_image_position` answers only for a ticket with ONE scan (printed page 1 = that
