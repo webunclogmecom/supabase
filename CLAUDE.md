@@ -3402,28 +3402,32 @@ comes from the folder's cards or the folder name (the BEFORE INSERT placement tr
 (blocker `completed_not_published`, the clients, and "page N was never uploaded" when that is the cause): before,
 836361 was only a number inside `customer_impact`. 836361 itself waits for page 2 of the paper (the office uploads it).
 
-### 🛑 THE STAMPING ROBOT WAITS WHILE A PERSON IS WORKING ON A SHEET (2026-12-10, `2026-12-10_0219`, Trello #280)
+### 🛑 THE STAMPING ROBOT LEAVES A SHEET A PERSON CHANGED ALONE UNTIL 3 AM (2026-12-10, `2026-12-10_0219`, `_0237`, Trello #280)
 
 Fred: *"Ok so can we fix it and test it?"* On 2026-12-09 Diego removed the stamps of ticket-847757 to place them himself and the
-finisher cron put them back, then completed the sheet under him. `derm.fn_person_working_on_sheet(folder)` is TRUE for 30
-minutes after a signed-in person's last change to the sheet in Stamp Studio (`audit.logs`, `app_source = 'derm-stamp-studio'`,
+finisher cron put them back, then completed the sheet under him. `derm.fn_person_working_on_sheet(folder)` is TRUE once a
+signed-in person changed the sheet since the last 3 AM Eastern in Stamp Studio (`audit.logs`, `app_source = 'derm-stamp-studio'`,
 both hosts). The four steps of the finisher ask it: `fn_place_cards_awaiting_page_map`, `fn_ensure_permit_cards`,
 `fn_generated_measure_targets`, `fn_generated_completion_blocker`. 🛑 **A new automatic writer on a stamp sheet asks it too.**
 A DERM Tracker filing carries another label and never counts. The helper is SECURITY DEFINER, owner only (it reads
 `audit.logs`). It needs the audit triggers on `address_row_map`, `page_slots`, `page_block_extents` and
-`stamp_sheet_status`: removing a stamp leaves no trace on the card. Check `scripts/checks/stamp_robot_waits_for_a_person.mjs`.
+`stamp_sheet_status`: removing a stamp leaves no trace on the card. Chosen from six rules on the pauses of 61 real sheets
+(interruptions: none 31, 30 minutes 13, 2 hours 8, 4 hours 3, until 3 AM 0). Check
+`scripts/checks/stamp_robot_waits_for_a_person.mjs`.
 
 ### 🛑 THE ORDER OF SEVERAL SCANS IS READ, NEVER GUESSED (2026-12-10, `2026-12-10_0153`, Trello #277)
 
 With no page number read, `derm.fn_sheet_image_position` answers only for a ticket with ONE scan (printed page 1 = that
-scan). With several scans it returns NULL, every caller refuses, and `derm.fn_place_cards_awaiting_page_map` (finisher cron,
-every 10 minutes) places the cards once the number and the printed row are read. Why: the filing places stamps while
+scan). With several scans it returns NULL and every caller refuses. Since `2026-12-10_0237` the trigger
+`zz_place_when_page_read` on `derm.address_sheet_scan_reads` then stamps the waiting cards the moment a page number is read
+(it calls the resolver; on any failure, or a card locked for 2 s, the reading is kept), and
+`derm.fn_place_cards_awaiting_page_map` (finisher cron, every 10 minutes) is the net. Why: the filing places stamps while
 `ocr-address-sheet-number` is still reading. On ticket-847757 five stamps were written 96 ms before scan 1 was read as
 "1169-2", on the wrong scan, and nothing looks again at a placed stamp: the sheet stayed stuck for 2 days. Measured: the
 stamp came first on 6 of 13 two-page sheets since Sep 14, 8 of 25 sheets with a known order were scanned back to front, 4
 had wrong first stamps. `2026-08-28_0510` made the numbers be read but left the guess, which is why it came back.
-Cost: such a sheet is stamped 10 to 20 minutes after filing; single-scan sheets at once. The row reader named the right
-client on 124 of 124 rows. Check `scripts/checks/stamp_page_order_never_guessed.sql` (one row `ok`; run it after any
+Chosen from four options on 24 real sheets: guess 64 stamps on the wrong page; guess then repair the same until the job;
+wait for the job 0 wrong but 2 to 12 minutes; on read 0 wrong and 1 to 20 seconds. Single-scan sheets are stamped at filing. Check `scripts/checks/stamp_page_order_never_guessed.sql` (one row `ok`; run it after any
 change to this function or to the automatic stamping).
 
 ### 🛑 `stamp_page` IS AN ORDINAL INTO A LIST THAT MOVES. THE WITNESS IS WHAT MAKES IT SAFE (2026-08-24)

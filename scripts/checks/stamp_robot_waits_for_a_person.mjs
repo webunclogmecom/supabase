@@ -1,14 +1,16 @@
-// stamp_robot_waits_for_a_person.mjs (Trello #280): the stamping robot leaves a sheet alone while a person works on it.
+// stamp_robot_waits_for_a_person.mjs (Trello #277, #280): the stamping robot leaves a sheet a person changed alone until 3 AM
+// Eastern (A to G), and stamps a sheet of several pages the moment its page numbers are read, never before (H, I).
 // It replays Diego's steps of 2026-12-09 on sheet 847757 through the real functions, as a signed-in person, inside ONE
 // transaction that always fails at the end: nothing is saved, nothing is sent (pg_net and realtime roll back with it).
 //   node scripts/checks/stamp_robot_waits_for_a_person.mjs            healthy = every line PASS, exit 0
 //   CONTROL=1 node scripts/checks/stamp_robot_waits_for_a_person.mjs  the helper answers "nobody": B, C, D and F must FAIL
+//   CONTROL=2 node scripts/checks/stamp_robot_waits_for_a_person.mjs  without the trigger on the readings: I must FAIL
 // PRE=<file.sql> runs that SQL first in the same transaction (to rehearse a migration).
 import fs from 'node:fs'
 const E = Object.fromEntries(fs.readFileSync(new URL('../../.env', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^"|"$/g, '').trim()]))
 const F = 'ticket-847757', T = '847757'
 const pre = process.env.PRE ? fs.readFileSync(process.env.PRE, 'utf8').replace(/\r\n/g, '\n').replace('\nbegin;\n', '\n').replace('\ncommit;\n', '\n') : ''
-const control = process.env.CONTROL ? `create or replace function derm.fn_person_working_on_sheet(p_dump_folder text) returns boolean language sql stable security definer set search_path to 'derm','public' as $c$ select false $c$;` : ''
+const control = process.env.CONTROL === '2' ? 'drop trigger zz_place_when_page_read on derm.address_sheet_scan_reads;' : process.env.CONTROL ? `create or replace function derm.fn_person_working_on_sheet(p_dump_folder text) returns boolean language sql stable security definer set search_path to 'derm','public' as $c$ select false $c$;` : ''
 const sql = `begin;
 set local lock_timeout = '3s'; set local statement_timeout = '60s';
 ${pre}
@@ -28,8 +30,9 @@ begin
   -- the sheet as it was before the robot's first try: no stamp, not completed; its page numbers, rows and bands are read
   create temp table keep on commit drop as select id, stamp_page, stamp_x_pct x, stamp_y_pct y, matched_client_id c from derm.address_row_map where dump_folder = '${F}';
   grant select on keep to authenticated;
+  create temp table sr on commit drop as select * from derm.address_sheet_scan_reads where dump_folder = '${F}';
   if (select count(*) from keep) <> 6 then raise exception 'SETUP: sheet ${T} no longer has its 6 cards'; end if;
-  delete from audit.logs where changed_at > now() - interval '35 minutes' and table_schema = 'derm' and coalesce(new_row, old_row)->>'dump_folder' = '${F}';
+  delete from audit.logs where changed_at > now() - interval '26 hours' and table_schema = 'derm' and coalesce(new_row, old_row)->>'dump_folder' = '${F}';
   update derm.address_row_map set stamp_page=null, stamp_x_pct=null, stamp_y_pct=null, stamp_placed_at=null, stamp_placed_by=null, stamp_image_url=null, band_y0_pct=null, band_y1_pct=null, band_source=null, band_set_at=null, band_set_by=null, slot_index=null where dump_folder = '${F}';
   delete from derm.stamp_sheet_status where dump_folder = '${F}';
 
@@ -73,15 +76,25 @@ begin
   select completed_by into v_txt from derm.stamp_sheet_status where dump_folder = '${F}' and completed;
   insert into res(k, ok, got) values ('E the person presses Mark completed: it works', v_txt is not distinct from 'contact@unclogme.com', 'completed by ' || coalesce(v_txt, 'nobody'));
 
-  -- F. a page waiting to be measured; G. the same page 31 minutes after the person's last change
+  -- F. a page waiting to be measured; G. the same page the day after the person's last change
   delete from derm.stamp_sheet_status where dump_folder = '${F}';
   delete from derm.page_rule_scans where dump_folder = '${F}'; delete from derm.page_block_extents where dump_folder = '${F}';
   if not exists (select 1 from derm.v_generated_measure_backlog where dump_folder = '${F}') then raise exception 'SETUP: the sheet is not waiting for a measurement, so F and G would test nothing'; end if;
   select count(*) into v_n from derm.fn_generated_measure_targets(5) where dump_folder = '${F}';
   insert into res(k, ok, got) values ('F a page waiting to be measured is not asked for while the person works', v_n = 0, v_n || ' pages asked for');
-  update audit.logs set changed_at = changed_at - interval '31 minutes' where changed_at > now() - interval '5 minutes' and table_schema = 'derm' and coalesce(new_row, old_row)->>'dump_folder' = '${F}';
+  update audit.logs set changed_at = changed_at - interval '24 hours' where changed_at > now() - interval '5 minutes' and table_schema = 'derm' and coalesce(new_row, old_row)->>'dump_folder' = '${F}';
   select count(*) into v_n from derm.fn_generated_measure_targets(5) where dump_folder = '${F}';
-  insert into res(k, ok, got) values ('G 31 minutes after the last change: the robot carries on', v_n = 2, v_n || ' pages asked for');
+  insert into res(k, ok, got) values ('G the next day: the robot carries on', v_n = 2, v_n || ' pages asked for');
+
+  -- H. filed before any page number is read; I. the two numbers are read (this sheet was scanned back to front)
+  update derm.address_row_map set stamp_page=null, stamp_x_pct=null, stamp_y_pct=null, stamp_placed_at=null, stamp_placed_by=null, stamp_image_url=null, band_y0_pct=null, band_y1_pct=null, band_source=null, band_set_at=null, band_set_by=null, slot_index=null where dump_folder = '${F}';
+  delete from derm.address_sheet_scan_reads where dump_folder = '${F}'; delete from derm.stamp_sheet_status where dump_folder = '${F}';
+  perform derm.fn_resolve_generated_sheet_for_ticket('${T}');
+  select count(stamp_placed_at) into v_n from derm.address_row_map where dump_folder = '${F}';
+  insert into res(k, ok, got) values ('H filed, no page number read yet: nothing is guessed', v_n = 0, v_n || ' of 6 stamped');
+  insert into derm.address_sheet_scan_reads select * from sr order by page;
+  select count(*) filter (where a.stamp_placed_at is not null and a.stamp_page = k.stamp_page) into v_n from derm.address_row_map a join keep k using (id);
+  insert into res(k, ok, got) values ('I the page numbers are read: every card is stamped at once, on its own page', v_n = 6, v_n || ' of 6 on the right page');
 
   raise exception 'RESULT:%', (select json_agg(json_build_object('k', k, 'ok', ok, 'got', got) order by o)::text from res);
 end $t$;
