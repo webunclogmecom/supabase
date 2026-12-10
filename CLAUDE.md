@@ -6522,7 +6522,12 @@ before changing anything): `docs/superpowers/specs/2026-10-12-samsara-tank-senso
   average is per place AND pump kind** (the visit's first kind; a lift station reading never feeds a grease trap
   average), and a lift station or grey water visit at a place with an open grease trap job does NOT borrow the trap
   size: it is `unknown` until Moises has a reading of its own kind; the Calendar RPC's `unknown_reason` says
-  `no_reading_for_kind` (vs `no_size`). Pump kinds (`ops.fn_visit_pump_kinds`, `ops.fn_visit_pump_kind` = its
+  `no_reading_for_kind` (vs `no_size`). 🛑 **Since `2026-12-09_1915` (Trello #264) it does half the work or less, same
+  numbers:** stored past visits are read from the table and only the rest are worked out, and `v_visit_tank_service`
+  reads its visits once, so a date filter reaches them. `ops.fn_visit_pump_kind` has NO `SET search_path` on purpose: a
+  SQL function with a SET clause is never inlined, and one called per row that calls another SQL function plans it
+  again on every call (361 ms against 39 ms for 459 visits). A thin SQL wrapper called per row: schema-qualified body, no
+  SET clause. Check `scripts/checks/grease_estimates_light.sql`. Pump kinds (`ops.fn_visit_pump_kinds`, `ops.fn_visit_pump_kind` = its
   first): catalogue codes 01/02/09 grease trap, 03/10 grey water, 04/11 lift station, from the visit's own lines, else
   the job's open lines, else old uncoded text. 🛑 **Since `2026-11-15_0400` (Fred's pick LL) a visit marked Pumping whose
   old uncoded lines are ONLY the plain "Service Agreement" is a grease trap pumping** (36 completed visits, January to June
