@@ -430,7 +430,9 @@ function selfTest() {
   return problems;
 }
 
-(async () => {
+module.exports = { APPS }; // the one list of live apps, read by scripts/who-uses.mjs too
+
+if (require.main === module) (async () => {
   const { BASE, ARGS } = await import('../client-app/base.mjs');
   APPS.clients.url = BASE;
   const only = ARGS[0];

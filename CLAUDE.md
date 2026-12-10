@@ -1007,6 +1007,16 @@ front of the database. On 2026-09-30 that gap was 29 to 56 s while the DB took 2
 incident `w91bvbjhqf0f`). Full method, queries and the new logs API syntax:
 [`docs/audits/2026-09-30_complete_blackout_read_stall_audit.md`](docs/audits/2026-09-30_complete_blackout_read_stall_audit.md).
 
+### 🛑 BEFORE CHANGING OR DROPPING A FUNCTION, VIEW OR TABLE: ASK WHO USES IT (2026-12-10, Trello #276)
+
+`node --env-file=.env scripts/who-uses.mjs <schema.name> [more]`, or `--migration <file.sql>` for everything a migration
+touches. Read only, about 40 s. It reads the LIVE apps, the database, our server code and 7 days of real calls at that moment,
+and names who feels the change without naming the object (an app behind a view behind a helper).
+- "maybe" = the code does not say which schema (45 names live in more than one). Treat it as yes.
+- "Nobody found" is not "safe to drop", and a ⚠ INCOMPLETE line means ask again. It does not see columns: next section.
+- A new app goes in `APPS` of `scripts/checks/app-rpc-contract.js`, or both scripts are blind to it.
+- Check: `scripts/checks/who_uses.mjs [days]`. Why a command and not a page: [docs/reference/who-uses.md](docs/reference/who-uses.md).
+
 ### 🛑 "WHO READS THIS COLUMN?" — A WHOLE-ROW RPC READS IT WITHOUT NAMING IT (2026-08-10)
 
 Before dropping or renaming a column, the two obvious sweeps are a regex over `pg_proc.prosrc` and a
