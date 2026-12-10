@@ -192,4 +192,33 @@ for (const skip of ['already_claimed', 'test_client', 'not_found']) {
   assert.ok(t.text.includes('[TEST] ') && t.blocks[1].text.text.includes('[TEST] '));
   assert.strictEqual((await run(form())).posts[0].username, 'Picture Planner', 'the other posts keep their name');
 }
+// #278 stage 6: a form that comes in after the page was made says so on its own post; a part that answers the blanks is named as that
+{
+  const lines = async (o) => (await run(form(o))).posts[0].blocks[1].text.text.split('\n').slice(1);
+  const live = { property_id: 162, page_version: 9, page_sent_at: '2026-12-07T20:00:00Z', page_live_at: '2026-12-09T03:30:00Z' };
+  assert.deepStrictEqual((await lines({ part: 1, parts: 2, parts_in: 2, blanks: 0, ...live }))[1], '⚠️ The site file went live on Dec 8 without this part. <https://planner.unclogme.app/property/162|Open the Page Builder>');
+  assert.deepStrictEqual((await lines({ ...live, page_live_at: null }))[1], '⚠️ Version 9 of the site file was sent for approval on Dec 7 without this survey. <https://planner.unclogme.app/property/162|Open the Page Builder>');
+  assert.strictEqual((await lines({})).length, 1, 'no page, or a page made after it: two lines, as before');
+  assert.ok((await lines({ part: 3, parts: 3, parts_in: 3, blanks: 2 }))[0].startsWith('Michael Escobar · the 2 blank answers, the survey is all in · '));
+  assert.ok((await lines({ part: 3, parts: 3, parts_in: 2, blanks: 1 }))[0].startsWith('Michael Escobar · the blank answer, 1 part still out · '));
+}
+// #278 stage 6, pick N1: the morning post. By person, most first; every code a link to its form; nobody tagged
+{
+  const f = (intake_id, client_code, people, due = '2026-12-08', survey_id = null) => ({ intake_id, survey_id, client_code, people, due });
+  const late = (forms, o = {}) => ({ kind: 'forms_late', ref_id: 20261210, test: false, late_in_all: forms.length, forms, approvers: [{ email: 'fred@ayache.com', name: 'Fred' }], ...o });
+  const body = { kind: 'forms_late', id: 20261210 }, post = async (x) => (await run(x, { body })).posts[0], text = (p) => p.blocks.slice(1).map((b) => b.text.text).join('\n');
+  const p = await post(late([f(1, '902-AA', ['Ana']), f(2, '901-BB', ['Bea Soto']), f(3, '903-CC', ['Bea Soto']), f(4, '904-DD', [])], { late_in_all: 41 }));
+  assert.strictEqual(p.blocks[0].text.text, '⏰ 4 site surveys were due Tue, Dec 8 and are not in');
+  const L = (id, c) => `<https://planner.unclogme.app/forms/${id}|${c}>`;
+  assert.strictEqual(text(p), `*Bea Soto* · 2: ${L(2, '901-BB')}, ${L(3, '903-CC')}\n*Ana* · 1: ${L(1, '902-AA')}\n*Nobody picked* · 1: ${L(4, '904-DD')}\n<https://planner.unclogme.app/forms?show=late|See all 41 late surveys> to give one to someone else or cancel it. To change its day, move its task in the Calendar.`);
+  assert.strictEqual(p.username, 'Picture Planner'); assert.ok(!allText(p).includes('<@')); assert.ok(!/[\u2013\u2014]/.test(allText(p)));
+  const one = await post(late([f(1, '902-AA', ['Ana', 'Bea <x>'])]));
+  assert.strictEqual(one.blocks[0].text.text, '⏰ 1 site survey was due Tue, Dec 8 and is not in'); assert.ok(text(one).startsWith('*Ana, Bea &lt;x&gt;* · 1: ') && text(one).includes('|Open the late surveys>'));
+  assert.strictEqual((await post(late([f(1, '902-AA', ['Ana'], '2026-12-07'), f(2, '901-BB', ['Ana'])]))).blocks[0].text.text, '⏰ 2 site surveys are late', 'a morning that was missed');
+  assert.strictEqual((await post(late([f(1, '902-AA', ['Ana'], '2026-12-08', 1), f(2, '902-AA', ['Bea'], '2026-12-08', 1)]))).blocks[0].text.text, '⏰ 1 site survey was due Tue, Dec 8 and is not in', 'two late parts are one survey');
+  const many = await post(late(Array.from({ length: 60 }, (_, i) => f(100000 + i, `${900 + i}-LONGCODE`, ['Ana']))));
+  assert.ok(text(many).includes(' and 20 more')); for (const b of many.blocks.slice(1)) assert.ok(b.text.text.length <= 3000 && !b.text.text.includes('…'));
+  const t = (await run(late([f(1, '112-YA', ['Ana'])], { test: true }), { body: { ...body, post_test: true } })).posts[0];
+  assert.ok(t.text.includes('[TEST] ') && text(t).startsWith('[TEST] ') && !t.blocks[0].text.text.includes('TEST'));
+}
 console.log('intake_slack_post: all checks passed');

@@ -1045,6 +1045,12 @@ function start(r,offline){
     pc.appendChild(b1); pc.appendChild(el('span','',(n.length?and(n)+(n.length>1?' collect':' collects'):'Someone else collects')+' the rest of this survey.'));
     document.querySelector('#pre .intro').after(pc);
   }
+  // Stage 6: a part that asks again for answers that were left blank says so, so nobody thinks the whole survey is asked again.
+  if(r.again>0){
+    var ac=el('div','card part');
+    ac.appendChild(el('b','',r.again===1?'1 answer was left blank.':r.again+' answers were left blank.')); ac.appendChild(el('span','','Only '+(r.again===1?'that one is':'those are')+' asked here. What was already sent in is kept.'));
+    document.querySelector('#pre .intro').after(ac);
+  }
   document.getElementById('pre').className='';
   document.getElementById('foot').className='';
   var ft=document.getElementById('foot'), fh=function(){ document.documentElement.style.setProperty('--fh',(getComputedStyle(ft).position==='sticky'?ft.offsetHeight:0)+'px') };

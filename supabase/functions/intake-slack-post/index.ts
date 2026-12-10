@@ -29,8 +29,12 @@
 // was stopped until the next (trigger zz_slack_portal_stopped on customer.stopped_visitors). Same queue, same claim, its own name and icon.
 // The codes are what a stranger typed, so they are escaped like a typed name. The address is never sent here. Tags nobody.
 //
+// THE FOURTH MESSAGE (Trello #278 stage 6, Fred's pick N1, 2026-12-10): one post a morning with the site surveys that became late (timer late-forms-post,
+// 8 AM ET; the id is the day, 20261211). Grouped by who was going. Nothing late, no post; each survey is named once per due day, and the database
+// (public.v_intake_going) decides what late is. Tags nobody. And a form that comes in after the page went live says so on its own post.
+//
 // AUTH: verify_jwt=true PLUS an in-handler service_role gate.
-// Body: { kind: "form_back"|"version_waiting"|"portal_stopped", id: number, dry_run?: boolean, post_test?: boolean }
+// Body: { kind: "form_back"|"version_waiting"|"portal_stopped"|"forms_late", id: number, dry_run?: boolean, post_test?: boolean }
 //   dry_run returns the message and writes nothing. post_test lets a test client's event post once, marked [TEST]; only a
 //   holder of the server key can ask for it, and it cannot mark a real client's event as a test (the database decides).
 //   Without post_test a test client's event posts nothing, so the collector's live test scripts stay out of the channel.
@@ -56,7 +60,7 @@ const SLACK_IDS: Record<string, string> = {
 const FALLBACK = [{ name: "Diego", email: "contact@unclogme.com" }, { name: "Serena Natali", email: "serena@unclogme.com" }];
 
 type Facts = {
-  kind: "form_back" | "version_waiting" | "portal_stopped"; ref_id: number; test: boolean;
+  kind: "form_back" | "version_waiting" | "portal_stopped" | "forms_late"; ref_id: number; test: boolean;
   client_code: string | null; client_name: string | null; address: string | null; city: string | null;
   who: string | null;
   approvers?: { email: string; name: string }[];
@@ -64,6 +68,12 @@ type Facts = {
   status?: string | null; answered?: number | null; of?: number | null; photos?: number | null;
   // Trello #278: only for a part of a survey split between people. part: its place in the form, not the order they come in.
   part?: number; parts?: number; parts_in?: number;
+  // how many blank answers this part was asked again for (0 = an ordinary part)
+  blanks?: number | null;
+  // only when the page's newest version was sent before this form came in: live since, or still waiting for approval
+  page_version?: number; page_live_at?: string | null; page_sent_at?: string | null;
+  // forms_late
+  late_in_all?: number; forms?: { intake_id: number; survey_id: number | null; client_code: string | null; people: string[]; due: string }[];
   // version_waiting
   property_id?: number; version?: number; restored_from?: number | null; live_version?: number | null;
   // portal_stopped
@@ -86,6 +96,9 @@ const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const oneLine = (t: string | null | undefined) => String(t ?? "").replace(/\s+/g, " ").trim();
 const clean = (t: string | null | undefined, missing: string) => esc(oneLine(t) || missing);
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+// a date with no time stays that date; a moment is told in ET
+const day = (d: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(`${d}T12:00:00Z`));
+const dayET = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" }).format(new Date(iso));
 
 function buildPost(f: Facts): { header: string; message: string; text: string } {
   const tag = f.test ? "[TEST] " : "";
@@ -97,6 +110,21 @@ function buildPost(f: Facts): { header: string; message: string; text: string } 
       header: "🔒 Field Portal: too many wrong codes",
       message: `🔒 ${tag}*Someone tried ${codes.length} wrong client codes today*: the Field Portal stopped answering that connection until tomorrow.\n*Time:* ${f.stopped_at ? `${at.format(new Date(f.stopped_at))} ET` : "not recorded"}\n*Codes tried:* ${codes.slice(0, 5).join(", ") || "not recorded"}${more}\nNothing to do, unless a client calls because their portal does not open. Then tell Fred.`,
       text: `🔒 ${tag}Field Portal: someone tried ${codes.length} wrong client codes and was stopped until tomorrow`,
+    };
+  }
+  if (f.kind === "forms_late") {
+    const forms = f.forms ?? [], n = new Set(forms.map((x) => x.survey_id ?? x.intake_id)).size;
+    const days = [...new Set(forms.map((x) => x.due))].sort();
+    const title = days.length === 1 ? `${plural(n, "site survey")} ${n === 1 ? "was" : "were"} due ${day(days[0])} and ${n === 1 ? "is" : "are"} not in` : `${plural(n, "site survey")} ${n === 1 ? "is" : "are"} late`;
+    const by = new Map<string, typeof forms>();
+    for (const x of forms) { const k = x.people.map(oneLine).filter(Boolean).join(", ") || "Nobody picked"; by.set(k, [...(by.get(k) ?? []), x]); }
+    const lines = [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+      .map(([people, list]) => `*${esc(people)}* · ${list.length}: ${list.slice(0, 40).map((x) => `<${PLANNER}/forms/${x.intake_id}|${clean(x.client_code, "no code")}>`).join(", ")}${list.length > 40 ? ` and ${list.length - 40} more` : ""}`);
+    const all = Number(f.late_in_all) > n ? `See all ${f.late_in_all} late surveys` : "Open the late surveys";
+    return {
+      header: `⏰ ${title}`,
+      message: `${tag}${lines.join("\n")}\n<${PLANNER}/forms?show=late|${all}> to give one to someone else or cancel it. To change its day, move its task in the Calendar.`,
+      text: `⏰ ${tag}${title}`,
     };
   }
   const who = clean(f.who, "someone");
@@ -118,10 +146,14 @@ function buildPost(f: Facts): { header: string; message: string; text: string } 
     const counts = f.answered == null || f.of == null || f.photos == null ? "" : ` · ${f.answered} of ${f.of} answered · ${plural(f.photos, "photo")}`;
     // a part says how many are still out, so nobody starts building thinking it is all there; the status and counts are the part's
     const left = Number(f.parts) > 1 ? Number(f.parts) - Number(f.parts_in) : null;
-    const part = left === null ? "" : ` · part ${f.part} of ${f.parts}, ${left > 0 ? `${plural(left, "part")} still out` : "the survey is all in"}`;
+    const which = Number(f.blanks) > 0 ? (f.blanks === 1 ? "the blank answer" : `the ${f.blanks} blank answers`) : `part ${f.part} of ${f.parts}`;
+    const part = left === null ? "" : ` · ${which}, ${left > 0 ? `${plural(left, "part")} still out` : "the survey is all in"}`;
+    // Pick L1: the page was made without these answers. The Page Builder list says it too, until someone deals with it.
+    const thing = left === null ? "this survey" : "this part";
+    const late = !f.page_version ? "" : `\n⚠️ ${f.page_live_at ? `The site file went live on ${dayET(f.page_live_at)}` : `Version ${f.page_version} of the site file was sent for approval on ${f.page_sent_at ? dayET(f.page_sent_at) : "an earlier day"}`} without ${thing}. <${PLANNER}/property/${f.property_id}|Open the Page Builder>`;
     return {
       header: "📨 Intake form back",
-      message: `📨 ${tag}${mentions}*<${url}|${subject}>*${where}\n${who}${part} · ${clean(f.status, "not read")}${counts}`,
+      message: `📨 ${tag}${mentions}*<${url}|${subject}>*${where}\n${who}${part} · ${clean(f.status, "not read")}${counts}${late}`,
       text: `📨 ${tag}Intake form back: ${subject}, from ${who}`,
     };
   }
@@ -163,7 +195,7 @@ Deno.serve(async (req) => {
   if (bearerRole(req) !== "service_role") return json({ error: "service_role only" }, 403);
   const body = (await req.json().catch(() => null)) ?? {};
   const kind = body.kind, id = Number(body.id);
-  if ((kind !== "form_back" && kind !== "version_waiting" && kind !== "portal_stopped") || !Number.isSafeInteger(id) || id <= 0) {
+  if (!["form_back", "version_waiting", "portal_stopped", "forms_late"].includes(kind) || !Number.isSafeInteger(id) || id <= 0) {
     return json({ error: "kind and id required" }, 400);
   }
   const dryRun = body.dry_run === true;

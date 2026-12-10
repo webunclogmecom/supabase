@@ -160,22 +160,27 @@ type Intake = {
   cancelled_at: string | null
   calendar_task_id: number | null
   survey_id: number | null
+  replaced_by: number | null
 }
 
 /** Resolve the token to a usable intake, or return the reason it is not usable. */
-async function resolveToken(token: unknown): Promise<{ intake?: Intake; error?: Response }> {
+async function resolveToken(token: unknown, op: string): Promise<{ intake?: Intake; error?: Response }> {
   if (typeof token !== 'string' || token.length < 8 || token.length > 64 || !/^[A-Za-z0-9_-]+$/.test(token)) {
     return { error: fail(400, 'This link is not valid.') }
   }
   const { data, error } = await supabase
     .from('property_intakes')
-    .select('id, property_id, form_snapshot, requested, expires_at, submitted_at, cancelled_at, calendar_task_id, survey_id')
+    .select('id, property_id, form_snapshot, requested, expires_at, submitted_at, cancelled_at, calendar_task_id, survey_id, replaced_by')
     .eq('token', token)
     .maybeSingle()
 
   if (error) return { error: fail(500, 'Could not open this form, please try again.') }
   // Same message for "no such token" and "cancelled": do not let the endpoint confirm
-  // which tokens exist.
+  // which tokens exist. The one exception (Trello #278 stage 6): a form the office gave to someone else. Its collector may be
+  // half way through it, so the page says why it stopped; nothing else about the form is told.
+  if (data?.cancelled_at && data.replaced_by) {
+    return { error: fail(410, `The office gave ${data.survey_id ? 'your part' : 'this survey'} to someone else${op === 'load' ? '' : ', so nothing was sent'}. If you already have the answers, call the office.`) }
+  }
   if (!data || data.cancelled_at) return { error: fail(404, 'This link is no longer active.') }
   if (new Date(data.expires_at).getTime() < Date.now()) {
     return { error: fail(410, 'This link has expired. Ask the office for a new one.') }
@@ -218,17 +223,19 @@ async function assigneeName(taskId: number | null): Promise<string | null> {
 }
 
 /** Trello #278: who has the other questions of a split survey. First names, with an initial when two people of the survey
- *  share one, the reader's own part included; never a state, an email or a phone. [] = nobody is picked for them. null = a form sent alone, or the read failed: the form works
- *  without the line. */
-async function restOfSurvey(i: Intake): Promise<string[] | null> {
+ *  share one, the reader's own part included; never a state, an email or a phone. rest_by [] = nobody is picked for them. null = a form sent alone, or the read failed: the form works
+ *  without the line. again (stage 6): this part asks again for that many answers that were left blank, so the line is about that instead. */
+async function restOfSurvey(i: Intake): Promise<{ rest_by?: string[]; again?: number } | null> {
   if (!i.survey_id) return null
   const { data, error } = await supabase.rpc('fn_intake_part_rows', { p_survey_id: i.survey_id })
   if (error || !Array.isArray(data)) return null
-  const parts = data as { intake_id: number; people: string[] | null }[], others = parts.filter((p) => Number(p.intake_id) !== Number(i.id))
+  const parts = data as { intake_id: number; people: string[] | null; blanks: number | null }[], others = parts.filter((p) => Number(p.intake_id) !== Number(i.id))
+  const again = Number(parts.find((p) => Number(p.intake_id) === Number(i.id))?.blanks ?? 0)
+  if (again > 0) return { again }
   if (!others.length) return null
   const names = (of: typeof parts) => [...new Set(of.flatMap((p) => p.people ?? []).map((n) => String(n).trim()).filter(Boolean))].map((n) => n.split(/\s+/))
   const everyone = names(parts)
-  return names(others).map(([first, last]) => (last && everyone.filter((n) => n[0] === first).length > 1 ? `${first} ${last[0]}.` : first).slice(0, 40))
+  return { rest_by: names(others).map(([first, last]) => (last && everyone.filter((n) => n[0] === first).length > 1 ? `${first} ${last[0]}.` : first).slice(0, 40)) }
 }
 
 Deno.serve(async (req) => {
@@ -280,7 +287,7 @@ Deno.serve(async (req) => {
   }
 
   const op = String(body.op ?? 'load')
-  const { intake, error } = await resolveToken(body.token)
+  const { intake, error } = await resolveToken(body.token, op)
   if (error) return error
   const i = intake!
 
@@ -292,7 +299,7 @@ Deno.serve(async (req) => {
       .eq('id', i.property_id)
       .maybeSingle()
     const coord = (x: unknown) => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x))
-    const [assignee, restBy] = await Promise.all([assigneeName(i.calendar_task_id), restOfSurvey(i)])
+    const [assignee, rest] = await Promise.all([assigneeName(i.calendar_task_id), restOfSurvey(i)])
 
     return json(200, {
       ok: true,
@@ -308,7 +315,7 @@ Deno.serve(async (req) => {
       photo_cap: PHOTO_CAP,
       // Only when the linked task has exactly one assignee; the page puts it in "Your name" when no draft name is saved.
       ...(assignee ? { assignee_name: assignee } : {}),
-      ...(restBy ? { rest_by: restBy } : {}),
+      ...(rest ?? {}),
       // The Google Maps BROWSER key for the pin maps (public by design, restricted by referrer to the form's
       // host). No secret, no map: the form falls back to "Use my location".
       maps_key: Deno.env.get('GOOGLE_MAPS_BROWSER_KEY') || null,

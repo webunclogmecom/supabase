@@ -24,6 +24,12 @@ DECLARE
   r jsonb := '[]'; v_state text; v_msg text; v_det text; v_note text; v_j jsonb; v_n bigint;
 BEGIN
   c_tmp := json_build_object('sub', v_uid, 'email', 'pf-probe-' || v_tag || '@unclogme.com', 'role', 'authenticated')::text;
+  -- a waiting 112-YA form when there is none (they end or get cancelled): rolled back with the rest
+  INSERT INTO public.property_intakes (property_id, form_snapshot, requested, requested_by)
+  SELECT i.property_id, i.form_snapshot, i.requested, '[TEST] probe' FROM public.property_intakes i JOIN public.properties p ON p.id = i.property_id JOIN public.clients c ON c.id = p.client_id
+   WHERE c.client_code = '112-YA' AND i.submitted_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.property_intakes w JOIN public.properties q ON q.id = w.property_id WHERE q.client_id = p.client_id AND w.submitted_at IS NULL AND w.cancelled_at IS NULL AND w.expires_at > now())
+   ORDER BY i.id DESC LIMIT 1;
   -- 112-YA test forms (the sanctioned test client): one submitted, one waiting, one cancelled
   SELECT max(i.id) FILTER (WHERE i.submitted_at IS NOT NULL AND i.cancelled_at IS NULL),
          max(i.id) FILTER (WHERE i.submitted_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at > now()),
@@ -855,7 +861,9 @@ BEGIN
       SET LOCAL ROLE authenticated;
       PERFORM public.fn_request_gate();
       v_note := (SELECT count(*) FROM jsonb_array_elements(client.list_intake_forms()) x WHERE x->>'state' = 'awaiting' AND x ? 'requested_by')::text;
-      IF jsonb_array_length(client.list_intake_forms()) <> (SELECT count(*) FROM client.v_intake_submissions) THEN RAISE EXCEPTION 'staff list is not every form'; END IF;
+      IF jsonb_array_length(client.list_intake_forms()) <> (SELECT count(*) FROM client.v_intake_submissions WHERE state <> 'expired') THEN RAISE EXCEPTION 'staff list is not every form'; END IF;
+      -- #278 stage 6: the forms whose link ended are listed only when asked for
+      IF EXISTS (SELECT 1 FROM jsonb_array_elements(client.list_intake_forms()) x WHERE x->>'state' = 'expired') OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(client.list_intake_forms(true)) x WHERE x->>'state' = 'expired') THEN RAISE EXCEPTION 'ended forms: listed without asking, or never'; END IF;
       -- 2026-11-05_0530: Requested by is a person, and every waiting form says who is going
       IF EXISTS (SELECT 1 FROM jsonb_array_elements(client.list_intake_forms()) x JOIN public.employees e ON lower(btrim(e.email)) = lower(btrim(x->>'requested_by'))) THEN RAISE EXCEPTION 'a login where a person belongs'; END IF;
       IF EXISTS (SELECT 1 FROM jsonb_array_elements(client.list_intake_forms()) x WHERE x->>'state' = 'awaiting' AND coalesce(x->>'going', '') = '') THEN RAISE EXCEPTION 'a waiting form with no going line'; END IF;
