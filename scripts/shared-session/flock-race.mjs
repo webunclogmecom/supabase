@@ -43,7 +43,8 @@ const EMAIL = 'input[type=email], input[autocomplete~=email], input[autocomplete
 const DEFAULT = ['hub:/:', 'hub:/reset-password:recovery', 'admin:/:', 'clients:/reset-password:recovery', 'stamp:/:', 'derm:/:recovery', 'calendar:/:', 'hr:/employees:', 'planner:/reset-password:recovery', 'ops:/:']
 const cases = (args.filter((a) => !a.startsWith('--')).length ? args.filter((a) => !a.startsWith('--')) : DEFAULT)
   .map((s) => { const [app, path, type] = s.split(':'); return { host: `${app}.unclogme.app`, path, type } })
-const endpoint = (u) => u.pathname.startsWith('/__l5e/') ? 'l5e' : u.pathname.startsWith('/~api/analytics') || u.pathname.startsWith('/~flock') ? 'flock' : null
+// maps-app-check(-token).js is Lovable's Google Maps helper, not a tracker (Picture Planner, 2026-12-10: GET only, no body, no address in it).
+const endpoint = (u) => /^\/__l5e\/maps-app-check(-token)?\.js$/.test(u.pathname) ? null : u.pathname.startsWith('/__l5e/') ? 'l5e' : u.pathname.startsWith('/~api/analytics') || u.pathname.startsWith('/~flock') ? 'flock' : null
 const text = (b) => (b && b[0] === 0x1f && b[1] === 0x8b ? zlib.gunzipSync(b) : b || Buffer.alloc(0)).toString('utf8')
 const ECHO = () => {
   const beacon = navigator.sendBeacon.bind(navigator), post = window.fetch.bind(window)

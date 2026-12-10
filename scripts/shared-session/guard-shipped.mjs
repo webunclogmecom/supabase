@@ -33,6 +33,9 @@ const PAGES = {
   hub: ['/', '/reset-password', '/reset-password/invite'], admin: ['/'], clients: ['/', '/reset-password'], stamp: ['/'],
   derm: ['/'], calendar: ['/'], hr: ['/employees'], planner: ['/', '/reset-password'], ops: ['/'],
 }
+// Not a tracker: Lovable's Google Maps App Check helper, injected into a project with its Maps connector (Picture Planner, first seen on the publish of
+// 2026-12-10). Read and measured with flock-race.mjs that day: it reads no address, and asks only this host (a token) and Google Maps.
+const MAPS_HELPER = /^\/__l5e\/maps-app-check\.js\?v=[0-9a-f]+$/
 const TRACKERS = { flock: /<script\b[^>]*\bsrc="\/~flock\.js"[^>]*>/i, l5e: /<script\b[^>]*\bsrc="[^"]*\/__l5e\/events(?:\.[0-9a-f]+)?\.js"[^>]*>/i }
 const L5E_ATTRS = ['defer', 'src', 'data-artifact-kind', 'data-artifact-id', 'data-commit-sha', 'data-context-token', 'data-autocapture', 'data-consent']
 const SERVED_GUARD = /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*?__unclogmeAnalyticsGuard[\s\S]*?<\/script>/i
@@ -67,7 +70,7 @@ function judge(html) {
   for (const n of near) { let i = 0; while (n.body[i] === GUARD[i]) i++; why.push(`DRIFTED copy, first difference at char ${i}: served ${JSON.stringify(n.body.slice(i - 10, i + 10))} vs canonical ${JSON.stringify(GUARD.slice(i - 10, i + 10))}`) }
   if (exact[0] && /\b(async|defer|type)\b/i.test(exact[0].attrs)) why.push(`guard tag carries attributes: ${exact[0].attrs.trim()}`)
   for (const [name, m] of found) if (exact[0] && exact[0].at > m.index) why.push(`guard comes AFTER the ${name} tag`)
-  const unknown = scripts.map((s) => /\bsrc\s*=\s*"([^"]*)"/i.exec(s.attrs)?.[1]).filter((src) => src && !src.startsWith('/assets/') && !Object.values(TRACKERS).some((re) => re.test(`<script src="${src}">`)))
+  const unknown = scripts.map((s) => /\bsrc\s*=\s*"([^"]*)"/i.exec(s.attrs)?.[1]).filter((src) => src && !src.startsWith('/assets/') && !MAPS_HELPER.test(src) && !Object.values(TRACKERS).some((re) => re.test(`<script src="${src}">`)))
   if (unknown.length) why.push(`unknown script ${unknown.join(', ')}: a renamed tracker? re-measure with flock-race.mjs and teach this check`)
   const l5e = found.find(([name]) => name === 'l5e')?.[1]?.[0] || ''
   const extra = [...l5e.slice(7, -1).matchAll(/([a-z][\w:-]*)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/gi)].map((a) => a[1].toLowerCase()).filter((a) => !L5E_ATTRS.includes(a))

@@ -100,7 +100,8 @@ for (const [name, w, h, dpr] of [['phone360', 360, 740, 2], ['phone390', 390, 84
   await p.waitForTimeout(1500)
   // Lovable "Visitor analytics" is OFF in this project since 2026-11-14 (Fred), so NO tracker is the expected state
   // (same as shared-session/guard-shipped.mjs). If a tracker comes back, its page view must carry code=redacted.
-  const tracker = reqs.filter((r) => /\/~api\/analytics|\/__l5e\/|\/~flock\.js/.test(r.url))
+  // /__l5e/maps-app-check*.js (first seen 2026-12-10) is not one: Lovable's Google Maps App Check helper, read that day; it reads no address and sends nothing but to Google Maps.
+  const tracker = reqs.filter((r) => /\/~api\/analytics|\/__l5e\/(?!maps-app-check)|\/~flock\.js/.test(r.url))
   ok(`${name}: no page tracker (Visitor analytics off), or it carries code=redacted`, tracker.length === 0 || tracker.some((r) => r.body.includes('code=redacted')), tracker.length ? `${tracker.length} tracker requests` : 'tracker=NONE (Visitor analytics off)')
   // control for the leak check below: the capture does see the code where it belongs (the driver-page POST body)
   ok(`${name}: control: the driver-page request carries the code`, reqs.some((r) => /functions\/v1\/driver-page/.test(r.url) && r.body.includes(CODE)))
