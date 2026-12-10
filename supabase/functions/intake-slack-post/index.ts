@@ -30,7 +30,7 @@
 // The codes are what a stranger typed, so they are escaped like a typed name. The address is never sent here. Tags nobody.
 //
 // THE FOURTH MESSAGE (Trello #278 stage 6, Fred's pick N1, 2026-12-10): one post a morning with the site surveys that became late (timer late-forms-post,
-// 8 AM ET; the id is the day, 20261211). Grouped by who was going. Nothing late, no post; each survey is named once per due day, and the database
+// 11 AM ET like every reminder; the id is the day, 20261211). Grouped by who was going. Nothing late, no post; each survey is named once per due day, and the database
 // (public.v_intake_going) decides what late is. Tags nobody. And a form that comes in after the page went live says so on its own post.
 //
 // AUTH: verify_jwt=true PLUS an in-handler service_role gate.
