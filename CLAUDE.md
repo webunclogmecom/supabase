@@ -681,6 +681,18 @@ newest first; each header says the order). (The names `_1700` to `_1830` are lat
   PostgREST's 8 s). `MATERIALIZED` CTEs fixed it (0.26 s, rows identical). Time every view as service_role before
   calling it done.
 
+## 🛑 FIELD PORTAL CODES: 20 WRONG ONES A DAY PER CONNECTION (2026-12-10, `2026-12-10_0215`, Trello #263)
+
+After 20 different wrong client codes in one Eastern day, `customer.get_client_portal`, `customer.get_client_by_code`, `get-derm-doc` and
+`get-permit-doc` stop answering that connection until the next day. One count for all of them (`customer.wrong_codes`, `customer.stopped_visitors`).
+- **A new door that takes a client code goes through the same gate**: in SQL, the shape of `get_client_portal`; in an edge function,
+  `_shared/client-for-code.ts`. Never `.ilike('client_code', <caller's text>)`: the caller's `%` is a wildcard, and `112-%` found a client until that day.
+- **The visitor's address is `cf-connecting-ip`, never `x-forwarded-for`** (the caller writes its first entry; measured).
+- The two functions are VOLATILE and refuse a GET: in a read-only transaction a wrong code could not be counted. Never make them STABLE again.
+- The server key is never limited, and `000-report` never counts (every printed report asks for it).
+- Let a connection back in: `update customer.stopped_visitors set lifted_at = now() where id = ...`. Test only with codes `000-test-...`: they never post to Slack.
+- Check: `scripts/checks/field_portal_code_limit.mjs`. More: security.md in the docs vault.
+
 ## 🛑 STORAGE IMAGE TRANSFORMS: A WIDTH ALONE CROPS (2026-11-23)
 
 The render endpoint asked for a width with no height and no `resize=contain` returns WIDTH x the ORIGINAL HEIGHT, the
