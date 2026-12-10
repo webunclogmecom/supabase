@@ -69,6 +69,7 @@ const ROOT = path.resolve(new URL('../..', import.meta.url).pathname.replace(/^\
 
 const DEFAULTS = [
   'CLAUDE.md',
+  'docs/rules/derm-manifests.md', // the monthly report's paragraphs, in CLAUDE.md until 2026-12-10 (Trello #261)
   'docs/specs/2026-08-24-lwt-monthly-endpoint-design.md',
   'postman/README.md',
   'docs/migrations/2026-08-25_0400_lwt_state_and_punctuation_normalisation.sql',

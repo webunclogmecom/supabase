@@ -1,0 +1,2 @@
+# a shell hook with Windows line endings does not run
+.githooks/* text eol=lf

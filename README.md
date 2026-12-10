@@ -44,7 +44,7 @@ For a longer walk-through, read [`docs/onboarding.md`](https://github.com/unclog
 
 | Doc | What's in it |
 |---|---|
-| [CLAUDE.md](CLAUDE.md) | Rules + constraints for any AI agent working on this repo. **Read first.** |
+| [CLAUDE.md](CLAUDE.md) | The rules, one line each, for anyone working on this repo. **Read first.** The full text of each is on a page in the private docs vault. |
 | [docs/architecture.md](https://github.com/unclogme/unclogme-docs/blob/main/Supabase/docs/architecture.md) | System design, data flow, source system integration |
 | [docs/schema.md](https://github.com/unclogme/unclogme-docs/blob/main/Supabase/docs/schema.md) | 28-table reference, columns, constraints, views |
 | [docs/operations.md](https://github.com/unclogme/unclogme-docs/blob/main/Supabase/docs/operations.md) | Column-name gotchas, overnight-shift handling, common queries |

@@ -22,4 +22,8 @@ case "$staged" in
     rm -rf "$tmp"
     ;;
 esac
+# The short rules file stays short and every page it names opens (Trello #261, Fred 2026-12-10: over 220 lines is refused).
+if printf '%s\n' "$staged" | grep -qx 'CLAUDE.md'; then
+  node scripts/checks/rules-files.mjs Supabase >&2 || { echo "pre-commit: CLAUDE.md is not saved. The details go on a page in the docs vault, one line stays here." >&2; exit 1; }
+fi
 exit 0

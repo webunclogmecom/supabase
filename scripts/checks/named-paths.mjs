@@ -45,6 +45,7 @@ const DOC_PARENTS = ['Supabase/', 'Building Apps/', '',
 function resolve(rf, tok) {
   // drop leading words one by one: "the Supabase/docs/x.md" -> "Supabase/docs/x.md"
   if (/^Users\//.test(tok) && exists('C:/' + tok)) return { ok: true } // an absolute path, cut at its drive letter
+  const inVault = tok.match(/^(?:\.\.\/)+UnclogMe\/(.+)$/); if (inVault) return { ok: exists(VAULT + inVault[1]) } // a short rules file's link to its page (#261)
   const cands = [tok]; let t = tok; while (t.includes(' ') && t.indexOf(' ') < t.indexOf('docs/')) { t = t.slice(t.indexOf(' ') + 1); cands.push(t) }
   for (const c of cands) for (const b of bases(rf)) {
     const rel = path.posix.normalize(b + c)
@@ -64,6 +65,8 @@ function resolve(rf, tok) {
 assert.equal(resolve('Supabase/CLAUDE.md', 'docs/schema.md').ok, true)
 assert.equal(resolve('Building Apps/Visit Calendar/CLAUDE.md', 'docs/08-changelog.md').ok, true)
 assert.equal(resolve('Supabase/CLAUDE.md', 'docs/reference/no-such-file-262.md').ok, false)
+assert.equal(resolve('Supabase/CLAUDE.md', '../../UnclogMe/Supabase/docs/schema.md').ok, true)
+assert.equal(resolve('Supabase/CLAUDE.md', '../../UnclogMe/Supabase/docs/rules/no-such-page.md').ok, false)
 
 function* walk(d) {
   if (!exists(d)) return
