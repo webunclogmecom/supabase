@@ -37,6 +37,7 @@
 // ============================================================================
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { clientForCode, STOPPED, visitorIp } from '../_shared/client-for-code.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -86,11 +87,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // Resolve the client CASE-INSENSITIVELY: the Field Portal route slug is
   // lowercase ('168-ava') while clients.client_code is uppercase ('168-AVA').
   // get-derm-doc was briefly broken by an exact .eq() for exactly this reason.
-  // ilike with no wildcards = case-insensitive equality, and client_code contains
-  // no % or _ , so there is no pattern-injection surface here.
-  const { data: cl } = await db
-    .from('clients').select('id').ilike('client_code', clientCode).maybeSingle()
-  if (!cl) return json({ error: 'forbidden' }, 403, cors)
+  // Since 2026-12-10 (Trello #263) customer.client_id_for_code: an EXACT match, whatever the case, and the limit on wrong codes.
+  // The ilike it replaces took the caller's own % and _ as wildcards, so '112-%' found a client.
+  const clientId = await clientForCode(db, clientCode, visitorIp(req))
+  if (clientId === 'stopped') return json(STOPPED, 429, cors)
+  if (clientId === null) return json({ error: 'forbidden' }, 403, cors)
 
   // AUTHORIZE + resolve the path in one step: the permit must belong to THIS
   // client. The caller never supplies a storage path.
@@ -102,7 +103,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const { data: gdo } = await db
     .from('gdos')
     .select('permit_document_path')
-    .eq('client_id', cl.id)
+    .eq('client_id', clientId)
     .eq('gdo_number', permitNumber)
     // Trello #227 (2026-11-20): a retired copy can share a live permit's number once every number has 6 digits
     // (132-PUM 62/144, 148-MOR 182/307, each with a PDF); maybeSingle() would error on the pair and answer 404.

@@ -27,6 +27,7 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { checkAppAction } from '../_shared/access-check.ts'
+import { clientForCode, STOPPED, visitorIp } from '../_shared/client-for-code.ts'
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -165,15 +166,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   }
 
+  // Since 2026-12-10 (Trello #263) the lookup is customer.client_id_for_code: an EXACT match, whatever the case, and the limit on
+  // wrong codes. The ilike it replaces took the caller's % and _ as wildcards, so '112-%' found a client. 'address' and 'fog' were
+  // checked as staff above and are never counted; staff opening a receipt from a stopped connection are let through after a check.
   // Resolve the client slug — CASE-INSENSITIVE (2026-07-27). The FP route slug is lowercase
   // ('150-kos') while clients.client_code is uppercase ('150-KOS'), so the old exact `.eq()`
   // returned 403 on every call; the sibling RPC customer.get_visit_by_slug_and_token already
   // does `lower(c.client_code) = lower(p_slug)`, so this fn was the inconsistent one. Found by
   // the Building Apps session during the FP signed-URL re-wire (they shipped an uppercase
   // workaround frontend-side; this makes it unnecessary and both cases keep working).
-  // ilike with no wildcards = case-insensitive equality; client_code has no % or _ .
-  const { data: cl } = await db.from('clients').select('id').ilike('client_code', client_code).maybeSingle()
-  if (!cl) return json({ error: 'forbidden' }, 403, cors)
+  let clientId = await clientForCode(db, client_code, kind === 'address' || kind === 'fog' ? null : visitorIp(req))
+  if (clientId === 'stopped') {
+    const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim()
+    const { data } = token ? await db.auth.getUser(token) : { data: null }
+    if (!data?.user || await checkAppAction(token, 'view_derm_doc')) return json(STOPPED, 429, cors)
+    clientId = await clientForCode(db, client_code, null)
+  }
+  if (clientId === null) return json({ error: 'forbidden' }, 403, cors)
 
   // Read via the derm.manifests VIEW so address/manifest carry the UNION of sheets across the
   // manifest's client rows (the view unions them + filters soft-deletes). fog is per-client → raw.
@@ -186,12 +195,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!v) return json({ error: 'forbidden' }, 403, cors)
 
   // AUTHORIZE: manifest's own client, or a linked (non-deleted) visit's client
-  let entitled = v.client_id === cl.id
+  let entitled = v.client_id === clientId
   if (!entitled) {
     const { data: links } = await db.from('manifest_visits').select('visit_id').eq('manifest_id', manifest_id)
     const visitIds = (links ?? []).map((r: { visit_id: number }) => r.visit_id)
     if (visitIds.length) {
-      const { data: hit } = await db.from('visits').select('id').in('id', visitIds).eq('client_id', cl.id).is('deleted_at', null).limit(1)
+      const { data: hit } = await db.from('visits').select('id').in('id', visitIds).eq('client_id', clientId).is('deleted_at', null).limit(1)
       entitled = !!(hit && hit.length)
     }
   }

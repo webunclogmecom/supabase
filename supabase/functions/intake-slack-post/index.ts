@@ -25,8 +25,12 @@
 // A COLLECTOR TYPES THEIR OWN NAME on a public form, so it is escaped, its line breaks collapsed, and the sections are
 // verbatim: "<!channel>", a bare @here or a pasted URL stay plain text, and a name cannot forge a line of the post.
 //
+// THE THIRD MESSAGE (Trello #263, 2026-12-10) is the Field Portal's: one connection tried 20 different wrong client codes in a day and
+// was stopped until the next (trigger zz_slack_portal_stopped on customer.stopped_visitors). Same queue, same claim, its own name and icon.
+// The codes are what a stranger typed, so they are escaped like a typed name. The address is never sent here. Tags nobody.
+//
 // AUTH: verify_jwt=true PLUS an in-handler service_role gate.
-// Body: { kind: "form_back"|"version_waiting", id: number, dry_run?: boolean, post_test?: boolean }
+// Body: { kind: "form_back"|"version_waiting"|"portal_stopped", id: number, dry_run?: boolean, post_test?: boolean }
 //   dry_run returns the message and writes nothing. post_test lets a test client's event post once, marked [TEST]; only a
 //   holder of the server key can ask for it, and it cannot mark a real client's event as a test (the database decides).
 //   Without post_test a test client's event posts nothing, so the collector's live test scripts stay out of the channel.
@@ -52,7 +56,7 @@ const SLACK_IDS: Record<string, string> = {
 const FALLBACK = [{ name: "Diego", email: "contact@unclogme.com" }, { name: "Serena Natali", email: "serena@unclogme.com" }];
 
 type Facts = {
-  kind: "form_back" | "version_waiting"; ref_id: number; test: boolean;
+  kind: "form_back" | "version_waiting" | "portal_stopped"; ref_id: number; test: boolean;
   client_code: string | null; client_name: string | null; address: string | null; city: string | null;
   who: string | null;
   approvers?: { email: string; name: string }[];
@@ -62,6 +66,8 @@ type Facts = {
   part?: number; parts?: number; parts_in?: number;
   // version_waiting
   property_id?: number; version?: number; restored_from?: number | null; live_version?: number | null;
+  // portal_stopped
+  stopped_at?: string; codes?: string[];
 };
 
 const json = (p: unknown, status = 200) =>
@@ -83,6 +89,16 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 function buildPost(f: Facts): { header: string; message: string; text: string } {
   const tag = f.test ? "[TEST] " : "";
+  if (f.kind === "portal_stopped") {
+    const at = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const codes = (f.codes ?? []).map((c) => esc(oneLine(c).toUpperCase()));
+    const more = codes.length > 5 ? ` and ${codes.length - 5} more` : "";
+    return {
+      header: "🔒 Field Portal: too many wrong codes",
+      message: `🔒 ${tag}*Someone tried ${codes.length} wrong client codes today*: the Field Portal stopped answering that connection until tomorrow.\n*Time:* ${f.stopped_at ? `${at.format(new Date(f.stopped_at))} ET` : "not recorded"}\n*Codes tried:* ${codes.slice(0, 5).join(", ") || "not recorded"}${more}\nNothing to do, unless a client calls because their portal does not open. Then tell Fred.`,
+      text: `🔒 ${tag}Field Portal: someone tried ${codes.length} wrong client codes and was stopped until tomorrow`,
+    };
+  }
   const who = clean(f.who, "someone");
   const subject = `${clean(f.client_code, "no code")} ${clean(f.client_name, "no name")}`;
   const place = [f.address, f.city].map(oneLine).filter(Boolean).join(", ");
@@ -147,7 +163,7 @@ Deno.serve(async (req) => {
   if (bearerRole(req) !== "service_role") return json({ error: "service_role only" }, 403);
   const body = (await req.json().catch(() => null)) ?? {};
   const kind = body.kind, id = Number(body.id);
-  if ((kind !== "form_back" && kind !== "version_waiting") || !Number.isSafeInteger(id) || id <= 0) {
+  if ((kind !== "form_back" && kind !== "version_waiting" && kind !== "portal_stopped") || !Number.isSafeInteger(id) || id <= 0) {
     return json({ error: "kind and id required" }, 400);
   }
   const dryRun = body.dry_run === true;
@@ -165,7 +181,7 @@ Deno.serve(async (req) => {
   if (!token) error = "SLACK_BOT_TOKEN is not set";
   else {
     try {
-      const as = await slackIdentity(token, "Picture Planner", "picture-planner");
+      const as = kind === "portal_stopped" ? await slackIdentity(token, "Field Portal", "field-portal") : await slackIdentity(token, "Picture Planner", "picture-planner");
       const r = await fetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${token}` },

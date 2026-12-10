@@ -178,4 +178,18 @@ for (const skip of ['already_claimed', 'test_client', 'not_found']) {
     for (const b of p.blocks.slice(1)) assert.ok(b.text.text.length <= 3000);
   }
 }
+// #263: the Field Portal stopped a connection. Its own name and icon, no tag, five codes at most, and what a stranger typed stays text
+{
+  const codes = ['101-ab', '<!channel>', '103-ab\nx', '104-ab', '105-ab', ...Array.from({ length: 15 }, (_, i) => '2' + (10 + i) + '-zz')];
+  const stopped = (o = {}) => ({ kind: 'portal_stopped', ref_id: 7, test: false, stopped_at: '2026-12-10T07:31:00Z', codes, approvers: [{ email: 'fred@ayache.com', name: 'Fred' }], ...o });
+  const body = { kind: 'portal_stopped', id: 7 };
+  const p = (await run(stopped(), { body })).posts[0];
+  assert.strictEqual(p.username, 'Field Portal'); assert.match(p.icon_url, /field-portal\/icon-512\.png$/);
+  assert.strictEqual(p.blocks[0].text.text, '🔒 Field Portal: too many wrong codes');
+  assert.strictEqual(p.blocks[1].text.text, '🔒 *Someone tried 20 wrong client codes today*: the Field Portal stopped answering that connection until tomorrow.\n*Time:* Thu, Dec 10, 2:31 AM ET\n*Codes tried:* 101-AB, &lt;!CHANNEL&gt;, 103-AB X, 104-AB, 105-AB and 15 more\nNothing to do, unless a client calls because their portal does not open. Then tell Fred.');
+  assert.strictEqual(p.blocks[1].text.verbatim, true); assert.ok(!allText(p).includes('<@')); assert.ok(!/[\u2013\u2014]/.test(allText(p)));
+  const t = (await run(stopped({ test: true }), { body: { ...body, post_test: true } })).posts[0];
+  assert.ok(t.text.includes('[TEST] ') && t.blocks[1].text.text.includes('[TEST] '));
+  assert.strictEqual((await run(form())).posts[0].username, 'Picture Planner', 'the other posts keep their name');
+}
 console.log('intake_slack_post: all checks passed');
