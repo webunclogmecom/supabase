@@ -3390,6 +3390,19 @@ comes from the folder's cards or the folder name (the BEFORE INSERT placement tr
 (blocker `completed_not_published`, the clients, and "page N was never uploaded" when that is the cause): before,
 836361 was only a number inside `customer_impact`. 836361 itself waits for page 2 of the paper (the office uploads it).
 
+### 🛑 THE ORDER OF SEVERAL SCANS IS READ, NEVER GUESSED (2026-12-10, `2026-12-10_0153`, Trello #277)
+
+With no page number read, `derm.fn_sheet_image_position` answers only for a ticket with ONE scan (printed page 1 = that
+scan). With several scans it returns NULL, every caller refuses, and `derm.fn_place_cards_awaiting_page_map` (finisher cron,
+every 10 minutes) places the cards once the number and the printed row are read. Why: the filing places stamps while
+`ocr-address-sheet-number` is still reading. On ticket-847757 five stamps were written 96 ms before scan 1 was read as
+"1169-2", on the wrong scan, and nothing looks again at a placed stamp: the sheet stayed stuck for 2 days. Measured: the
+stamp came first on 6 of 13 two-page sheets since Sep 14, 8 of 25 sheets with a known order were scanned back to front, 4
+had wrong first stamps. `2026-08-28_0510` made the numbers be read but left the guess, which is why it came back.
+Cost: such a sheet is stamped 10 to 20 minutes after filing; single-scan sheets at once. The row reader named the right
+client on 124 of 124 rows. Check `scripts/checks/stamp_page_order_never_guessed.sql` (one row `ok`; run it after any
+change to this function or to the automatic stamping).
+
 ### 🛑 `stamp_page` IS AN ORDINAL INTO A LIST THAT MOVES. THE WITNESS IS WHAT MAKES IT SAFE (2026-08-24)
 
 Fred deleted one address image of ticket-833395 in the DERM Tracker. The Stamp Studio then showed
@@ -3705,7 +3718,8 @@ normalising `page` WITHOUT also swapping `stamp_page` would move the correct gro
 scan as well. The two must ship together, and the CHECK stays on until the swap is verified.
 🛑 Also read off the paper: **both are SEPARATE handwritten pads (338 and 387), not two pages of one
 sheet**, both 6-slot with the 6th slot empty, and neither number carries a `-N` suffix - so
-`fn_sheet_image_position` correctly falls through to identity for this folder.
+`fn_sheet_image_position` fell through to identity for this folder (since `2026-12-10_0153` it answers NULL: two scans, no
+page number).
 🛑 **10 clients have had no document since 2026-08-17.** The ordered repair is section 6 of
 [`docs/superpowers/specs/2026-09-03-derm-page-integrity-plan.md`](docs/superpowers/specs/2026-09-03-derm-page-integrity-plan.md);
 serving them is Fred's call, not a repair to be done unattended.
