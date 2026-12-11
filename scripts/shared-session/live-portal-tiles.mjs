@@ -857,7 +857,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     const want = [['/calendar?tbs=true', 'Call them, then schedule in To Be Scheduled'], ['/derm/manifests?needs=true', 'Address sheets still to stamp'],
       // no emails row since 2026-11-18 (Fred: "The bell doesn't need a notification for unopened emails"); the Home keeps it
       ['/review', "Sent from the visit's review"], ['/review', 'Not sorted into before and after yet'],
-      ['/derm/manifests/visits?f=gdo', 'File them from the visit, as in the Slack alert'], ['/planner', 'New versions waiting for your yes'],
+      ['/derm/manifests/visits?f=gdo', 'From the visit: Auto file, or Record a manual filing'], ['/planner', 'New versions waiting for your yes'],
       ['/planner', 'Approve a Site file version made from it'], ['/calendar', "The truck's GPS has not confirmed how long it stayed"]]
     const label = (await bell.first().getAttribute('aria-label').catch(() => null)) ?? 'no bell'
     if (label !== `Notifications, ${want.length} waiting`) fails.push(`the bell says "${label}"`)
