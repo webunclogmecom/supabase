@@ -196,8 +196,8 @@ for (const skip of ['already_claimed', 'test_client', 'not_found']) {
 {
   const lines = async (o) => (await run(form(o))).posts[0].blocks[1].text.text.split('\n').slice(1);
   const live = { property_id: 162, page_version: 9, page_sent_at: '2026-12-07T20:00:00Z', page_live_at: '2026-12-09T03:30:00Z' };
-  assert.deepStrictEqual((await lines({ part: 1, parts: 2, parts_in: 2, blanks: 0, ...live }))[1], '⚠️ The site file went live on Dec 8 without this part. <https://planner.unclogme.app/property/162|Open the Page Builder>');
-  assert.deepStrictEqual((await lines({ ...live, page_live_at: null }))[1], '⚠️ Version 9 of the site file was sent for approval on Dec 7 without this survey. <https://planner.unclogme.app/property/162|Open the Page Builder>');
+  // Fred, 2026-12-11: no Slack line for a form that came in after the page (the Page Builder list says "New answers")
+  assert.strictEqual((await lines({ part: 1, parts: 2, parts_in: 2, blanks: 0, ...live })).length, 1); assert.strictEqual((await lines({ ...live, page_live_at: null })).length, 1);
   assert.strictEqual((await lines({})).length, 1, 'no page, or a page made after it: two lines, as before');
   assert.ok((await lines({ part: 3, parts: 3, parts_in: 3, blanks: 2 }))[0].startsWith('Michael Escobar · the 2 blank answers, the survey is all in · '));
   assert.ok((await lines({ part: 3, parts: 3, parts_in: 2, blanks: 1 }))[0].startsWith('Michael Escobar · the blank answer, 1 part still out · '));

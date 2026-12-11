@@ -29,9 +29,9 @@
 // was stopped until the next (trigger zz_slack_portal_stopped on customer.stopped_visitors). Same queue, same claim, its own name and icon.
 // The codes are what a stranger typed, so they are escaped like a typed name. The address is never sent here. Tags nobody.
 //
-// THE FOURTH MESSAGE (Trello #278 stage 6, Fred's pick N1, 2026-12-10): one post a morning with the site surveys that became late (timer late-forms-post,
-// 11 AM ET like every reminder; the id is the day, 20261211). Grouped by who was going. Nothing late, no post; each survey is named once per due day, and the database
-// (public.v_intake_going) decides what late is. Tags nobody. And a form that comes in after the page went live says so on its own post.
+// THE FOURTH MESSAGE (Trello #278 stage 6, Fred's pick N1, 2026-12-10) is OFF since 2026-12-11, before it ever ran: Fred, on the built screens, "i like it all besides
+// the Slack notifications". Its timer late-forms-post is gone (migration 2026-12-11_0153); the code below stays unused (kind forms_late), and so does the line a form
+// that came in after the page went live had on its own post. The Late filter in Forms and "New answers" in the Page Builder list say it instead.
 //
 // AUTH: verify_jwt=true PLUS an in-handler service_role gate.
 // Body: { kind: "form_back"|"version_waiting"|"portal_stopped"|"forms_late", id: number, dry_run?: boolean, post_test?: boolean }
@@ -70,8 +70,6 @@ type Facts = {
   part?: number; parts?: number; parts_in?: number;
   // how many blank answers this part was asked again for (0 = an ordinary part)
   blanks?: number | null;
-  // only when the page's newest version was sent before this form came in: live since, or still waiting for approval
-  page_version?: number; page_live_at?: string | null; page_sent_at?: string | null;
   // forms_late
   late_in_all?: number; forms?: { intake_id: number; survey_id: number | null; client_code: string | null; people: string[]; due: string }[];
   // version_waiting
@@ -98,7 +96,6 @@ const clean = (t: string | null | undefined, missing: string) => esc(oneLine(t) 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 // a date with no time stays that date; a moment is told in ET
 const day = (d: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(`${d}T12:00:00Z`));
-const dayET = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric" }).format(new Date(iso));
 
 function buildPost(f: Facts): { header: string; message: string; text: string } {
   const tag = f.test ? "[TEST] " : "";
@@ -148,12 +145,9 @@ function buildPost(f: Facts): { header: string; message: string; text: string } 
     const left = Number(f.parts) > 1 ? Number(f.parts) - Number(f.parts_in) : null;
     const which = Number(f.blanks) > 0 ? (f.blanks === 1 ? "the blank answer" : `the ${f.blanks} blank answers`) : `part ${f.part} of ${f.parts}`;
     const part = left === null ? "" : ` · ${which}, ${left > 0 ? `${plural(left, "part")} still out` : "the survey is all in"}`;
-    // Pick L1: the page was made without these answers. The Page Builder list says it too, until someone deals with it.
-    const thing = left === null ? "this survey" : "this part";
-    const late = !f.page_version ? "" : `\n⚠️ ${f.page_live_at ? `The site file went live on ${dayET(f.page_live_at)}` : `Version ${f.page_version} of the site file was sent for approval on ${f.page_sent_at ? dayET(f.page_sent_at) : "an earlier day"}`} without ${thing}. <${PLANNER}/property/${f.property_id}|Open the Page Builder>`;
     return {
       header: "📨 Intake form back",
-      message: `📨 ${tag}${mentions}*<${url}|${subject}>*${where}\n${who}${part} · ${clean(f.status, "not read")}${counts}${late}`,
+      message: `📨 ${tag}${mentions}*<${url}|${subject}>*${where}\n${who}${part} · ${clean(f.status, "not read")}${counts}`,
       text: `📨 ${tag}Intake form back: ${subject}, from ${who}`,
     };
   }
