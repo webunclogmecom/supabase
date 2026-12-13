@@ -2,7 +2,10 @@
 // Runs OUTSIDE the database (Railway service db-watchdog, every 5 min) so it still works when the database is down.
 // Reads Supabase's health page (SUPABASE_PAT, Fred's pick) and the database's metrics page (Basic service_role:<secret key>),
 // posts in #apps-notifications as "Database Watchdog" only when something is wrong: once when it starts (pings Fred, M1),
-// a reminder every 30 min while it lasts, once when it is over. Swap counts above 50 MB (S1: about 20 KB is always in use).
+// a reminder every 30 min while it lasts, once when it is over. Swap counts above 50 MB (S1: about 20 KB is always in use),
+// and since 2026-12-12 only while free memory is under 30%: after a peak the server keeps what it moved to swap for days.
+// From Dec 11 11:40 PM ET it held 70 MB there with 54% to 58% of its memory free, and this posted 1 alert and 44 reminders in
+// 23 hours for nothing (found by the audit of Dec 12; WATCHDOG_SWAP_MEM_PCT=101 brings the old rule back).
 // Since 2026-12-09 (Fred: "it's sending often"): a problem is read again about a minute later before it is posted; the health
 // page alone not answering is never an alert (it is Supabase's management API, which gave three 502s that day while the
 // database was fine); no yellow posts (W1 reversed, "No yellow posts at all"). Both figures go to the morning digest.
@@ -25,6 +28,7 @@ const TEST = E.WATCHDOG_TEST === '1';
 const LIM = {
   memMinPct: Number(E.WATCHDOG_MEM_MIN_PCT || 15),
   swapMaxMb: Number(E.WATCHDOG_SWAP_MAX_MB || 50),
+  swapMemPct: Number(E.WATCHDOG_SWAP_MEM_PCT || 30), // swap is a sign of trouble only while free memory is under this
   connMax: Number(E.WATCHDOG_CONN_MAX || 100),
   remindMin: Number(E.WATCHDOG_REMIND_MIN || 30),
   confirmSec: Number(E.WATCHDOG_CONFIRM_SEC || 65), // the metrics page keeps its figures for about a minute, so sooner reads the same ones
@@ -87,7 +91,8 @@ function problems(s) {
   if (s.metricsWhy) p.push({ k: 'metrics', t: 'the database did not answer two checks in a row' });
   if (s.pgUp === 0) p.push({ k: 'pg', t: 'the database reports itself down' });
   if (s.memTotal && s.memAvail != null && (100 * s.memAvail) / s.memTotal < LIM.memMinPct) p.push({ k: 'mem', t: `free memory is down to ${pct(s.memAvail, s.memTotal)} (${gb(s.memAvail)} of ${gb(s.memTotal)})` });
-  if (s.swapUsed != null && s.swapUsed > LIM.swapMaxMb * 1e6) p.push({ k: 'swap', t: `${mb(s.swapUsed)} of swap in use` });
+  const freePct = s.memTotal && s.memAvail != null ? (100 * s.memAvail) / s.memTotal : null; // not readable: the swap figure counts by itself, as before
+  if (s.swapUsed != null && s.swapUsed > LIM.swapMaxMb * 1e6 && (freePct == null || freePct < LIM.swapMemPct)) p.push({ k: 'swap', t: `${mb(s.swapUsed)} of swap in use${freePct == null ? '' : ` with free memory at ${Math.round(freePct)}%`}` });
   if (s.conns != null && s.conns > LIM.connMax) p.push({ k: 'conns', t: `${s.conns} connections (the limit is 120)` });
   return p;
 }
@@ -273,6 +278,12 @@ if (process.argv.includes('--selftest')) {
   assert.deepEqual(problems(bad).map((x) => x.k), ['mem', 'conns']);
   const good = { health: [{ name: 'db', healthy: true }], memTotal: 4e9, memAvail: 2.8e9, swapUsed: 20480, conns: 13, pgUp: 1 };
   assert.deepEqual(problems(good), []);
+  // Dec 11 to 12: 70 MB left in swap after a peak, more than half the memory free: 45 posts for nothing. Swap counts only when memory is short too.
+  assert.deepEqual(problems({ ...good, memAvail: 2.2e9, swapUsed: 70e6 }), []);
+  assert.deepEqual(problems({ ...good, memAvail: 1.0e9, swapUsed: 70e6 }).map((x) => x.k), ['swap']);
+  assert.deepEqual(problems({ ...good, memAvail: 4e8, swapUsed: 70e6 }).map((x) => x.k), ['mem', 'swap']);
+  assert.deepEqual(problems({ ...good, memTotal: null, memAvail: null, swapUsed: 70e6 }).map((x) => x.k), ['swap']);
+  assert.deepEqual(problems({ ...good, memAvail: 1.0e9, swapUsed: 20480 }), []);
   assert.deepEqual(problems({ healthWhy: 'no answer in 10 seconds', metricsWhy: 'HTTP 503' }).map((x) => x.k), ['metrics']);
   assert.deepEqual(problems({ ...good, health: null, healthWhy: 'HTTP 502' }), []); // Dec 9, 3:00 AM, 10:55 AM and 2:00 PM: three false alarms
   assert.deepEqual(problems({ ...good, health: [{ name: 'auth', healthy: false }] }).map((x) => x.k), ['svc-auth']);
