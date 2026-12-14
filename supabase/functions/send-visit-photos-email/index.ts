@@ -45,6 +45,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { checkAppAction } from '../_shared/access-check.ts'
 import { hiddenCopies, sendArchiveCopy } from '../_shared/archive-copy.ts'
+import { recentSends, repeatAnswer, type Employee } from '../_shared/repeat-send.ts'   // Q4, 2026-12-13
 
 // 🛑 DO NOT PUT `encodeBase64` FROM std/encoding/base64.ts BACK HERE. It is what killed
 // this function on every report over roughly 5MB, and it failed INVISIBLY (2026-08-25).
@@ -564,7 +565,9 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json() } catch { return json({ error: 'bad_json' }, 400, cors) }
   const visitId = Number(body?.visit_id)
   if (!Number.isFinite(visitId) || visitId <= 0) return json({ error: 'visit_id_required' }, 400, cors)
-  const confirmResend = body?.confirm_resend === true
+  // Q4: "Send again" on the 10-minute question (confirm_repeat) is a confirmed re-send too, so one flag is enough.
+  const confirmRepeat = body?.confirm_repeat === true
+  const confirmResend = body?.confirm_resend === true || confirmRepeat
   // 🛑 DEFAULT IS PHOTOS-IN, AND THE TEST IS `!== false`, NOT `=== true`.
   // Admin Review's checkbox is "Send email with photos", checked by default. Every
   // caller that predates it sends no such key, and must keep sending photos. Reading
@@ -811,13 +814,22 @@ Deno.serve(async (req: Request) => {
     // shows it as Reopened) and by confirm_resend after a send. See the block comment on
     // CREW_POSTING_DEADLINE_HOURS for the measured residual risk that ruling accepts.
 
-    // -- idempotency: send-derm-email has none, and it double-sent 9 times ----
+    // -- idempotency: send-derm-email had none until D1 (2026-12-13), and it double-sent 9 times ----
     const { data: prior, error: pErr } = await sb
       .from('visit_photo_email_sends')
       .select('id, sent_at, sent_by_email, photo_count')
       .eq('visit_id', visitId).eq('status', 'sent').eq('is_test', false)
       .order('sent_at', { ascending: false }).limit(1)
     if (pErr) throw new Error(`send-log lookup failed: ${pErr.message}`)
+    // Q4 (Fred: "Q4 yes"): D1's question for this report too, the rule in _shared/repeat-send.ts. The newest real send of
+    // this visit less than 10 minutes old asks first, even when the app passed confirm_resend (it does whenever it knows of
+    // a send), and before already_sent, whose words say less. Nothing is rendered or sent; confirm_repeat sends.
+    const now = Date.now()
+    const recent = recentSends(prior ?? [], now)
+    if (recent.length > 0 && !confirmRepeat) {
+      const { data: emps } = await sb.from('employees').select('id, full_name, email')
+      return json(repeatAnswer(recent[0], 1, 'city', (emps ?? []) as Employee[], now), 409, cors)
+    }
     if (prior && prior.length > 0 && !confirmResend) {
       return json({
         error: 'already_sent',

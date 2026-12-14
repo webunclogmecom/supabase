@@ -157,6 +157,7 @@ const PDF_TIMEOUT_MS = 65_000
 import { buildCityLetterHtml, buildCityLetterText, buildClientLetterHtml, buildClientLetterText } from '../_shared/city-letter.ts'
 import { hiddenCopies, sendArchiveCopy } from '../_shared/archive-copy.ts'
 import { checkAppAction } from '../_shared/access-check.ts'   // 2026-10-21 access switch-on (F1b)
+import { REPEAT_WINDOW_MINUTES, recentSends, repeatAnswer, type Employee } from '../_shared/repeat-send.ts'   // D1, 2026-12-13
 
 const RENDER_DEADLINE_MS = 120_000
 // 8 MiB, deliberately NOT the sibling's 25 MiB: that function sends one email per
@@ -545,7 +546,7 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  let body: { manifest_ids?: unknown; recipients?: unknown; test_recipient?: unknown; test_cc?: unknown; target?: unknown; cc?: unknown; bcc?: unknown; include_photos?: unknown; preview?: unknown }
+  let body: { manifest_ids?: unknown; recipients?: unknown; test_recipient?: unknown; test_cc?: unknown; target?: unknown; cc?: unknown; bcc?: unknown; include_photos?: unknown; preview?: unknown; confirm_repeat?: unknown }
   try { body = await req.json() } catch { return jsonResponse({ error: 'bad_json' }, 400, cors) }
 
   // 2026-10-21 access switch-on (F1b): a person needs DERM Tracker View to preview and Edit to send. The automatic
@@ -862,6 +863,35 @@ Deno.serve(async (req: Request) => {
       text: target === 'city' ? buildCityLetterText(opts) : buildClientLetterText(opts),
       is_test: isTest,
     }, 200, cors)
+  }
+
+  // ══ D1: ASK BEFORE A REPEAT SEND (Fred, 2026-12-13) ═══════════════════════════════════════
+  // "<Name> sent this to the city 3 minutes ago. Send it again?" The rule is _shared/repeat-send.ts. The same email = the
+  // same manifest, client, target and is_test: a test never holds a real send, and two test sends prove the question with
+  // no real email. Only a person is asked: the hourly sweep (service key) never is, and the preview returned above. It
+  // sits before both loops, so nothing is rendered, sent or logged when it asks, and nothing after a city send can throw
+  // because of it. A failed read is logged and the send goes as before: the question is a courtesy, not a gate.
+  // The apps learned to show it first (portal, old DERM Tracker); an app that never gets the 409 behaves as before.
+  if (!isMachineCaller && body?.confirm_repeat !== true) {
+    try {
+      const now = Date.now()
+      const { data: prior, error: priorErr } = await sb.from('derm_email_sends')
+        .select('manifest_id, client_id, sent_at, sent_by_email')
+        .in('manifest_id', [...new Set(recipients.map((r) => r.manifest_id))])
+        .eq('recipient_type', target).eq('status', 'sent').eq('is_test', isTest)
+        .gte('sent_at', new Date(now - REPEAT_WINDOW_MINUTES * 60_000).toISOString())
+      if (priorErr) throw priorErr
+      // A recipient without client_id means the manifest's own client, which is what its rows hold.
+      const repeats = recentSends(((prior ?? []) as { manifest_id: number; client_id: number; sent_at: string; sent_by_email: string | null }[])
+        .filter((p) => recipients.some((r) => r.manifest_id === p.manifest_id && (r.client_id == null || r.client_id === p.client_id))), now)
+      if (repeats.length > 0) {
+        const { data: emps } = await sb.from('employees').select('id, full_name, email')
+        const count = new Set(repeats.map((p) => `${p.manifest_id}:${p.client_id}`)).size
+        return jsonResponse(repeatAnswer(repeats[0], count, target, (emps ?? []) as Employee[], now), 409, cors)
+      }
+    } catch (e) {
+      console.error(`[send-derm-email] repeat check failed, sending as before: ${String((e as Error)?.message ?? e)}`)
+    }
   }
 
   if (target === 'city') {
