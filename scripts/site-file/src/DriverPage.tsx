@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { arrowPath, rotateAnnotations, type Annotation, type MapArrow, type MapPin } from "@/lib/access-pdf-types";
-import { driverHoursRows, formatDateET } from "@/lib/format";
+import { formatDateET } from "@/lib/format";
 import { loadGoogleMaps } from "@/lib/google-maps";
 import { normalizePins, pinEntries, pinLabel, type MapPins } from "@/lib/site-map-pins";
+import { todayHours, watchToday } from "@/lib/today";
 import { MarkedImage } from "@/components/MarkedImage";
 
 const TITLE_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif';
@@ -104,6 +105,24 @@ const dirHref = (p: MapPin) => `https://www.google.com/maps/dir/?api=1&destinati
 const validPin = (p: unknown): p is MapPin =>
   !!p && typeof (p as MapPin).lat === "number" && typeof (p as MapPin).lng === "number";
 
+// Equipment shows only what is on site (Serena, Trello #259): a count above 0 is a short chip in today's words, a 0 is named
+// in one grey "Not on site" line, an empty answer is not known and stays hidden, as before.
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+const EQUIP: { key: string; label: string; chip: (n: number) => string; zero?: string }[] = [
+  { key: "gt_systems", label: "Grease trap systems", chip: (n) => plural(n, "grease trap system", "grease trap systems"), zero: "grease trap systems" },
+  { key: "gallons", label: "Total capacity", chip: (n) => `${n.toLocaleString("en-US")} gal` },
+  { key: "manholes", label: "Manholes", chip: (n) => plural(n, "manhole", "manholes"), zero: "manholes" },
+  { key: "cleanouts", label: "Clean outs", chip: (n) => plural(n, "clean out", "clean outs"), zero: "clean outs" },
+  { key: "sample_ports", label: "Sample ports", chip: (n) => plural(n, "sample port", "sample ports"), zero: "sample ports" },
+  { key: "lift_stations", label: "Lift stations", chip: (n) => plural(n, "lift station", "lift stations"), zero: "lift stations" },
+  { key: "water_tanks", label: "Water tanks", chip: (n) => plural(n, "water tank", "water tanks"), zero: "water tanks" },
+  { key: "water_tank_capacity", label: "Water tank capacity", chip: (n) => `${n.toLocaleString("en-US")} gal water tank` },
+];
+const count = (v: unknown): number | null => {
+  const s = typeof v === "number" ? String(v) : typeof v === "string" ? v.trim().replace(/,/g, "") : "";
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+};
+
 // ---------- Page ----------
 
 type Item = { id: string; title: string; url: string; thumb: string; note: string; marks: Annotation[] };
@@ -126,7 +145,11 @@ export function DriverPage({
   const truck = pins.truck ?? null;
   const arrows = (content.site_map?.arrows ?? []).filter((a) => arrowPath(a).length >= 2);
   const showMap = content.include_map !== false && (pinEntries(pins).length > 0 || arrows.length > 0);
-  const hours = driverHoursRows(content.hours);
+  // Today's hours only (Fred and Serena, Dec 1): the phone's date in Eastern time, worked out again when it turns.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => watchToday(() => setNow(new Date())), []);
+  const today = todayHours(content.hours, now);
+  const [weekOpen, setWeekOpen] = useState(false);
   const contacts = (content.contacts ?? []).filter((c) => c && (has(c.name) || has(c.phone)));
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
@@ -152,6 +175,9 @@ export function DriverPage({
     [photos],
   );
   const allItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
+  const openPhoto = (it: Item) => setOpenIndex(allItems.indexOf(it));
+  const accessPhotos = sections.find((s) => s.key === "access");
+  const gtPhotos = sections.find((s) => s.key === "grease_trap");
 
   const addressLine = (() => {
     const a = has(property.address) ? String(property.address) : "";
@@ -185,17 +211,16 @@ export function DriverPage({
   if (has(facts.light_switches)) accessRows.push(["Light switches", text(facts.light_switches)]);
   if (has(facts.obstacles)) accessRows.push(["Obstacles", text(facts.obstacles)]);
 
-  const num = (v: unknown) => (typeof v === "number" ? v.toLocaleString("en-US") : text(v));
-  const equipRows: [string, string][] = [];
-  if (has(facts.gt_systems)) equipRows.push(["Grease trap systems", num(facts.gt_systems)]);
-  if (has(facts.gallons)) equipRows.push(["Total capacity", `${num(facts.gallons)} gallons`]);
-  if (has(facts.manholes)) equipRows.push(["Manholes", num(facts.manholes)]);
-  if (has(facts.cleanouts)) equipRows.push(["Clean outs", num(facts.cleanouts)]);
-  if (has(facts.sample_ports)) equipRows.push(["Sample ports", num(facts.sample_ports)]);
-  if (has(facts.lift_stations)) equipRows.push(["Lift stations", num(facts.lift_stations)]);
-  if (has(facts.water_tanks)) equipRows.push(["Water tanks", num(facts.water_tanks)]);
-  if (has(facts.water_tank_capacity))
-    equipRows.push(["Water tank capacity", `${num(facts.water_tank_capacity)} gallons`]);
+  const onSite: { key: string; text: string }[] = [];
+  const notOnSite: string[] = [];
+  for (const e of EQUIP) {
+    const v = facts[e.key];
+    if (!has(v)) continue;
+    const n = count(v);
+    if (n === null) onSite.push({ key: e.key, text: `${e.label}: ${text(v)}` }); // not a count: shown as written, as before
+    else if (n > 0) onSite.push({ key: e.key, text: e.chip(n) });
+    else if (e.zero) notOnSite.push(e.zero);
+  }
 
   return (
     <div data-site-file className="@container min-h-screen overflow-x-clip bg-dp-bg text-dp-ink" style={{ fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif" }}>
@@ -223,26 +248,87 @@ export function DriverPage({
           ) : null}
         </header>
 
+        {/* The Today strip (D3): today's window and Directions together. Under the title on a phone; on a laptop it opens
+            the right column, the map held at the left. */}
+        {(today || directionsTarget) && (
+          <section data-sf-today className="rounded-2xl border border-dp-line bg-dp-card p-4 shadow-[0_1px_2px_rgba(24,24,27,0.05)] @min-[1024px]:col-start-2 @min-[1024px]:row-start-2">
+            {today && (
+              <>
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-dp-muted">
+                  <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-dp-orange" />
+                  Today, {today.dayName} {today.dateLabel}
+                </div>
+                {today.lines.length === 0 ? (
+                  <div className="mt-1">
+                    <div className="text-[24px] font-bold leading-tight text-dp-reject" style={{ fontFamily: TITLE_FONT }}>No access today</div>
+                    {today.next && <div className="mt-0.5 text-[15px] text-dp-muted">Next: {today.next}</div>}
+                  </div>
+                ) : (
+                  <div className="mt-1 space-y-1">
+                    {today.lines.map((l) => (
+                      <div key={l.text}>
+                        <div className="text-[24px] font-bold leading-tight" style={{ fontFamily: TITLE_FONT }}>{l.text}</div>
+                        {l.sub && <div className="text-[14px] text-dp-muted">{l.sub}</div>}
+                      </div>
+                    ))}
+                    {today.next && <div className="pt-1 text-[14px] text-dp-muted">No access tonight. Next: {today.next}</div>}
+                  </div>
+                )}
+              </>
+            )}
+            {directionsTarget && (
+              <div className={today ? "mt-3 flex" : "flex"}>
+                <DirectionsButton target={directionsTarget} />
+              </div>
+            )}
+            {today && (
+              <>
+                <div className="mt-1">
+                  <button type="button" onClick={() => setWeekOpen((o) => !o)} aria-expanded={weekOpen} className="mt-1 inline-flex min-h-11 items-center gap-1.5 text-[15px] font-semibold text-dp-link">
+                    {weekOpen ? "Hide the week" : "See every day"}
+                    <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={weekOpen ? "rotate-180" : ""}><path d="m6 9 6 6 6-6" /></svg>
+                  </button>
+                </div>
+                {weekOpen && (
+                  <dl className="mt-2 divide-y divide-dp-line border-t border-dp-line">
+                    {today.week.map((h) => (
+                      <Row key={h.day} label={h.day}>
+                        <span className="inline-flex items-center gap-2">
+                          <span className={h.text === "No access" ? "text-dp-muted" : ""}>{h.text}</span>
+                          {h.isToday && (
+                            <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-dp-orange-dark">
+                              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-dp-orange" />
+                              today
+                            </span>
+                          )}
+                        </span>
+                      </Row>
+                    ))}
+                  </dl>
+                )}
+              </>
+            )}
+          </section>
+        )}
+
         {showMap && (
-          <div data-sf-left className="@min-[1024px]:sticky @min-[1024px]:top-4">
+          <div data-sf-left className="@min-[1024px]:sticky @min-[1024px]:top-4 @min-[1024px]:col-start-1 @min-[1024px]:row-span-2 @min-[1024px]:row-start-2">
             <div data-sf-map className="relative isolate">
               <DriverMap
                 center={property.lat != null && property.lng != null ? { lat: property.lat, lng: property.lng } : (gt ?? truck ?? arrowPath(arrows[0])[0])}
                 pins={pins}
                 arrows={arrows}
               />
-              {directionsTarget && <DirectionsButton target={directionsTarget} onMap />}
             </div>
           </div>
         )}
 
-        {!showMap && directionsTarget && <div data-sf-directions-row className="flex"><DirectionsButton target={directionsTarget} onMap={false} /></div>}
-
-        <div data-sf-cards className="space-y-3">
-          {(accessRows.length > 0 || has(content.notes)) && (
+        <div data-sf-cards className="space-y-3 @min-[1024px]:col-start-2 @min-[1024px]:row-start-3">
+          {(accessPhotos || accessRows.length > 0 || has(content.notes)) && (
           <Card title="Access">
+            {accessPhotos && <LeadPhotos section={accessPhotos} onOpen={openPhoto} onPhotoError={onPhotoError} />}
             {accessRows.length > 0 && (
-              <dl className="divide-y divide-dp-line">
+              <dl className={accessPhotos ? "mt-2 divide-y divide-dp-line" : "divide-y divide-dp-line"}>
                 {accessRows.map(([k, v]) => (
                   <Row key={k} label={k}>
                     {v}
@@ -251,7 +337,7 @@ export function DriverPage({
               </dl>
             )}
             {has(content.notes) && (
-              <div className={accessRows.length > 0 ? "mt-3 border-t border-dp-line pt-3" : ""}>
+              <div className={accessPhotos || accessRows.length > 0 ? "mt-3 border-t border-dp-line pt-3" : ""}>
                 <div className="text-[13px] font-semibold text-dp-muted">Notes</div>
                 <p className="mt-1 whitespace-pre-line break-words text-[15px] leading-relaxed">{text(content.notes)}</p>
               </div>
@@ -259,27 +345,17 @@ export function DriverPage({
           </Card>
           )}
 
-          {hours.length > 0 && (
-          <Card title="When we can come">
-            <dl className="divide-y divide-dp-line">
-              {hours.map((h) => (
-                <Row key={h.day} label={h.day}>
-                  <span className={h.text === "No access" ? "text-dp-muted" : ""}>{h.text}</span>
-                </Row>
-              ))}
-            </dl>
-          </Card>
-          )}
-
-          {equipRows.length > 0 && (
-          <Card title="Equipment">
-            <dl className="divide-y divide-dp-line">
-              {equipRows.map(([k, v]) => (
-                <Row key={k} label={k}>
-                  {v}
-                </Row>
-              ))}
-            </dl>
+          {(gtPhotos || onSite.length > 0 || notOnSite.length > 0) && (
+          <Card title="Grease trap">
+            {gtPhotos && <LeadPhotos section={gtPhotos} onOpen={openPhoto} onPhotoError={onPhotoError} />}
+            {onSite.length > 0 && (
+              <ul className={gtPhotos ? "mt-3 flex flex-wrap gap-2" : "flex flex-wrap gap-2"}>
+                {onSite.map((e) => (
+                  <li key={e.key} className="rounded-full border border-dp-line bg-dp-bg px-3 py-1.5 text-[15px] font-semibold">{e.text}</li>
+                ))}
+              </ul>
+            )}
+            {notOnSite.length > 0 && <p className="mt-2 text-[13px] leading-snug text-dp-muted">Not on site: {notOnSite.join(", ")}</p>}
           </Card>
           )}
 
@@ -320,14 +396,14 @@ export function DriverPage({
           </div>
           )}
 
-          {sections.map((s) => (
+          {sections.filter((s) => s !== accessPhotos && s !== gtPhotos).map((s) => (
           <Card key={s.key} title={s.title}>
             <ol className="grid grid-cols-2 gap-2.5">
               {s.items.map((it, i) => (
                 <li key={it.id} className="min-w-0">
                   <button
                     type="button"
-                    onClick={() => setOpenIndex(allItems.indexOf(it))}
+                    onClick={() => openPhoto(it)}
                     aria-label={`Open ${s.title} photo ${i + 1}`}
                     className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-dp-bg"
                   >
@@ -388,7 +464,34 @@ function Code({ children }: { children: ReactNode }) {
   return <span className="break-all font-mono text-[26px] font-bold tracking-wider pointer-fine:@min-[900px]:text-lg pointer-fine:@min-[900px]:font-semibold pointer-fine:@min-[900px]:tracking-wide">{children}</span>;
 }
 
-function DirectionsButton({ target, onMap }: { target: { kind: "truck" | "gt" | "address"; href: string; name: string }; onMap: boolean }) {
+// The first photo large with its note under it, the others small and numbered on; a small photo's note shows in the viewer.
+function LeadPhotos({ section, onOpen, onPhotoError }: { section: { title: string; items: Item[] }; onOpen: (it: Item) => void; onPhotoError?: () => void }) {
+  const [first, ...rest] = section.items;
+  return (
+    <div>
+      <button type="button" onClick={() => onOpen(first)} aria-label={`Open ${section.title} photo 1`} className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-dp-bg">
+        <img src={first.thumb} alt="" loading="lazy" onError={onPhotoError} className="h-full w-full object-cover" />
+        <span className="absolute left-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-dp-orange text-[13px] font-bold text-dp-card shadow">1</span>
+        {rest.length > 0 && <span className="absolute bottom-2 right-2 rounded-full bg-black/65 px-2.5 py-1 text-[12px] font-semibold text-white">1 of {section.items.length}</span>}
+      </button>
+      {first.note && <p className="mt-1.5 whitespace-pre-line break-words text-[13px] leading-snug text-dp-muted">{first.note}</p>}
+      {rest.length > 0 && (
+        <ol className="mt-2 grid grid-cols-4 gap-1.5">
+          {rest.map((it, i) => (
+            <li key={it.id} className="min-w-0">
+              <button type="button" onClick={() => onOpen(it)} aria-label={`Open ${section.title} photo ${i + 2}`} className="relative block aspect-square w-full overflow-hidden rounded-lg bg-dp-bg">
+                <img src={it.thumb} alt="" loading="lazy" onError={onPhotoError} className="h-full w-full object-cover" />
+                <span className="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-dp-orange text-[11px] font-bold text-dp-card">{i + 2}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function DirectionsButton({ target }: { target: { kind: "truck" | "gt" | "address"; href: string; name: string } }) {
   return (
     <a
       href={target.href}
@@ -398,7 +501,7 @@ function DirectionsButton({ target, onMap }: { target: { kind: "truck" | "gt" | 
       title={target.name}
       data-sf-directions={target.kind}
       style={{ fontFamily: TEXT_FONT }}
-      className={onMap ? "absolute left-3 top-3 z-10 inline-flex min-h-12 items-center gap-2 rounded-full bg-[#1A73E8] pl-3.5 pr-5 text-[16px] font-semibold text-white shadow-[0_2px_8px_rgba(0,0,0,0.4)] hover:bg-[#1967D2] pointer-fine:@min-[900px]:min-h-11 pointer-fine:@min-[900px]:text-sm" : "flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1A73E8] pl-[22px] pr-[22px] text-[16px] font-semibold text-white hover:bg-[#1967D2] @min-[768px]:min-h-12 @min-[768px]:w-auto @min-[768px]:pl-[18px] @min-[768px]:pr-6 pointer-fine:@min-[900px]:min-h-11 pointer-fine:@min-[900px]:text-sm"}
+      className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1A73E8] pl-[22px] pr-[22px] text-[16px] font-semibold text-white hover:bg-[#1967D2] @min-[768px]:min-h-12 @min-[768px]:w-auto @min-[768px]:pl-[18px] @min-[768px]:pr-6 pointer-fine:@min-[900px]:min-h-11 pointer-fine:@min-[900px]:text-sm"
     >
       <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="22" height="22" className="shrink-0"><path fill="currentColor" fillRule="evenodd" d="M21.71 11.29l-9-9c-.39-.39-1.02-.39-1.41 0l-9 9c-.39.39-.39 1.02 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9c.39-.38.39-1.01 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z" /></svg>
       <span>Directions</span>
