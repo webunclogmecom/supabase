@@ -7,7 +7,7 @@
 //   node scripts/page-builder/tests/address_approval.mjs <outdir>
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { H, R, PUB, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const env = Object.fromEntries(fs.readFileSync(new URL('../../../.env', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^['"]|['"]$/g, '')]))
@@ -89,8 +89,9 @@ async function open(w, data) {
   // several edits: 'from1|||to1@@@from2|||to2'; each must be found in the served chunks (see the count printed at the end)
   if (process.env.CHUNK_SUB) { const pairs = process.env.CHUNK_SUB.split('@@@').map((x) => x.split('|||')); await routeCode(p, async (x) => { const f = await x.fetch(); let t = await f.text(); let hit = false; for (const [from, to] of pairs) { if (t.includes(from)) { hit = true; subHits.push(from.slice(0, 30)); t = t.split(from).join(to) } } return x.fulfill({ response: f, body: t }) }) }
   await p.goto(H + R + '/property/1164')
-  await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts'), null, { timeout: 30000 })
+  await p.waitForFunction(LOADED, null, { timeout: 30000 })
   await p.waitForTimeout(3500)
+  await openStep(p, 'map')   // B2: the address box, the map and the shared notes are step 2
   return { ctx, p }
 }
 const box = (p) => p.locator('input[placeholder="Type an address to move the map"]').first()
@@ -250,7 +251,7 @@ for (const w of [390, 1440]) {
   const t = await openReview(a.p)
   ok(/Approve my own version \d+ \(developer approval\)/.test(t), 'self-approver: in the review, the approve button says it is their own version', (t.match(/Approve[^.?]{0,50}/g) || []).slice(0, 3))
   await a.p.keyboard.press('Escape'); await a.p.waitForTimeout(600)
-  await typeInNotes(a.p)
+  await typeInNotes(a.p); await openStep(a.p, 'send')
   await a.p.locator('button', { hasText: /^Submit for approval$/ }).click({ timeout: 4000 }).catch(() => {}); await a.p.waitForTimeout(800)
   const t2 = await a.p.evaluate(() => document.body.textContent)
   ok(/You can approve it yourself right after \(developer approval\)\./.test(t2) && !/\(not you\) approves it/.test(t2), 'self-approver: the Submit confirm says they can approve it themselves', (t2.match(/Submit version[^]{0,160}/) || [])[0])
@@ -260,7 +261,7 @@ for (const w of [390, 1440]) {
   const t3 = await openReview(o.p)
   ok(!/developer approval/.test(t3) && /You submitted this version, so another person has to approve it\./.test(t3), 'another approver: no developer wording, the blocker sentence in the review')
   await o.p.keyboard.press('Escape'); await o.p.waitForTimeout(500)
-  await typeInNotes(o.p)
+  await typeInNotes(o.p); await openStep(o.p, 'send')
   await o.p.locator('button', { hasText: /^Submit for approval$/ }).click({ timeout: 4000 }).catch(() => {}); await o.p.waitForTimeout(800)
   const t4 = await o.p.evaluate(() => document.body.textContent)
   if (process.env.DEBUG_SHOT) { await o.p.screenshot({ path: process.env.DEBUG_SHOT }); console.log('DBG', JSON.stringify(await o.p.evaluate(() => ({ sub: [...document.querySelectorAll('button')].filter((b) => /Submit for approval/.test(b.textContent)).map((b) => b.disabled), foot: (document.querySelector('footer')||document.body).textContent.slice(-300), dialogs: document.querySelectorAll('[role=dialog]').length }))))}

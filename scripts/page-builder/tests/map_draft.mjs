@@ -11,7 +11,7 @@
 //      CHUNK_SUB='<from>|||<to>@@@...' serves the live chunks with edits.
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { H, R, PUB, PORTAL, seedSession, routeCode } from './host.mjs'
+import { H, R, PUB, PORTAL, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const env = Object.fromEntries(fs.readFileSync(new URL('../../../.env', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^['"]|['"]$/g, '')]))
@@ -68,8 +68,9 @@ async function open(w, data, keepStorage) {
   await p.route(SB + '/storage/v1/**', (x) => x.fulfill({ status: 400, contentType: 'application/json', body: '{}' }))
   if (process.env.CHUNK_SUB) { const pairs = process.env.CHUNK_SUB.split('@@@').map((x) => x.split('|||')); await routeCode(p, async (x) => { const f = await x.fetch(); let t = await f.text(); for (const [from, to] of pairs) if (t.includes(from)) { subHits.push(from.slice(0, 30)); t = t.split(from).join(to) } return x.fulfill({ response: f, body: t }) }) }
   await p.goto(H + R + '/property/1164')
-  await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts'), null, { timeout: 30000 })
+  await p.waitForFunction(LOADED, null, { timeout: 30000 })
   await p.waitForTimeout(3000)
+  await openStep(p, 'map')   // B2: the map is step 2
   return { ctx, p }
 }
 const btn = (p, re) => p.locator('button', { hasText: re }).first()
@@ -95,6 +96,7 @@ const draftContent = (p) => p.evaluate(() => { for (let i = 0; i < localStorage.
   if (mapBox) { await p.waitForTimeout(800); await p.mouse.click(mapBox.x + mapBox.width / 2 + 140, mapBox.y + mapBox.height / 2 - 90); await p.waitForTimeout(2500) }
   const d = await draftContent(p)
   ok(d && d.site_map && d.site_map.pins && d.site_map.pins.truck && d.site_map.pins.gt, 'A: the browser draft holds the map (truck from the live version, the new G pin)', d && d.site_map)
+  await openStep(p, 'send')   // B2: Submit is step 5
   await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await p.waitForTimeout(400)
   const sub = btn(p, /^Submit for approval$/)
   ok(await sub.isEnabled().catch(() => false), 'A: Submit for approval is enabled (it no longer waits for a map save)')
@@ -118,7 +120,9 @@ const draftContent = (p) => p.evaluate(() => { for (let i = 0; i < localStorage.
   const txt = await p.textContent('body')
   // the portal has no side by side panel at any width, so its header keeps the Use this wording (A3a)
   ok((PORTAL ? /New page, filled from the property record\. Take the collector's answers with Use this or Fill empty fields\./ : /New page, filled from the property record\. Take the collector's answers with Fill empty fields, or click an orange answer on the right\./).test(txt), PORTAL ? 'B: the new-page header line names Use this and Fill empty fields (no side panel in the portal)' : 'B: the new-page header line, side by side on screen')
+  await openStep(p, 'access')   // B2: the codes are step 3
   const vals = await p.evaluate(() => [...document.querySelectorAll('input, textarea')].map((i) => i.value).filter(Boolean))
+  await openStep(p, 'map')   // and the shared notes, typed in below, step 2
   ok(vals.includes('LB-FROM-PROPERTY'), 'B: the lock box code comes from the property record', vals.slice(0, 12))
   ok(!vals.includes('4242-FROM-FORM'), 'B: the gate code from the newest form is NOT pre-filled')
   const notes = p.locator('textarea').last(); await notes.click().catch(() => {}); await p.keyboard.type(' x'); await p.waitForTimeout(2000)

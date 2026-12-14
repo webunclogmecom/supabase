@@ -7,7 +7,7 @@
 //   CHUNK_SUB='<from>|||<to>@@@<from2>|||<to2>' serves the live chunks with those edits (a control: named checks must FAIL)
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { H, R, PUB, seedSession, routeCode, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const env = Object.fromEntries(fs.readFileSync(new URL('../../../.env', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^['"]|['"]$/g, '')]))
@@ -58,12 +58,14 @@ const builderReplies = (data, act) => ({ get_page_builder: data.pb, get_page_bui
 
 { // the driver link copy (the Activity card checks moved to activity_modal.mjs with the card, 2026-09-28)
   const { ctx, p } = await open(1440, '/property/1164', builderReplies({ pb: row.pb, forms: row.forms }, ACT))
+  await openStep(p, 'send')   // B2: the link card is step 5
   const copy = await p.evaluate(() => document.body.textContent)
   ok(/Paste it into the job's Instructions in Jobber for the drivers\. You can also send it to the client: they see the same site file, codes included\. Never put it in the job title or in a visit\./.test(copy), 'site file link card: the new copy')
   await ctx.close()
 }
 { // Changed in the Client App's property data notice (was "Changed on the property record" until the 2026-09-28 rewording)
   const { ctx, p } = await open(1440, '/property/1164', builderReplies(N, []))
+  await openStep(p, 'send')   // B2: Submit and the footer's reasons are step 5; the notice is in the head on every step
   const t = await p.evaluate(() => document.body.textContent)
   ok(/Changed in the Client App's property data since this version was made:/.test(t) && !/Changed on the property record since this/.test(t), 'notice: shown when the live version\'s source differs, new wording, old wording gone')
   ok(/Lock box code(: | \()OLD-LB-1 to NEW-LB-2/.test(t), 'notice: names the lock box code with old and new values', (t.match(/Lock box code.{0,40}/) || [])[0])
@@ -72,10 +74,13 @@ const builderReplies = (data, act) => ({ get_page_builder: data.pb, get_page_bui
   ok(/Check what changed in the Client App's property data first\./.test(t) && !/Check what changed on the property record first/.test(t), 'notice: the footer says why, new wording, old wording gone')
   await p.screenshot({ path: `${out}/notice_1440.png` })
   await p.locator('button', { hasText: /^Use the new values$/ }).click().catch(() => {}); await p.waitForTimeout(700)
+  await openStep(p, 'access')   // B2: the lock box field is step 3
   const vals = await p.evaluate(() => [...document.querySelectorAll('input')].map((i) => i.value))
   ok(vals.includes('NEW-LB-2') && !vals.includes('OLD-LB-1'), 'notice: Use the new values puts NEW-LB-2 in the draft', vals.filter((v) => /LB/.test(v)))
+  await openStep(p, 'survey')   // B2: the survey card that says what was taken, with its Undo, is step 1
   const t2 = await p.evaluate(() => document.body.textContent)
   ok(!/Changed in the Client App's property data since this version was made:/.test(t2) && !/Changed on the property record since this/.test(t2) && /Took the new values from the Client App's property data\./.test(t2) && !/Took the new values from the property record/.test(t2), 'notice: hidden, with the Undo notice, new wording, old wording gone')
+  await openStep(p, 'send')
   ok(await sub.isEnabled().catch(() => false), 'notice: Submit for approval is enabled again')
   await ctx.close()
 }
@@ -99,10 +104,12 @@ const builderReplies = (data, act) => ({ get_page_builder: data.pb, get_page_bui
   ok(!/\u2014/.test(t), 'home: no long dash', (t.match(/.{20}\u2014.{20}/g) || []).slice(0, 2))
   await ctx.close()
   const q = await open(390, '/property/1164', builderReplies({ pb: row.pb, forms: row.forms }, []))
+  await openStep(q.p, 'map')   // B2: the map is step 2
   const hs = await q.p.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^(Place|Move) (GT Location|Truck Parking)|^Draw arrow$/.test(b.textContent.trim())).map((b) => Math.round(b.getBoundingClientRect().height)))
   ok(hs.length >= 3 && hs.every((h) => h >= 44), 'phone 390: map buttons are at least 44px tall', hs)
   await q.ctx.close()
   const d = await open(1280, '/property/1164', builderReplies({ pb: row.pb, forms: row.forms }, []))
+  await openStep(d.p, 'map')
   const hd = await d.p.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^(Place|Move) (GT Location|Truck Parking)|^Draw arrow$/.test(b.textContent.trim())).map((b) => Math.round(b.getBoundingClientRect().height)))
   ok(hd.length >= 3 && hd.every((h) => h <= 36), 'laptop 1280: map buttons keep their size', hd)   // md:min-h-9, the Planner's 36px from 768px; was <= 34 when this check was written
   await d.ctx.close()

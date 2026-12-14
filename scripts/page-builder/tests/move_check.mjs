@@ -10,7 +10,7 @@
 //   node scripts/page-builder/tests/move_check.mjs <outdir>
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { H, R, PORTAL, seedSession } from './host.mjs'
+import { H, R, PORTAL, seedSession, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const env = Object.fromEntries(fs.readFileSync(new URL('../../../.env', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^['"]|['"]$/g, '')]))
@@ -59,12 +59,13 @@ async function open(path, o = {}) {
   return { ctx, p, st }
 }
 const count = (st, n) => st.calls.filter((c) => c === n).length
-const builderReady = () => [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts')
+const builderReady = LOADED   // the Contacts card, or B2's step buttons
 const btn = (p, re) => p.evaluate((src) => [...document.querySelectorAll('button')].filter((b) => new RegExp(src).test(b.textContent.trim()) && b.offsetParent !== null).map((b) => ({ t: b.textContent.trim(), disabled: b.disabled || b.getAttribute('aria-disabled') === 'true' })), re.source)
 
 // A. access
 {
   const { ctx, p, st } = await open('/property/1164', { access: ACCESS('view'), wait: builderReady })
+  await openStep(p, 'send')   // B2: Submit is step 5
   const sub = await btn(p, /^Submit( for approval)?$/)
   ok(await p.evaluate(builderReady), `${tag} A view: the builder opens`)
   ok(sub.length === 0 || sub.every((b) => b.disabled), `${tag} A view: nothing to submit (absent or disabled)`, sub)
@@ -120,6 +121,7 @@ if (PORTAL) {
 // saved (unsaved = dirty && draft failed). With the draft saved it lets you go; with the draft refused it asks, and Stay stays.
 for (const refuse of [false, true]) {
   const { ctx, p, st } = await open('/property/1164', { wait: builderReady, refuseDraft: refuse })
+  await openStep(p, 'access')   // B2: the facts are step 3
   const field = p.locator('main textarea:visible').first()   // a fact on the page (the first text input is the map's address search, not part of the draft)
   const had = await field.count()
   if (had) { await field.click(); await p.keyboard.type(' move check'); await p.waitForTimeout(1500) }
