@@ -193,6 +193,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 
 ### [The daily health email](../../UnclogMe/Supabase/docs/rules/health-email.md)
 - A check that must reach Fred: its `log_*_health()` writes to `public.sync_log`, and you add its source to the list AND the CASE of both `ops.v_health_items` and `ops.v_health_status`. Left out, it never emails and nothing says so.
+- An item that carries `lines` is shown as the morning digest (no what to do, no silence, not an issue): an issue's detail goes in `list`.
 
 ### [This computer, HR, commits](../../UnclogMe/Supabase/docs/rules/working-here.md)
 - Message Viktor only when Fred asks. He must not create clients in Jobber, but his connection can. Moves, renames, closes and deletes go through our apps: a date moved in Jobber may not reach us by webhook.
