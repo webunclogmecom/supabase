@@ -226,6 +226,8 @@ async function signedIn(c, w, h, goto = PORTAL) {
       const J = (b) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) })
       if (name === 'derm_manifests') return J([{ id: 990001, white_manifest_number: '000001', yellow_ticket_number: null, derm_manifest_url: null, derm_address_url: null, derm_manifest_extra_urls: null, derm_address_extra_urls: null, dump_ticket_date: '2026-11-02', service_date: '2026-11-01', disposal_facility_id: null, created_at: '2026-11-02T12:00:00Z', deleted_at: null, derm_address_no: null }])
       if (name === 'rpc/manifest_row_states') return J({ 990001: { key: '990001', manifest_ids: [990001], needs: false, worst: 'ok', test: false, papers: { s: 'ok', code: 'ok', t: 'Papers on file' }, stamps: { s: 'ok', code: 'ok', t: 'Stamped' }, city: { s: 'na', code: 'none', t: 'No city program' }, sheets: [{ folder: 'ticket-000001', number: '000001', state: 'completed', placed: 1, total: 1 }] } })
+      // M2 (2026-12-14): the Manifests list is one read, derm.manifest_list_rows() (Supabase 2026-12-13_2240), the same ticket
+      if (name === 'rpc/manifest_list_rows') return J([{ key: 'Miami-Dade #000001', number: '000001', jurisdiction: 'dade', visit_counties: [], manifest_ids: [990001], first: { id: 990001, white_manifest_number: '000001', yellow_ticket_number: null, derm_manifest_url: null, derm_address_url: null, derm_manifest_extra_urls: null, derm_address_extra_urls: null, dump_ticket_date: '2026-11-02', service_date: '2026-11-01', disposal_facility_id: null, created_at: '2026-11-02T12:00:00Z', deleted_at: null, derm_address_no: null, client_code: null }, latest_dump_date: '2026-11-02', latest_visit_date: null, visits: 0, clients: [{ manifest_id: 990001, client_id: null, code: null, name: 'Made-up client' }], city_total: 0, has_scan: false, sheet_no: null, state: { key: 'Miami-Dade #000001', manifest_ids: [990001], needs: false, worst: 'ok', test: false, papers: { s: 'ok', code: 'ok', t: 'Papers on file' }, stamps: { s: 'ok', code: 'ok', t: 'Stamped' }, city: { s: 'na', code: 'none', t: 'No city program' }, sheets: [{ folder: 'ticket-000001', number: '000001', state: 'completed', placed: 1, total: 1 }] } }])
       if (name === 'v_stamp_sheets') return J([{ dump_folder: 'ticket-000001', white_manifest_number: '000001', service_date: '2026-11-01', dump_date: '2026-11-02', page_count: 1, page_image_urls: ['https://wbasvhvvismukaqdnouk.supabase.co/storage/v1/object/public/manifests/derm/990001/address_1.jpg'], total_rows: 0, matched_rows: 0, placed_rows: 0, completed: true, completed_at: '2026-11-02T15:00:00Z', is_generated: false, filled_by_ai: null, ai_placed_rows: null, skipped: false, missing_scan: null }])
       if (name === 'rpc/stamp_sheet_facts') { seen.facts = (seen.facts ?? 0) + 1; return J({ completed: true, completed_at: '2026-11-02T15:00:00Z', completed_by: 'someone', reopened_at: null, reopened_by: null, copies: null }) }
       if (name === 'rpc/fn_sheet_publishable_detail') return J({ blocker: null, message: null })
@@ -602,7 +604,9 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
       if (got.overflow) fails.push('sideways scroll')
       // the reads of the page: DERM's labelled derm-tracker, and no stamp view asked
       const asked = (seen.stampAsked ?? []).filter((x) => !/get_my_access|portal_waiting|portal_home|portal_search|employees/.test(x.name))
-      for (const want of ['derm_manifests', 'rpc/manifest_row_states', 'rpc/archived_manifest_rows']) if (!asked.some((x) => x.name === want)) fails.push(`the page did not ask ${want}`)
+      // M2 (2026-12-14): the list is ONE read, derm.manifest_list_rows(), plus the Archived fold; never the old reads again
+      for (const want of ['rpc/manifest_list_rows', 'rpc/archived_manifest_rows']) if (!asked.some((x) => x.name === want)) fails.push(`the page did not ask ${want}`)
+      for (const old of ['derm_manifests', 'rpc/manifest_row_states', 'manifest_visits', 'visits', 'manifests', 'manifest_recipients', 'manifest_health', 'v_visit_city_email_sends']) if (asked.some((x) => x.name === old)) fails.push(`the list still asked ${old}`)
       const wrong = asked.filter((x) => !/^(v_stamp|page_slots|rpc\/stamp_sheet_facts)/.test(x.name) && x.label !== 'derm-tracker')
       if (wrong.length) fails.push('not labelled derm-tracker: ' + [...new Set(wrong.map((x) => x.name + ' ' + x.label))].join(', '))
       if (asked.some((x) => /^v_stamp/.test(x.name))) fails.push('the Manifests page asked a stamp view')
@@ -681,7 +685,9 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
         await page.waitForSelector('[data-stamp-screen]', { timeout: 20000 }).catch(() => {})
         await page.waitForTimeout(2500)
         if (ctx.pages().length !== tabs) fails.push('the sheet opened in a new tab')
-        if (at(page) !== '/stamp/000001') fails.push(`the sheet landed on ${at(page)}`)
+        // default 4 (2026-12-14): the stamping screen opens OVER the list (?sheet=), and its Close lands back on it
+        const sheetAt = new URL(page.url())
+        if (sheetAt.pathname !== '/derm/manifests' || !/^"?000001"?$/.test(sheetAt.searchParams.get('sheet') ?? '')) fails.push(`the sheet landed on ${sheetAt.pathname}${sheetAt.search}`)
         if (!(await page.locator('[data-stamp-screen]').count())) fails.push('no stamping screen')
         const sa = seen.stampAsked.filter((x) => /^(v_stamp|page_slots|v_page_printed_rules|rpc\/stamp_sheet_facts|rpc\/fn_sheet_publishable_detail)/.test(x.name))
         for (const want of ['v_stamp_sheets', 'rpc/stamp_sheet_facts']) if (!sa.some((x) => x.name === want)) fails.push(`the screen did not ask ${want}`)
