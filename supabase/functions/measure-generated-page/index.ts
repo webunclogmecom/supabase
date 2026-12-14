@@ -42,6 +42,8 @@ const dermHeaders = {
   "Content-Profile": "derm",
   apikey: SERVICE_KEY,
   Authorization: `Bearer ${SERVICE_KEY}`,
+  // Fred, 2026-12-13 (default "jobs"): each server job signs its changes; audit.logs labels these "generated-sheet-finisher", not "sql"
+  "X-App-Source": "generated-sheet-finisher",
 };
 
 // The hand-off. Everything after this line is the database's decision.
