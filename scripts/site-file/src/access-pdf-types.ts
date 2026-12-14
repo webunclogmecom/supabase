@@ -1,7 +1,8 @@
 // Annotation coordinates are stored NORMALIZED (0..1) relative to photo box,
 // so they scale correctly between the editor preview and the PDF output.
 
-export type AnnotationColor = "red" | "blue" | "green" | "yellow" | "orange" | "white";
+/** blue and green: today's Annotate tool made them; the photo tool offers red, orange, yellow, white and black. A mark keeps its colour. */
+export type AnnotationColor = "red" | "blue" | "green" | "yellow" | "orange" | "white" | "black";
 
 export const COLOR_HEX: Record<AnnotationColor, string> = {
   red: "#ef4444",
@@ -10,7 +11,16 @@ export const COLOR_HEX: Record<AnnotationColor, string> = {
   yellow: "#eab308",
   orange: "#f97316",
   white: "#ffffff",
+  black: "#18181b",
 };
+
+/** A mark's size (pick N): s, m or l; absent = m, so every mark made before is m. */
+export type MarkSize = "s" | "m" | "l";
+export const MARK_SIZE: Record<MarkSize, number> = { s: 0.7, m: 1, l: 1.45 };
+
+/** The eight signs of the photo tool (its ninth, a numbered point, is a "circle"). */
+export const SIGN_NAMES = ["grease_trap", "manhole", "cleanout", "truck", "key", "gate", "danger", "no_entry"] as const;
+export type SignName = (typeof SIGN_NAMES)[number];
 
 export type CircleAnn = {
   id: string;
@@ -19,8 +29,10 @@ export type CircleAnn = {
   y: number;
   number: number;
   color: AnnotationColor;
+  size?: MarkSize;
 };
 
+/** cx, cy: the bend point the curve passes through (both or neither); absent = a straight arrow. */
 export type ArrowAnn = {
   id: string;
   kind: "arrow";
@@ -28,7 +40,10 @@ export type ArrowAnn = {
   y1: number;
   x2: number;
   y2: number;
+  cx?: number;
+  cy?: number;
   color: AnnotationColor;
+  size?: MarkSize;
 };
 
 export type TextAnn = {
@@ -38,6 +53,17 @@ export type TextAnn = {
   y: number;
   text: string;
   color: AnnotationColor;
+  size?: MarkSize;
+};
+
+export type SignAnn = {
+  id: string;
+  kind: "sign";
+  sign: SignName;
+  x: number;
+  y: number;
+  color: AnnotationColor;
+  size?: MarkSize;
 };
 
 // Hollow outlined circle (no number, transparent middle) drawn from a bounding box.
@@ -49,9 +75,10 @@ export type RingAnn = {
   w: number; // width, normalized
   h: number; // height, normalized
   color: AnnotationColor;
+  size?: MarkSize;
 };
 
-// Hollow outlined rectangle (transparent middle).
+// Hollow outlined rectangle (transparent middle). Today's Annotate tool made them; the photo tool reads and draws them, never makes one.
 export type RectAnn = {
   id: string;
   kind: "rect";
@@ -62,7 +89,25 @@ export type RectAnn = {
   color: AnnotationColor;
 };
 
-export type Annotation = CircleAnn | ArrowAnn | TextAnn | RingAnn | RectAnn;
+export type Annotation = CircleAnn | ArrowAnn | TextAnn | SignAnn | RingAnn | RectAnn;
+
+/** A mark this code can draw: a known kind with its numbers. Anything else (a kind from a newer tool) is skipped, never guessed. */
+export function knownMark(a: unknown): a is Annotation {
+  if (!a || typeof a !== "object") return false;
+  const m = a as Record<string, unknown>;
+  const n = (...keys: string[]) => keys.every((k) => typeof m[k] === "number" && Number.isFinite(m[k]));
+  if (m.kind === "circle") return n("x", "y");
+  if (m.kind === "sign") return n("x", "y") && (SIGN_NAMES as readonly unknown[]).includes(m.sign);
+  if (m.kind === "text") return n("x", "y") && typeof m.text === "string";
+  if (m.kind === "arrow") return n("x1", "y1", "x2", "y2");
+  if (m.kind === "ring" || m.kind === "rect") return n("x", "y", "w", "h");
+  return false;
+}
+
+/** An arrow's bend point, or null for a straight arrow. */
+export function bendOf(a: ArrowAnn): { x: number; y: number } | null {
+  return typeof a.cx === "number" && Number.isFinite(a.cx) && typeof a.cy === "number" && Number.isFinite(a.cy) ? { x: a.cx, y: a.cy } : null;
+}
 
 // Page layout: US Letter portrait in PDF points (72pt = 1in). jsPDF default.
 export const PAGE_W = 612;
@@ -153,9 +198,10 @@ export type BuilderState = {
 };
 
 /** One form answer answered No: the value the form gave (a No counts only while the form still says it) and why. */
-export type SurveyNo = { form: FactValue; note: string };
+/** `intake`: the form the No was given against (Trello #244 part B, the record of who filled it); absent on older Nos. */
+export type SurveyNo = { form: FactValue; note: string; intake?: number };
 
-/** Rotate mark coordinates clockwise by `deg` (90-degree steps). */
+/** Rotate mark coordinates clockwise by `deg` (90-degree steps). A mark of a kind this code does not know is kept as it is. */
 export function rotateAnnotations(marks: Annotation[], deg: number): Annotation[] {
   const turns = ((Math.round(deg / 90) % 4) + 4) % 4;
   if (!turns) return marks;
@@ -165,10 +211,14 @@ export function rotateAnnotations(marks: Annotation[], deg: number): Annotation[
     return [px, py];
   };
   return marks.map((m) => {
+    if (!knownMark(m)) return m;
     if (m.kind === "arrow") {
       const [x1, y1] = rp(m.x1, m.y1);
       const [x2, y2] = rp(m.x2, m.y2);
-      return { ...m, x1, y1, x2, y2 };
+      const c = bendOf(m);
+      if (!c) return { ...m, x1, y1, x2, y2 };
+      const [cx, cy] = rp(c.x, c.y);
+      return { ...m, x1, y1, x2, y2, cx, cy };
     }
     if (m.kind === "ring" || m.kind === "rect") {
       const a = rp(m.x, m.y);

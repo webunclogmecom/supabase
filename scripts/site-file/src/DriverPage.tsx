@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { arrowPath, type Annotation, type MapArrow, type MapPin } from "@/lib/access-pdf-types";
+import { arrowPath, rotateAnnotations, type Annotation, type MapArrow, type MapPin } from "@/lib/access-pdf-types";
 import { driverHoursRows, formatDateET } from "@/lib/format";
 import { loadGoogleMaps } from "@/lib/google-maps";
 import { normalizePins, pinEntries, pinLabel, type MapPins } from "@/lib/site-map-pins";
@@ -104,31 +104,6 @@ const dirHref = (p: MapPin) => `https://www.google.com/maps/dir/?api=1&destinati
 const validPin = (p: unknown): p is MapPin =>
   !!p && typeof (p as MapPin).lat === "number" && typeof (p as MapPin).lng === "number";
 
-/** Rotate a normalized point clockwise by `turns` quarter turns. */
-function rotPt(x: number, y: number, turns: number): [number, number] {
-  let px = x, py = y;
-  for (let i = 0; i < turns; i++) [px, py] = [1 - py, px];
-  return [px, py];
-}
-function rotateMarks(marks: Annotation[], deg: number): Annotation[] {
-  const turns = ((Math.round(deg / 90) % 4) + 4) % 4;
-  if (!turns) return marks;
-  return marks.map((m) => {
-    if (m.kind === "arrow") {
-      const [x1, y1] = rotPt(m.x1, m.y1, turns);
-      const [x2, y2] = rotPt(m.x2, m.y2, turns);
-      return { ...m, x1, y1, x2, y2 };
-    }
-    if (m.kind === "ring" || m.kind === "rect") {
-      const a = rotPt(m.x, m.y, turns);
-      const b = rotPt(m.x + m.w, m.y + m.h, turns);
-      return { ...m, x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
-    }
-    const [x, y] = rotPt(m.x, m.y, turns);
-    return { ...m, x, y };
-  });
-}
-
 // ---------- Page ----------
 
 type Item = { id: string; title: string; url: string; thumb: string; note: string; marks: Annotation[] };
@@ -170,7 +145,7 @@ export function DriverPage({
               url: p.url,
               thumb: p.thumb || p.url,
               note: p.note ?? "",
-              marks: diff ? rotateMarks(marks, diff) : marks,
+              marks: diff ? rotateAnnotations(marks, diff) : marks,
             };
           }),
       })).filter((s) => s.items.length > 0),
