@@ -6,7 +6,7 @@
 // Control used on 2026-11-06: CHUNK_SUB='light_switches|||light_switches_x' must fail the fill, the rail and the Site file row.
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { H, R, PUB, seedSession, routeCode, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const ENV = [new URL('../../../.env', import.meta.url), 'C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase/.env'].find((p) => fs.existsSync(p))
@@ -62,7 +62,7 @@ async function open(w, path, replies, ready, driver) {
   await p.waitForTimeout(3000)
   return { ctx, p, st }
 }
-const openBuilder = (w, answer, onPage) => { const d = builder(answer, onPage); return open(w, '/property/1164', { get_page_builder: d.pb, get_page_builder_forms: d.forms, get_property_activity: [], get_page_versions: [] }, () => /Light switches|Fill empty fields|Where the equipment/.test(document.body.textContent)) }
+const openBuilder = async (w, answer, onPage) => { const d = builder(answer, onPage); const o = await open(w, '/property/1164', { get_page_builder: d.pb, get_page_builder_forms: d.forms, get_property_activity: [], get_page_versions: [] }, () => /Light switches|Fill empty fields|Where the equipment/.test(document.body.textContent) || !!document.querySelector('button[data-step]')); await openStep(o.p, 'access'); return o }   // B2: the Access card is step 3
 const draftFact = (p) => p.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('pp-draft:')) { try { return (JSON.parse(localStorage.getItem(k)).content.facts || {}).light_switches ?? null } catch {} } } return null })
 const box = (p) => p.evaluate(() => { const l = [...document.querySelectorAll('label')].filter((x) => x.getClientRects().length).find((x) => x.textContent.trim().startsWith('Light switches')); if (!l) return { labels: [...document.querySelectorAll('label')].map((x) => x.textContent.trim()).slice(0, 40) }; let c = l, i = null; for (let n = 0; n < 4 && !i; n++) { c = c.parentElement; i = c && c.querySelector('input,textarea') } return { value: i ? i.value : null, top: Math.round(l.getBoundingClientRect().top) } })
 const order = (p) => p.evaluate(() => [...document.querySelectorAll('label')].filter((x) => x.getClientRects().length).map((x) => x.textContent.trim()))

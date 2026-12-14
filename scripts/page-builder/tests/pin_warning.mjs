@@ -9,7 +9,7 @@
 //   CHUNK_SUB='<from>|||<to>@@@<from2>|||<to2>' serves the live chunks with those edits (a control: named checks must FAIL)
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { PORTAL, H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { PORTAL, H, R, PUB, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const ENV = [new URL('../../../.env', import.meta.url), 'C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase/.env'].find((p) => fs.existsSync(p))
@@ -77,8 +77,9 @@ async function open(w, data) {
   await p.route('https://places.googleapis.com/**', (x) => x.abort())
   if (process.env.CHUNK_SUB) { const pairs = process.env.CHUNK_SUB.split('@@@').map((x) => x.split('|||')); await routeCode(p, async (x) => { const f = await x.fetch(); let t = await f.text(); for (const [from, to] of pairs) if (t.includes(from)) { subHits.push(from.slice(0, 30)); t = t.split(from).join(to) } return x.fulfill({ response: f, body: t }) }) }
   await p.goto(H + R + '/property/1164')
-  await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts'), null, { timeout: 30000 }).catch(() => {})
+  await p.waitForFunction(LOADED, null, { timeout: 30000 }).catch(() => {})
   await p.waitForTimeout(3000)
+  await openStep(p, 'map')   // B2: the map and its warning are step 2
   return { ctx, p, st }
 }
 const t = (s) => (s == null ? null : s.replace(/\s+/g, ' ').trim())
@@ -101,7 +102,7 @@ const state = (p) => p.evaluate(() => {
     sideways: document.documentElement.scrollWidth > innerWidth, vw: innerWidth }
 })
 const btn = (p, re) => p.locator('button', { hasText: re }).first()
-const openConfirm = async (p) => { await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await btn(p, /^Submit for approval$/).click({ timeout: 5000 }).catch(() => {}); await p.waitForTimeout(600) }
+const openConfirm = async (p) => { await openStep(p, 'send'); await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await btn(p, /^Submit for approval$/).click({ timeout: 5000 }).catch(() => {}); await p.waitForTimeout(600) }
 const lastSubmitMap = (st) => { const s = st.submits[st.submits.length - 1]; return s && s.p_content && s.p_content.site_map }
 const samePin = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 1e-6 && Math.abs(a.lng - b.lng) < 1e-6
 
@@ -148,16 +149,18 @@ for (const w of [1440, 390]) {
 }
 { // guard: the live version's own pins (near), no draft: nothing
   const { ctx, p } = await open(1440, NEAR)
+  const S0 = await state(p)   // the map's warning is read before the confirm (B2: Submit is on another step than the map)
   await openConfirm(p)
   const S = await state(p)
-  ok(!S.under && !S.confirmWarn && S.btns.map((b) => b.t).join() === 'Keep editing,Submit', '1440: guard, near pins show no warning and the plain Submit', { under: S.under, warn: S.confirmWarn, btns: S.btns })
+  ok(!S0.under && !S.confirmWarn && S.btns.map((b) => b.t).join() === 'Keep editing,Submit', '1440: guard, near pins show no warning and the plain Submit', { under: S0.under, warn: S.confirmWarn, btns: S.btns })
   await ctx.close()
 }
 { // guard: a property with no lat/lng is never warned about, whatever the pins
   const { ctx, p } = await open(1440, NOLL)
+  const S0 = await state(p)
   await openConfirm(p)
   const S = await state(p)
-  ok(!S.under && !S.confirmWarn && S.btns.map((b) => b.t).join() === 'Keep editing,Submit', '1440: guard, no lat/lng on the property: no warning, the plain Submit', { under: S.under, warn: S.confirmWarn, btns: S.btns })
+  ok(!S0.under && !S.confirmWarn && S.btns.map((b) => b.t).join() === 'Keep editing,Submit', '1440: guard, no lat/lng on the property: no warning, the plain Submit', { under: S0.under, warn: S.confirmWarn, btns: S.btns })
   await ctx.close()
 }
 await browser.close()

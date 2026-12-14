@@ -10,7 +10,7 @@
 //   CHUNK_SUB='<from>|||<to>@@@<from2>|||<to2>' serves the live chunks with those edits (a control: named checks must FAIL)
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { LAPTOP_H, H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { LAPTOP_H, H, R, PUB, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const ENV = [new URL('../../../.env', import.meta.url), 'C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase/.env'].find((p) => fs.existsSync(p))
@@ -136,7 +136,7 @@ async function open(w, data = BASE, opts = {}) {
   await ready(p)
   return { ctx, p, st }
 }
-const ready = async (p) => { await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts'), null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(3000) }
+const ready = async (p) => { await p.waitForFunction(LOADED, null, { timeout: 30000 }).catch(() => {}); await p.waitForTimeout(3000) }
 const openModal = async (p) => { await p.locator('[data-activity-open]').first().click({ timeout: 5000 }).catch(() => {}); await p.waitForFunction(() => !!document.querySelector('[data-activity-dialog] [data-version-item]'), null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(500) }
 const choose = async (p, v) => { await p.locator(`[data-version-item="${v}"]`).first().click({ timeout: 4000 }).catch(() => {}); await p.waitForTimeout(400) }
 const click = async (p, sel) => { await p.locator(sel).first().click({ timeout: 3000 }).catch(() => {}); await p.waitForTimeout(700) }
@@ -156,7 +156,7 @@ const pane = (p) => p.evaluate(() => {
     restoredRow: t(d.querySelector('[data-row="restored-from"]')), focusOnBtn: !!(b && document.activeElement === b) }
 })
 const item = (p, v) => p.evaluate((v) => { const e = document.querySelector(`[data-version-item="${v}"]`); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null }, String(v))
-const builder = (p) => p.evaluate(() => {
+const builderNow = (p) => p.evaluate(() => {
   const t = (e) => (e ? e.textContent.replace(/\s+/g, ' ').trim() : null)
   const bn = document.querySelector('[data-restore-banner]')
   let bt = null; if (bn) { const c = bn.cloneNode(true); c.querySelectorAll('button').forEach((x) => x.remove()); bt = c.textContent.replace(/\s+/g, ' ').trim() }
@@ -165,7 +165,7 @@ const builder = (p) => p.evaluate(() => {
   const sub = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Submit for approval')
   const body = document.body.textContent
   return { banner: bn ? { text: bt, role: bn.getAttribute('role'), buttons: [...bn.querySelectorAll('button')].map((x) => ({ t: t(x), h: Math.round(x.getBoundingClientRect().height) })) } : null,
-    oldBar: /Restored your draft from/.test(body), header: [...document.querySelectorAll('header p')].map(t).find((x) => /^(Editing|New page)/.test(x || '')) || null,
+    oldBar: /Restored your draft from/.test(body), header: [...document.querySelectorAll('header p, header p > span')].map(t).find((x) => /^(Editing|New page)/.test(x || '')) || null,
     notice: nh ? { heading: t(nh), labels: [...nh.parentElement.querySelectorAll('li')].map((li) => li.textContent.split(':')[0].trim()) } : null,
     photos: ph ? { text: t(ph.querySelector('p')), button: t(ph.querySelector('button')) } : null,
     submitDisabled: sub ? sub.disabled : null, holdPhotos: body.includes('Leave out the photos that are no longer on this property first.'),
@@ -173,9 +173,18 @@ const builder = (p) => p.evaluate(() => {
     notes: (document.getElementById('pp-shared-access-notes') || {}).value ?? null, focusActivity: !!(document.activeElement && document.activeElement.hasAttribute('data-activity-open')),
     sideways: document.documentElement.scrollWidth > innerWidth }
 })
+// B2: the shared notes are step 2, Submit and its reasons step 5. The head (banner, notice, photos line) and the focus are read
+// first, where the page is: a step button takes the focus. With the Activity modal open the page behind is not stepped.
+const builder = async (p) => {
+  const b = await builderNow(p)
+  if (b.modalOpen || !(await p.locator('button[data-step]').count())) return b
+  await openStep(p, 'send'); const s = await builderNow(p)
+  await openStep(p, 'map'); const notes = await p.evaluate(() => (document.getElementById('pp-shared-access-notes') || {}).value ?? null)   // and rests there, so a read under the modal still sees the notes
+  return { ...b, notes, submitDisabled: s.submitDisabled, holdPhotos: s.holdPhotos, holdNotice: s.holdNotice }
+}
 const draft = (p) => p.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('pp-draft:')) { try { return JSON.parse(localStorage.getItem(k)) } catch { return 'bad' } } } return null })
-const typeNotes = async (p, s) => { await p.locator('#pp-shared-access-notes').click({ timeout: 4000 }).catch(() => {}); await p.keyboard.press('End'); await p.keyboard.type(s); await p.waitForTimeout(1800) }
-const submit = async (p) => { await clickText(p, /^Submit for approval$/); await clickText(p, /^Submit$/); await p.waitForTimeout(1500) }
+const typeNotes = async (p, s) => { await openStep(p, 'map'); await p.locator('#pp-shared-access-notes').click({ timeout: 4000 }).catch(() => {}); await p.keyboard.press('End'); await p.keyboard.type(s); await p.waitForTimeout(1800) }
+const submit = async (p) => { await openStep(p, 'send'); await clickText(p, /^Submit for approval$/); await clickText(p, /^Submit$/); await p.waitForTimeout(1500) }
 const restore = async (p, v) => { await openModal(p); await choose(p, v); await click(p, '[data-restore-version]') }
 const BANNER_NOW = (n) => `Restored from version ${n}. Check it, then Submit for approval.`
 const HEADER = (n) => `Editing a copy of version ${n}. Version ${LIVE.version} stays Live until this copy is approved.`
@@ -384,6 +393,7 @@ const NOTICE_H = (n) => `Changed in the Client App's property data since version
   const livePts = lm ? [lm.pins && lm.pins.gt, lm.pins && lm.pins.truck, ...(lm.arrows || []).flatMap((a) => a.points || [])].filter(Boolean) : []
   const back = livePts.length ? livePts : [{ lat: L0, lng: G0 }]
   const { ctx, p } = await open(1440, F, { maps: true })
+  await openStep(p, 'map')   // B2: the map is step 2
   ok(await inView(p, back), "1440 map: guard, the live version's pins (or the property) are in view when the builder opens", await mapView(p))
   await restore(p, FROM.version)
   ok(await inView(p, [FARMAP.pins.gt, FARMAP.pins.truck]), `1440 map: restoring version ${FROM.version} (its pins 9.2 km away, edited stub) fits the map to them`, await mapView(p))

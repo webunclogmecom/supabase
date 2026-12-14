@@ -12,7 +12,7 @@
 //   CHUNK_SUB='<from>|||<to>@@@...' serves the live chunks with those edits (a control: named checks must FAIL)
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { PORTAL, H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { PORTAL, H, R, PUB, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const ENV = [new URL('../../../.env', import.meta.url), 'C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase/.env'].find((p) => fs.existsSync(p))
@@ -53,6 +53,8 @@ const SEC3 = 'Access photos|Grease trap|Job pictures & description'
 const INTO = ['Access photos', 'Grease trap', 'Lift station', 'Water tank', 'Job pictures']               // "Add into" and the Site file
 const HINT3 = 'Drag a photo between Access photos, Grease trap and Job pictures, and drag within a section to set the order. Add more from past visits on the right.'
 const HINT5 = 'Drag a photo between Access photos, Grease trap, Lift station, Water tank and Job pictures, and drag within a section to set the order. Add more from past visits on the right.'
+// B2 (2026-12-14): Add from visits sits under the photos and Mark up replaced Annotate, so the hint's last sentence changed
+const hintFor = async (p, h) => ((await p.locator('button[data-step]').count()) ? h.replace('Add more from past visits on the right.', 'Mark up puts arrows, signs, words and circles on a photo.') : h)
 const HINT_LS = 'The lift station: its access, its control panel and the station itself.'
 const HINT_WT = 'The water tank: its capacity plate and the tank itself.'
 
@@ -91,8 +93,9 @@ async function open(w, data, draft) {
   await p.route('https://places.googleapis.com/**', (x) => x.abort())
   if (process.env.CHUNK_SUB) { const pairs = process.env.CHUNK_SUB.split('@@@').map((x) => x.split('|||')); await routeCode(p, async (x) => { const f = await x.fetch(); let t = await f.text(); for (const [from, to] of pairs) if (t.includes(from)) { subHits.push(from.slice(0, 30)); t = t.split(from).join(to) } return x.fulfill({ response: f, body: t }) }) }
   await p.goto(H + R + '/property/1164')
-  await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent.trim() === 'Contacts'), null, { timeout: 30000 }).catch(() => {})
+  await p.waitForFunction(LOADED, null, { timeout: 30000 }).catch(() => {})
   await p.waitForTimeout(3000)
+  await openStep(p, 'photos')   // B2: the photo sections are step 4
   return { ctx, p, st }
 }
 // the builder's photo sections, in page order: title, hint, empty or not, and each card's source (its From line tooltip)
@@ -111,7 +114,7 @@ const src = (label) => `From: Site survey · ${label}`
   const { ctx, p, st } = await open(390, S)
   const s0 = await sections(p)
   ok(titles(s0) === SEC3, '390: [guard] B1 with no count and no such photo the builder shows the three sections of today', titles(s0))
-  ok((await stepHint(p)) === HINT3, '390: [guard] B1 the step hint names the three sections shown', await stepHint(p))
+  ok((await stepHint(p)) === (await hintFor(p, HINT3)), '390: [guard] B1 the step hint names the three sections shown', await stepHint(p))
   const gt0 = (s0.find((x) => x.title === 'Grease trap') || { cards: [] }).cards.length
   // the office fills the counts from the form first (a lift station or water tank photo is offered only once the page
   // counts one: PP rule 13, NEEDS); the two sections appear, empty
@@ -126,7 +129,7 @@ const src = (label) => `From: Site survey · ${label}`
   ok(!!wt && wt.cards.slice().sort().join('|') === [src('Water tank'), src('Water tank capacity')].sort().join('|'), '390: [new] B2 Water tank holds the two water tank photos', wt && wt.cards)
   ok(!!gt && gt.cards.length === gt0 + 1 && !gt.cards.some((c) => /Lift station|Water tank/.test(c || '')), '390: [new] B2 Grease trap got only its own new photo, none of the lift station or water tank ones', gt && gt.cards)
   ok(!!ls && ls.hint === HINT_LS && !!wt && wt.hint === HINT_WT, '390: [new] B2 each new section has its hint', { ls: ls && ls.hint, wt: wt && wt.hint })
-  ok((await stepHint(p)) === HINT5, '390: [new] B2 the step hint names the five sections shown', await stepHint(p))
+  ok((await stepHint(p)) === (await hintFor(p, HINT5)), '390: [new] B2 the step hint names the five sections shown', await stepHint(p))
   const ai = await addInto(p)
   ok(!!ai && ai.join('|') === INTO.join('|'), '390: [new] B2 "Add into" lists the five sections shown', ai)
   // Remove one lift station photo: the section stays (shown once, it never unmounts under the office's fingers)
@@ -141,6 +144,7 @@ const src = (label) => `From: Site survey · ${label}`
   ok(!!pv && idx.every((i) => i >= 0) && idx.every((i, k) => k === 0 || i > idx[k - 1]), '390: [new] B8 the Site file preview shows Lift station and Water tank between Grease trap and Job pictures', pv)
   await p.keyboard.press('Escape'); await p.waitForTimeout(500)
   // Submit: the saved content carries the new section values, and the map is exactly the live version's
+  await openStep(p, 'send')   // B2: Submit is step 5
   await clickText(p, /^Submit for approval$/); await clickText(p, /^Submit( anyway)?$/); await p.waitForTimeout(1500)
   const sub = submits[submits.length - 1]
   const secOf = (id) => ((sub && sub.p_content && sub.p_content.photos) || []).find((ph) => String(ph.photo_id) === String(id))?.section
@@ -172,6 +176,7 @@ const src = (label) => `From: Site survey · ${label}`
 }
 { // 390: an old browser draft (three sections only) is restored without an error
   const { ctx, p } = await open(390, S)
+  await openStep(p, 'map')   // B2: the shared notes are step 2
   await p.locator('#pp-shared-access-notes').click({ timeout: 4000 }).catch(() => {}); await p.keyboard.press('End'); await p.keyboard.type(' x'); await p.waitForTimeout(2500)
   const raw = await p.evaluate(() => { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('pp-draft:')) return localStorage.getItem(k) } return null })
   await ctx.close()

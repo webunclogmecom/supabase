@@ -25,6 +25,18 @@ export async function seedSession(ctx, session, user, extra) {
   }, [session, user, SHARED, R])
 }
 
+// B2 (Fred, 2026-12-14): the portal's location page shows one of five steps at a time (survey, map, access, photos, send;
+// the buttons carry data-step). A test opens the step that holds what it checks. The old host and a portal build before B2
+// have no steps and show every part at once, so there it does nothing and says so (false).
+export const LOADED = () => !!document.querySelector('button[data-step]') || [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts')
+export async function openStep(p, key) {
+  const b = p.locator(`button[data-step="${key}"]`)
+  if (!(await b.count())) return false
+  const clicked = await b.click({ timeout: 5000 }).then(() => true, () => false)   // a layer over the page (a modal) refuses it
+  await p.waitForTimeout(400)
+  return clicked
+}
+
 // The CHUNK_SUB control routes the app's code through a test's own edit handler. The built app serves /assets/*.js; the
 // local dev server serves each module under /src/, so both are routed.
 export async function routeCode(p, handler) {

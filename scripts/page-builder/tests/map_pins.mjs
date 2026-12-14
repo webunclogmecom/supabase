@@ -5,7 +5,7 @@
 //   CHUNK_SUB='<from>|||<to>@@@...' serves the live chunks with edits (a control: named checks must FAIL)
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { H, R, PUB, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const env = Object.fromEntries(fs.readFileSync(new URL('../../../.env', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).replace(/^['"]|['"]$/g, '')]))
@@ -43,8 +43,9 @@ async function open(w, forms) {
   await p.route(SB + '/storage/v1/**', (x) => x.fulfill({ status: 400, contentType: 'application/json', body: '{}' }))
   if (process.env.CHUNK_SUB) { const pairs = process.env.CHUNK_SUB.split('@@@').map((x) => x.split('|||')); await routeCode(p, async (x) => { const f = await x.fetch(); let t = await f.text(); for (const [a, c] of pairs) t = t.split(a).join(c); return x.fulfill({ response: f, body: t }) }) }
   await p.goto(H + R + '/property/1164')
-  await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts'), null, { timeout: 30000 })
+  await p.waitForFunction(LOADED, null, { timeout: 30000 })
   await p.waitForTimeout(3000)
+  await openStep(p, 'map')   // B2: the map is step 2
   return { ctx, p }
 }
 const btn = (p, re) => p.locator('button', { hasText: re }).first()
@@ -95,6 +96,7 @@ async function place(p, kind, n) {
   d = await draftPins(p)
   ok(!Object.keys(d || {}).some((k) => k.startsWith('truck')) && Object.keys(d || {}).length === 8, 'A: Clear T removes every truck pin and keeps the GT pins', Object.keys(d || {}))
   await place(p, 'truck', 1)
+  await openStep(p, 'send')   // B2: Submit is step 5
   await p.evaluate(() => window.scrollTo(0, document.body.scrollHeight)); await p.waitForTimeout(400)
   await btn(p, /^Submit for approval$/).click({ timeout: 5000 }).catch(() => {}); await p.waitForTimeout(600)
   const go = p.locator('button', { hasText: /^(Submit|Submit anyway|Yes, submit)/ }).last()

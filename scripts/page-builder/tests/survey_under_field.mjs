@@ -10,7 +10,7 @@
 //   Control: CHUNK_SUB='data-survey-says|||data-survey-x' must FAIL every "under the field" check.
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { H, R, PORTAL, seedSession, routeCode } from './host.mjs'
+import { H, R, PORTAL, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 if (!PORTAL) { console.log('SKIP: the old host shows the survey in its side by side panel from 1280px; set PLANNER_BASE to the portal'); process.exit(0) }
@@ -69,8 +69,9 @@ async function open(w, data) {
   await p.route('https://places.googleapis.com/**', (x) => x.abort())
   if (process.env.CHUNK_SUB) { const pairs = process.env.CHUNK_SUB.split('@@@').map((x) => x.split('|||')); await routeCode(p, async (x) => { const f = await x.fetch(); let t = await f.text(); for (const [from, to] of pairs) t = t.split(from).join(to); return x.fulfill({ response: f, body: t }) }) }
   await p.goto(H + R + '/property/1164')
-  await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent.trim().startsWith('When we can come')), null, { timeout: 30000 }).catch(() => {})
+  await p.waitForFunction(LOADED, null, { timeout: 30000 }).catch(() => {})
   await p.waitForTimeout(2500)
+  await openStep(p, 'access')   // B2: the hours card and Light switches are step 3
   return { ctx, p, st }
 }
 // one read of both fields: the survey line under each, its Use this, the tick, and the field's value

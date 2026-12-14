@@ -7,7 +7,7 @@
 //   CHUNK_SUB='<from>|||<to>@@@...' serves the live chunks with those edits (a control: named checks must FAIL)
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import { PORTAL, LAPTOP_H, H, R, PUB, seedSession, routeCode } from './host.mjs'
+import { PORTAL, LAPTOP_H, H, R, PUB, seedSession, routeCode, LOADED, openStep } from './host.mjs'
 const require = createRequire(import.meta.url)
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'C:/Users/FRED/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core')
 const ENV = [new URL('../../../.env', import.meta.url), 'C:/Users/FRED/Desktop/Virtrify/Yannick/Claude/Supabase/.env'].find((p) => fs.existsSync(p))
@@ -57,7 +57,7 @@ async function open(w, o = {}) {
   await p.route(/maps\.googleapis\.com|places\.googleapis\.com/, (x) => x.abort())
   if (process.env.CHUNK_SUB) { const pairs = process.env.CHUNK_SUB.split('@@@').map((x) => x.split('|||')); await routeCode(p, async (x) => { const f = await x.fetch(); let t = await f.text(); for (const [from, to] of pairs) t = t.split(from).join(to); return x.fulfill({ response: f, body: t }) }) }
   await p.goto(H + R + '/property/' + PID)
-  await p.waitForFunction(() => [...document.querySelectorAll('h3')].some((h) => h.textContent === 'Contacts'), null, { timeout: 30000 }).catch(() => {})
+  await p.waitForFunction(LOADED, null, { timeout: 30000 }).catch(() => {})
   await p.waitForTimeout(2500)
   return { ctx, p, st }
 }
@@ -66,6 +66,22 @@ const btnBy = (p, re) => p.evaluate((src) => { const re = new RegExp(src); const
 // 1. COUNTS BAR (1440): the lock icon, its tooltip, the centered row, the arrow and the glow
 {
   const { ctx, p, st } = await open(1440)
+  // B2 (Fred, 2026-12-14): the counts are step 3's Equipment card, behind a worded "Unlock to change" button (no icon-only button,
+  // tooltip or centered bar). There the same lock is checked by what it does; the old host keeps every check below.
+  const b2 = await openStep(p, 'access')
+  if (b2) {
+    console.log('SKIP counts bar look (icon only, outlined lock, square, centered, tooltip): B2 shows a worded button in step 3')
+    const lb = p.locator('button[data-counts-lock]').first(), said = async () => ((await lb.textContent().catch(() => '')) || '').trim()
+    ok((await said()) === 'Unlock to change', 'counts (B2): the Equipment card has "Unlock to change"', await said())
+    await lb.click(); await p.waitForTimeout(500)
+    const ask = await p.evaluate(() => (document.querySelector('[role="alertdialog"], [role="dialog"]') || {}).textContent || '')
+    ok(/Unlock these values\?/.test(ask), 'counts bar: the lock still asks "Unlock these values?" first', ask.slice(0, 120))
+    await p.locator('[role="alertdialog"] button, [role="dialog"] button', { hasText: /^Unlock$/ }).first().click().catch(() => {}); await p.waitForTimeout(500)
+    const un = await said()
+    ok(un === 'Lock' && (await p.locator('[data-count-stat] input').count()) > 0, 'counts (B2): unlocked, the button reads "Lock" and the counts are fields', un)
+    await lb.click(); await p.waitForTimeout(400)
+    ok((await said()) === 'Unlock to change' && (await p.locator('[data-count-stat] input').count()) === 0, 'counts bar: pressing it locks again', await said())
+  } else {
   const lock = await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === 'Unlock to change for this page'); if (!b) return null
     const svg = b.querySelector('svg'), r = b.getBoundingClientRect(), fills = svg ? [...svg.querySelectorAll('*')].map((e) => getComputedStyle(e).fill).concat(getComputedStyle(svg).fill) : []
     let row = b.parentElement; while (row && !/\bflex\b/.test(row.className)) row = row.parentElement
@@ -90,6 +106,7 @@ const btnBy = (p, re) => p.evaluate((src) => { const re = new RegExp(src); const
   ok(un && un.open && !/^Lock$/.test(un.text), 'counts bar: unlocked, the button shows an open lock named "Lock"', un)
   if (un) { await p.locator('button[aria-label="Lock"]').first().click(); await p.waitForTimeout(400) }
   ok(await p.locator('button[aria-label="Unlock to change for this page"]').count() >= 1, 'counts bar: pressing it locks again')
+  }
   // the arrow beside "Counts at the top of the page" (the side by side panel, 1280px and up)
   const arrow = p.locator('button[aria-label="Go to the counts at the top of the page"]').first()
   ok(await arrow.count() === (PORTAL ? 0 : 1), PORTAL ? 'counts box: no up arrow (no side by side panel in the portal, A3a)' : 'counts box: the up arrow is there')
