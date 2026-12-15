@@ -1276,6 +1276,16 @@ Deno.serve(async (req) => {
       const days = Math.round((Date.parse(p.end_date) - Date.parse(sd)) / 86_400_000);
       if (days <= 0) return fail("bad_request", "The end date must be after the start date.");
       tf.durationUnits = "DAYS"; tf.durationValue = days;
+    } else {
+      // A START DATE MOVED ALONE KEEPS THE JOB'S LENGTH (Fred, 2026-12-15, Trello #274: "fix the backend").
+      // Jobber resets a job sent `timeframe { startAt }` alone to its 6-month default: on Dec 14 that cut
+      // 062-TCE's 2-year warranty to 6 months, with no word. So send the length the job has in Jobber now.
+      // No end date in Jobber: nothing to keep, Jobber decides as before.
+      const cur = await gql(token, Q_JOB, { id: jobGid });
+      if (!cur.ok) return fail("jobber_no_answer", "Jobber didn't answer while reading the job's dates. Nothing was changed: try again.");
+      const s0 = cur.data.job?.startAt, e0 = cur.data.job?.endAt;
+      const keep = s0 && e0 ? Math.round((Date.parse(e0) - Date.parse(s0)) / 86_400_000) : 0;
+      if (keep > 0) { tf.durationUnits = "DAYS"; tf.durationValue = keep; }
     }
     edit.timeframe = tf;
   }
@@ -1792,6 +1802,11 @@ Deno.serve(async (req) => {
   const j = ver.data.job;
   if (edit.timeframe && etDate(j.startAt) !== (edit.timeframe as any).startAt) {
     return fail("verify_failed", "Jobber accepted the date change but reads back a different date — check Jobber.", { applied, start_date_first_set: startDateFirstSet });
+  }
+  // The length too (#274): a job that comes back 6 months long after a 2-year request is the loss this fix closes.
+  const sentDays = Number((edit.timeframe as any)?.durationValue ?? 0);
+  if (sentDays > 0 && Math.abs(Math.round((Date.parse(j.endAt) - Date.parse(j.startAt)) / 86_400_000) - sentDays) > 1) {
+    return fail("verify_failed", "Jobber accepted the dates but the job's end date reads back differently. Check it in Jobber.", { applied, start_date_first_set: startDateFirstSet });
   }
   if (edit.instructions !== undefined && (j.instructions ?? "") !== edit.instructions) {
     return fail("verify_failed", "Jobber accepted the instructions but reads back different text — check Jobber.", { applied, start_date_first_set: startDateFirstSet });
