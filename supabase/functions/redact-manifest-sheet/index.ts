@@ -97,14 +97,33 @@ const dermHeaders = {
 // (retried with backoff), so a person sees it. Test kit: workspace scratchpad checkopts.mjs, results in the vault changelog.
 const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
 const CHECK_MODEL = "claude-sonnet-5-5";
-async function checkCopy(jpeg: Uint8Array, clientId: number): Promise<string | null> {
+// v2 (same day, Fred: "i want is a extreme testing, training and check on it now"): stress test of 411 copies (70 good,
+// 341 wrong on purpose: half a row up or down, a neighbour's whole row, the 15 real ones). The first question let 56 of
+// 70 "half a row up" copies through. Told every client printed on the sheet and asked whose each visible part is, it
+// refused every wrong copy and passed every good one (2 first-row "misses" showed only the empty header: nothing leaked).
+// v51: the first live run (112-YA) refused a good copy because an EMPTY printed row's labels showed: such a block is not
+// listed. Re-run on 607 copies (the 411 + the 195 served + 112-YA): 287 of 287 copies that showed another client refused
+// (4 shifted copies that still showed only their own row passed, rightly), 249 of 249 good copies passed (180 served, 68
+// made, 112-YA). Test kit: scratchpad stress2.mjs, results in the vault changelog.
+const REST = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
+type SheetRow = { id: number; clients: { client_code: string; name: string } | null; manifest_visits: { visits: { properties: { address: string | null; city: string | null } | null } | null }[] };
+async function checkCopy(jpeg: Uint8Array, manifestId: number): Promise<string | null> {
   if (!ANTHROPIC_API_KEY) return "copy check unavailable (no ANTHROPIC_API_KEY)";
-  const c = await fetch(`${SUPABASE_URL}/rest/v1/clients?id=eq.${clientId}&select=client_code,name`, { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } });
-  const cl = c.ok ? (await c.json())[0] : null;
-  if (!cl?.client_code) return `copy check: client ${clientId} not found`;
+  const m = await fetch(`${SUPABASE_URL}/rest/v1/derm_manifests?id=eq.${manifestId}&select=white_manifest_number`, { headers: REST });
+  const white = m.ok ? (await m.json())[0]?.white_manifest_number : null;
+  if (!white) return `copy check: manifest ${manifestId} not found`;
+  const s = await fetch(`${SUPABASE_URL}/rest/v1/derm_manifests?white_manifest_number=eq.${encodeURIComponent(white)}&deleted_at=is.null&select=id,clients(client_code,name),manifest_visits(visits(properties(address,city)))`, { headers: REST });
+  if (!s.ok) return `copy check: the sheet's client list is unavailable (${s.status})`;
+  const rows: SheetRow[] = await s.json();
+  const addr = (r: SheetRow) => { const p = r.manifest_visits?.[0]?.visits?.properties; return p?.address ? p.address + (p.city ? ", " + p.city : "") : ""; };
+  const me = rows.find((r) => r.id === manifestId), code = me?.clients?.client_code;
+  if (!me || !code) return `copy check: client of manifest ${manifestId} not found`;
+  const others = rows.filter((r) => r.clients?.client_code && r.clients.client_code !== code);
   let bin = "";
   for (let i = 0; i < jpeg.length; i += 0x8000) bin += String.fromCharCode(...jpeg.subarray(i, i + 0x8000));
-  const prompt = `This is one client's redacted copy of a FOG waste manifest. In section "B: Origination of Waste" it must show ONLY the facility rows of client ${cl.client_code} (${cl.name}); every other facility row must be blacked out. A row of the same client code ${cl.client_code} counts as its own. Look closely at the edges of every black box. Reply with JSON only: {"own_name_visible": true|false, "own_address_visible": true|false, "other_text": ["every readable fragment of ANOTHER facility's name, client code, GDO number or address, even half a line"]}`;
+  const prompt = `This is one client's copy of a FOG waste manifest. In section "B: Origination of Waste" each facility is a block of two lines (facility name, then address). Only the block of ONE client may be readable: ${code} ${me.clients!.name}${addr(me) ? ", at " + addr(me) : ""}. ` +
+    (others.length ? `These other clients are printed on the same sheet and their blocks must be completely blacked out: ${others.map((o) => o.clients!.client_code + " " + o.clients!.name + (addr(o) ? " (" + addr(o) + ")" : "")).join("; ")}. ` : "") +
+    `Handwriting inside ${code}'s own block (a suite, a plaza, a note) is part of its block. Ignore marks you cannot actually read. A block with nothing filled in (only the printed form labels such as "GDO #", "Facility Name" or "Complete Facility Address") is not listed. Step 1: list every facility block of section B that is at least partly visible, with the words or numbers you can actually read in it and the client it belongs to (one of the codes above, or "unknown" if you can read text but cannot tie it to any). Step 2: say whether ${code}'s own name and own address are readable. Reply with JSON only: {"blocks": [{"text": "...", "client": "CODE or unknown"}], "own_name_visible": true|false, "own_address_visible": true|false}`;
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
@@ -116,9 +135,11 @@ async function checkCopy(jpeg: Uint8Array, clientId: number): Promise<string | n
   if (!r.ok) return `copy check unavailable (anthropic ${r.status})`;
   const j = await r.json();
   const text = (j?.content ?? []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("");
-  let v: { own_name_visible?: boolean; own_address_visible?: boolean; other_text?: string[] };
+  let v: { own_name_visible?: boolean; own_address_visible?: boolean; blocks?: { text?: string; client?: string }[] };
   try { v = JSON.parse((text.match(/\{[\s\S]*\}/) ?? [""])[0]); } catch { return "copy check: unreadable answer"; }
-  if (v.other_text?.length) return `copy check refused: another client is readable (${v.other_text.slice(0, 3).join("; ").slice(0, 160)})`;
+  if (!Array.isArray(v.blocks)) return "copy check: unreadable answer (no blocks)";
+  const foreign = v.blocks.filter((b) => String(b.client ?? "").trim().toUpperCase() !== code.toUpperCase());
+  if (foreign.length) return `copy check refused: another client is readable (${foreign.slice(0, 3).map((b) => `${b.client}: ${b.text}`).join("; ").slice(0, 160)})`;
   if (!v.own_name_visible || !v.own_address_visible) return "copy check refused: the client's own name or address is not visible";
   return null;
 }
@@ -229,7 +250,7 @@ Deno.serve(async (req) => {
 
       const out = await img.encodeJPEG(80);
       // the copy check: nothing is saved unless Claude confirms only this client is readable
-      const refused = await checkCopy(out, t.client_id);
+      const refused = await checkCopy(out, t.manifest_id);
       if (refused) throw new Error(refused);
       // 🛑 The page is in the NAME. Two pages of one manifest are now two documents, and the storage
       // POST carries x-upsert:true, so a name collision would silently overwrite one page with the
