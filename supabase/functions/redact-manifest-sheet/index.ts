@@ -89,6 +89,39 @@ const dermHeaders = {
   Authorization: `Bearer ${SERVICE_KEY}`,
 };
 
+// ── THE COPY CHECK (2026-12-15, Fred: "go ahead with fixing the detector and checking each copy") ──────────────────
+// Before a copy is saved, Claude reads it: only this client's rows may be readable. On 2026-12-15 15 published copies
+// showed another client's name (row lines half a row low). Tested on those 15 and 25 known-good copies: claude-sonnet-5-5
+// at default effort caught 15 of 15 with 0 false alarms (low effort: 4 false alarms; opus: same result, dearer).
+// It FAILS CLOSED: no key, an API error or an unreadable answer = no copy, recorded in derm.redacted_manifest_errors
+// (retried with backoff), so a person sees it. Test kit: workspace scratchpad checkopts.mjs, results in the vault changelog.
+const ANTHROPIC_API_KEY = Deno.env.get("ANTHROPIC_API_KEY");
+const CHECK_MODEL = "claude-sonnet-5-5";
+async function checkCopy(jpeg: Uint8Array, clientId: number): Promise<string | null> {
+  if (!ANTHROPIC_API_KEY) return "copy check unavailable (no ANTHROPIC_API_KEY)";
+  const c = await fetch(`${SUPABASE_URL}/rest/v1/clients?id=eq.${clientId}&select=client_code,name`, { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } });
+  const cl = c.ok ? (await c.json())[0] : null;
+  if (!cl?.client_code) return `copy check: client ${clientId} not found`;
+  let bin = "";
+  for (let i = 0; i < jpeg.length; i += 0x8000) bin += String.fromCharCode(...jpeg.subarray(i, i + 0x8000));
+  const prompt = `This is one client's redacted copy of a FOG waste manifest. In section "B: Origination of Waste" it must show ONLY the facility rows of client ${cl.client_code} (${cl.name}); every other facility row must be blacked out. A row of the same client code ${cl.client_code} counts as its own. Look closely at the edges of every black box. Reply with JSON only: {"own_name_visible": true|false, "own_address_visible": true|false, "other_text": ["every readable fragment of ANOTHER facility's name, client code, GDO number or address, even half a line"]}`;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+    body: JSON.stringify({ model: CHECK_MODEL, max_tokens: 4096, messages: [{ role: "user", content: [
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: btoa(bin) } },
+      { type: "text", text: prompt },
+    ] }] }),
+  });
+  if (!r.ok) return `copy check unavailable (anthropic ${r.status})`;
+  const j = await r.json();
+  const text = (j?.content ?? []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("");
+  let v: { own_name_visible?: boolean; own_address_visible?: boolean; other_text?: string[] };
+  try { v = JSON.parse((text.match(/\{[\s\S]*\}/) ?? [""])[0]); } catch { return "copy check: unreadable answer"; }
+  if (v.other_text?.length) return `copy check refused: another client is readable (${v.other_text.slice(0, 3).join("; ").slice(0, 160)})`;
+  if (!v.own_name_visible || !v.own_address_visible) return "copy check refused: the client's own name or address is not visible";
+  return null;
+}
 async function recordError(manifestId: number, msg: string) {
   // read attempts -> backoff. A first failure is most often a passing fault (on 2026-11-04 two uploads answered 504 and,
   // with a first retry after 2 hours, two clients waited 2 hours for their copy): so the first retry is at the next
@@ -195,6 +228,9 @@ Deno.serve(async (req) => {
       if (y1 < bBot) img.drawBox(1, y1 + 2, W, bBot - y1, BLACK);
 
       const out = await img.encodeJPEG(80);
+      // the copy check: nothing is saved unless Claude confirms only this client is readable
+      const refused = await checkCopy(out, t.client_id);
+      if (refused) throw new Error(refused);
       // 🛑 The page is in the NAME. Two pages of one manifest are now two documents, and the storage
       // POST carries x-upsert:true, so a name collision would silently overwrite one page with the
       // other. Their fingerprints already differ (each folds its own image etag), but the name is
