@@ -987,3 +987,8 @@ verify_jwt = true
 # and copies it into gdo-permits. Staff only: verify_jwt = true AND hr.check_app_action as the caller (gdo_lookup, _take).
 [functions.gdo-lookup]
 verify_jwt = true
+
+# remove-from-photo: Gemini removes what a person painted on a photo (Trello #284, pick R2). Stage 1: only our server
+# key may call it (isSecretKeyCaller, which needs verify_jwt = true).
+[functions.remove-from-photo]
+verify_jwt = true
