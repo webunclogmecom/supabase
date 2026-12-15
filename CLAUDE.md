@@ -149,7 +149,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - By hand, the page's lines come before the stamps: `derm.save_page_bands`, then `derm.place_stamp_in_row`.
 - Never drop the test in `derm.fn_blackout_targets` and `derm.v_blackout_blocked_sheets` that a client's part holds only its own rows: the copy would show another client. Send `second_look` only after the person clicks "Save these bands anyway?".
 - A sheet with no scan is skipped with a reason through `derm.set_sheet_skipped`, never completed.
-- Sheets we printed are measured and completed by `generated-sheet-finisher` every 10 minutes. What stops one: `blocker` in `derm.v_generated_complete_backlog`. Never widen `derm.fn_generated_match_tolerances` to let a page pass.
+- Sheets we printed are measured by `generated-sheet-finisher` every 10 minutes. Since 2026-12-15 no sheet is completed automatically (`app_config` `generated_sheet_auto_complete` = false, read by all three completion paths): a person marks it completed. Keep it off until the line detector is fixed. What stops one: `blocker` in `derm.v_generated_complete_backlog`. Never widen `derm.fn_generated_match_tolerances` to let a page pass.
 - No stamp on a page that has no scan: `derm.fn_sheet_image_position` answers NULL on purpose. Upload the page.
 - An automatic writer on a stamp sheet asks `derm.fn_person_working_on_sheet` first.
 - The order of several scans is read from the paper, never guessed.
