@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { bendOf, COLOR_HEX, knownMark, MARK_SIZE, type Annotation, type SignName } from "@/lib/access-pdf-types";
+import { bendOf, COLOR_HEX, knownMark, markScale, signNumbers, type Annotation, type SignName } from "@/lib/access-pdf-types";
 
 /**
  * Image at its natural aspect ratio (object-contain, never cropped) with the
@@ -26,6 +26,7 @@ export function MarkedImage({
   const [ratio, setRatio] = useState(1); // height / width
   const W = 1000;
   const H = W * ratio;
+  const nums = signNumbers(marks);
 
   return (
     <span className={`relative inline-block max-w-full align-top ${className ?? ""}`}>
@@ -49,7 +50,7 @@ export function MarkedImage({
         >
           <MarkDefs />
           {marks.map((a, i) => (
-            <MarkShape key={knownMark(a) ? a.id : `skip-${i}`} a={a} W={W} H={H} />
+            <MarkShape key={knownMark(a) ? a.id : `skip-${i}`} a={a} W={W} H={H} n={knownMark(a) ? nums.get(a.id) : undefined} />
           ))}
         </svg>
       )}
@@ -79,8 +80,8 @@ export function MarkDefs() {
   );
 }
 
-// The five signs drawn as a picture (lucide icons, 24 x 24); the other three carry letters.
-const SIGN_LETTERS: Partial<Record<SignName, string>> = { grease_trap: "GT", manhole: "MH", cleanout: "CO" };
+// The signs drawn as a picture (lucide icons, 24 x 24); the others carry letters (Sample port and Lift station since 2026-12-15).
+const SIGN_LETTERS: Partial<Record<SignName, string>> = { grease_trap: "GT", manhole: "MH", cleanout: "CO", sample_port: "SP", lift_station: "LS" };
 const SIGN_ICON: Partial<Record<SignName, ReactNode>> = {
   truck: (
     <>
@@ -126,16 +127,28 @@ export const inkOn = (color: string) => (color === "yellow" || color === "white"
 
 /**
  * One mark, drawn in an svg whose box is W wide and H high (the photo's shape). Sizes follow the width (W / 1000), so a
- * mark made before sizes existed draws exactly as it did. A mark of a kind this code does not know draws nothing.
+ * mark made before sizes existed draws exactly as it did. A mark of a kind this code does not know draws nothing. `n` numbers a sign
+ * whose kind is on the photo more than once (signNumbers): letters read "GT 1" in a wider badge, a picture gets its number on a corner.
  */
-export function MarkShape({ a, W, H }: { a: unknown; W: number; H: number }) {
+export function MarkShape({ a, W, H, n }: { a: unknown; W: number; H: number; n?: number }) {
   if (!knownMark(a)) return null;
   const hex = COLOR_HEX[a.color] ?? COLOR_HEX.red;
-  const u = (W / 1000) * (a.kind === "rect" ? 1 : MARK_SIZE[a.size ?? "m"] ?? 1); // stroke/size unit
+  const u = (W / 1000) * markScale(a); // stroke/size unit: a box 1, else the free scale, else S, M or L
   if (a.kind === "circle" || a.kind === "sign") {
     const x = a.x * W, y = a.y * H, r = 26 * u, ink = inkOn(a.color);
     const letters = a.kind === "circle" ? String(a.number) : SIGN_LETTERS[a.sign];
     const icon = a.kind === "sign" ? SIGN_ICON[a.sign] : null;
+    if (a.kind === "sign" && n && letters != null) {
+      const label = `${letters} ${n}`, w = Math.max(2 * r, (label.length * 14 + 14) * u);
+      return (
+        <g>
+          <rect x={x - w / 2} y={y - r} width={w} height={2 * r} rx={r} fill={hex} stroke="white" strokeWidth={3 * u} />
+          <text x={x} y={y} textAnchor="middle" dominantBaseline="central" fontSize={22 * u} fontWeight="bold" fill={ink}>
+            {label}
+          </text>
+        </g>
+      );
+    }
     return (
       <g>
         <circle cx={x} cy={y} r={r} fill={hex} stroke="white" strokeWidth={3 * u} />
@@ -148,6 +161,14 @@ export function MarkShape({ a, W, H }: { a: unknown; W: number; H: number }) {
             {icon}
           </svg>
         )}
+        {a.kind === "sign" && n && letters == null ? (
+          <g>
+            <circle cx={x + r * 0.8} cy={y - r * 0.8} r={r * 0.5} fill="white" stroke={hex} strokeWidth={2.5 * u} />
+            <text x={x + r * 0.8} y={y - r * 0.8} textAnchor="middle" dominantBaseline="central" fontSize={17 * u} fontWeight="bold" fill="#18181b">
+              {n}
+            </text>
+          </g>
+        ) : null}
       </g>
     );
   }

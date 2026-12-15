@@ -1,8 +1,9 @@
 // Annotation coordinates are stored NORMALIZED (0..1) relative to photo box,
 // so they scale correctly between the editor preview and the PDF output.
 
-/** blue and green: today's Annotate tool made them; the photo tool offers red, orange, yellow, white and black. A mark keeps its colour. */
-export type AnnotationColor = "red" | "blue" | "green" | "yellow" | "orange" | "white" | "black";
+/** The photo tool offers red, orange, yellow, white and black; blue and green came from today's Annotate tool and, since 2026-12-15,
+ *  with brown, are fixed sign colours (Fred: Grease Trap and Manhole green, Cleanout blue, Lift Station brown). A mark keeps its colour. */
+export type AnnotationColor = "red" | "blue" | "green" | "yellow" | "orange" | "white" | "black" | "brown";
 
 export const COLOR_HEX: Record<AnnotationColor, string> = {
   red: "#ef4444",
@@ -12,14 +13,27 @@ export const COLOR_HEX: Record<AnnotationColor, string> = {
   orange: "#f97316",
   white: "#ffffff",
   black: "#18181b",
+  brown: "#92400e",
 };
 
 /** A mark's size (pick N): s, m or l; absent = m, so every mark made before is m. */
 export type MarkSize = "s" | "m" | "l";
 export const MARK_SIZE: Record<MarkSize, number> = { s: 0.7, m: 1, l: 1.45 };
 
-/** The eight signs of the photo tool (its ninth, a numbered point, is a "circle"). */
-export const SIGN_NAMES = ["grease_trap", "manhole", "cleanout", "truck", "key", "gate", "danger", "no_entry"] as const;
+/** Fred, 2026-12-15: "make the icons be resizeable not just with the S|M|L sizes": a sign or a numbered point may carry `scale`, a
+ *  factor of the m size from SCALE_MIN to SCALE_MAX, set by dragging its corner; it wins over `size`. A box from today's tool keeps 1. */
+export const SCALE_MIN = 0.5;
+export const SCALE_MAX = 3;
+export function markScale(m: { kind: string; size?: MarkSize; scale?: number }): number {
+  if (m.kind === "rect") return 1;
+  if (typeof m.scale === "number" && Number.isFinite(m.scale)) return Math.min(SCALE_MAX, Math.max(SCALE_MIN, m.scale));
+  return MARK_SIZE[m.size ?? "m"] ?? 1;
+}
+
+/** The signs a mark may name (a numbered point is a "circle"). Fred, 2026-12-15: "change Gate name for Sample Port, and Key for
+ *  Lift Station": sample_port and lift_station join; key and gate stay so the marks saved with them still draw (the tool no
+ *  longer offers them). public.fn_page_content_problem accepts the same list. */
+export const SIGN_NAMES = ["grease_trap", "manhole", "cleanout", "sample_port", "lift_station", "truck", "danger", "no_entry", "key", "gate"] as const;
 export type SignName = (typeof SIGN_NAMES)[number];
 
 export type CircleAnn = {
@@ -30,6 +44,8 @@ export type CircleAnn = {
   number: number;
   color: AnnotationColor;
   size?: MarkSize;
+  /** a free size, a factor of m (markScale) */
+  scale?: number;
 };
 
 /** cx, cy: the bend point the curve passes through (both or neither); absent = a straight arrow. */
@@ -64,6 +80,8 @@ export type SignAnn = {
   y: number;
   color: AnnotationColor;
   size?: MarkSize;
+  /** a free size, a factor of m (markScale) */
+  scale?: number;
 };
 
 // Hollow outlined circle (no number, transparent middle) drawn from a bounding box.
@@ -102,6 +120,16 @@ export function knownMark(a: unknown): a is Annotation {
   if (m.kind === "arrow") return n("x1", "y1", "x2", "y2");
   if (m.kind === "ring" || m.kind === "rect") return n("x", "y", "w", "h");
   return false;
+}
+
+/** Signs of one kind on one photo are numbered when there are two or more (Fred, 2026-12-15: "like (GT 1) (GT 2)"), in the
+ *  order they were put on the photo. The number of each such sign, by its id; a sign alone of its kind has none. */
+export function signNumbers(marks: readonly unknown[]): Map<string, number> {
+  const byKind = new Map<string, string[]>();
+  for (const m of marks) if (knownMark(m) && m.kind === "sign") byKind.set(m.sign, [...(byKind.get(m.sign) ?? []), m.id]);
+  const out = new Map<string, number>();
+  for (const ids of byKind.values()) if (ids.length > 1) ids.forEach((id, i) => out.set(id, i + 1));
+  return out;
 }
 
 /** An arrow's bend point, or null for a straight arrow. */

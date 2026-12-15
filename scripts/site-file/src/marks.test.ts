@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MarkedImage } from "@/components/MarkedImage";
-import { knownMark, rotateAnnotations, SIGN_NAMES, type Annotation } from "@/lib/access-pdf-types";
+import { knownMark, rotateAnnotations, signNumbers, SIGN_NAMES, type Annotation } from "@/lib/access-pdf-types";
 
 // The drawing of marks (pick N, build order step a): the new kinds are drawn, a kind this code does not know is skipped,
 // and a quarter turn of the photo turns the bend point of an arrow too.
@@ -25,12 +25,12 @@ describe("marks on a photo", () => {
     expect(html).toContain('font-size="22" font-weight="bold" fill="#eab308">Lid</text>');
   });
 
-  test("the eight signs draw: three with letters, five with a picture", () => {
+  test("the ten signs draw: five with letters, five with a picture (Key and Gate only for marks saved before 2026-12-15)", () => {
     const signs = SIGN_NAMES.map((sign, i) => ({ id: "s" + i, kind: "sign", sign, x: 0.5, y: 0.5, color: "red" }));
     const html = draw(signs);
-    for (const t of [">GT<", ">MH<", ">CO<"]) expect(html).toContain(t);
+    for (const t of [">GT<", ">MH<", ">CO<", ">SP<", ">LS<"]) expect(html).toContain(t);
     expect(html.match(/viewBox="0 0 24 24"/g)?.length).toBe(5);
-    expect(html.match(/r="26" fill="#ef4444"/g)?.length).toBe(8);
+    expect(html.match(/r="26" fill="#ef4444"/g)?.length).toBe(10);
   });
 
   test("a bent arrow is a curve through its bend point; a size scales the mark", () => {
@@ -49,6 +49,27 @@ describe("marks on a photo", () => {
     expect(html.match(/<circle /g)?.length).toBe(1);
     expect(knownMark(OLD[3])).toBe(true);
     expect(knownMark({ id: "a", kind: "arrow", x1: 0, y1: 0, x2: "1", y2: 0, color: "red" })).toBe(false);
+  });
+
+  test("Sample port and Lift station carry letters; a kind on the photo twice is numbered, a kind alone is not (Fred, 2026-12-15)", () => {
+    const s = (id: string, sign: string, x: number) => ({ id, kind: "sign", sign, x, y: 0.5, color: "red" });
+    const html = draw([s("a", "grease_trap", 0.2), s("b", "grease_trap", 0.4), s("c", "sample_port", 0.6), s("d", "truck", 0.8), s("e", "truck", 0.9), s("f", "lift_station", 0.1)]);
+    for (const t of [">GT 1<", ">GT 2<", ">SP<", ">LS<", ">1<", ">2<"]) expect(html).toContain(t);
+    expect(html).not.toContain(">SP 1<");
+    expect(html.match(/<rect /g)?.length).toBe(2); // the two numbered GT badges
+    // marks saved with Key and Gate keep drawing; they number among themselves only
+    expect(signNumbers([s("a", "gate", 0.1), s("b", "gate", 0.2), s("k", "key", 0.3)])).toEqual(new Map([["a", 1], ["b", 2]]));
+    expect(SIGN_NAMES).toContain("sample_port");
+    expect(SIGN_NAMES).toContain("lift_station");
+  });
+
+  test("a sign or point drawn at its free scale (0.5 to 3, over S M L), and brown is drawn (Fred, 2026-12-15)", () => {
+    const sg = (scale: number | undefined, size?: string) => ({ id: "s", kind: "sign", sign: "lift_station", x: 0.5, y: 0.5, color: "brown", size, scale });
+    expect(draw([sg(2)])).toContain('r="52" fill="#92400e"');
+    expect(draw([sg(9)])).toContain('r="78"');
+    expect(draw([sg(0.1)])).toContain('r="13"');
+    expect(draw([sg(2, "s")])).toContain('r="52"');
+    expect(draw([sg(undefined, "l")])).toContain('r="37.69');
   });
 
   test("a quarter turn moves every point, the bend point included; an unknown kind is kept as it is", () => {
