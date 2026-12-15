@@ -29,13 +29,17 @@ import { isSecretKeyCaller } from "../_shared/service-caller.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const CHANNEL = Deno.env.get("ADMIN_REVIEW_REMINDER_CHANNEL_ID") ?? "C0BJYHQKZM1"; // #apps-notifications
-const ADMIN = "https://admin.unclogme.app";
+// Admin Review in the Ops Portal (2026-12-14, Trello #283; the move plan of 2026-11-09 said "with the publish"): a visit is
+// ADMIN/visit/<id>. The old host admin.unclogme.app gets bug fixes only.
+const ADMIN = "https://ops.unclogme.app/review";
 const MAX_LINES = 40;
 const SOURCE = "admin_review_reminder";
+const LATE_DAYS = 3; // a visit that could be sent this many days ago or more gets the warning sign (Fred, #283)
 
 type CityVisit = {
   visit_id: number; client_code: string | null; client_name: string | null; city: string | null; area?: string | null;
   visit_date: string; driver: string | null; photos_total: number; photos_sorted: number;
+  could_go_at?: string | null; // when its manifest was in and its photos sorted (fn_admin_review_pending, 2026-12-14_1945)
 };
 type Pending = { city: CityVisit[]; photos: { count: number; last_7_days: number; oldest: string | null } };
 type Outcome = { code: number; reply: Record<string, unknown>; log: Record<string, unknown> };
@@ -67,9 +71,17 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 // one count line "N city emails not sent yet:", then one heading per AREA from the database
 // (public.fn_admin_review_pending: "Broward" for every Broward client, else the city, e.g. Surfside), in the
 // database's order (Broward first). The visits under a heading keep the date order.
-const TAGS = "<@U0AL9JZ4V7C> <@U0BKM57UPSS>"; // Diego, Serena
+// 2026-12-14 (Trello #283, Yan in the huddle of Dec 10: "you say Diego do that and FYI Serena"; Fred picked S1 with S3's
+// warning sign, "without tagging Yan"): @Diego alone leads, with what to do; "FYI @Serena" closes the list; each line says
+// how long ago the visit was; a visit that could be sent LATE_DAYS ago or more starts with the warning sign and says when.
+const DIEGO = "<@U0AL9JZ4V7C>", SERENA = "<@U0BKM57UPSS>";
 const sorted = (v: CityVisit) => v.photos_total > 0 && v.photos_sorted >= v.photos_total;
 const areaOf = (v: CityVisit) => (v.area ?? v.city ?? "").trim() || "No city";
+// Eastern calendar days: the post's day against a visit date (YYYY-MM-DD) or an instant
+const etDate = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+const daysFrom = (ymd: string, today: string) =>
+  Math.round((Date.parse(today + "T12:00:00Z") - Date.parse(ymd + "T12:00:00Z")) / 86400000);
+const ago = (n: number) => (n <= 0 ? "today" : n === 1 ? "yesterday" : `${n} days ago`);
 
 // `text` = this line, then the whole message: Viktor reads only `text`. The first line is the phone notification.
 function buildSummary(ready: number, photos: number, test = false): string {
@@ -80,10 +92,12 @@ function buildSummary(ready: number, photos: number, test = false): string {
 }
 
 function buildMessage(ready: CityVisit[], p: Pending, test = false): string {
-  const lead = test ? "[TEST] " : `${TAGS} `;
+  const lead = test ? "[TEST] " : `${DIEGO} `;
+  const fyi = test ? [] : ["", `FYI ${SERENA}`]; // never a tag on a [TEST] post
+  const today = etDate(new Date());
   const out: string[] = [];
   if (ready.length) {
-    out.push(`🏙 ${lead}*${plural(ready.length, "city email", "city emails")} not sent yet:*`);
+    out.push(`🏙 ${lead}*${plural(ready.length, "city email", "city emails")} not sent yet.* Open each one and press Send email to City:`);
     // the areas in the database's order (p.city), each with its ready visits in date order
     const areas = [...new Set(p.city.map(areaOf))].filter((a) => ready.some((v) => areaOf(v) === a));
     let shown = 0;
@@ -93,16 +107,22 @@ function buildMessage(ready: CityVisit[], p: Pending, test = false): string {
       for (const v of ready.filter((x) => areaOf(x) === area)) {
         if (shown >= MAX_LINES) break;
         const who = `${(v.client_code ?? "").trim()} ${(v.client_name ?? "").trim()}`.trim();
-        out.push(`• <${ADMIN}/review/${v.visit_id}|${esc(who)}> · ${day(v.visit_date)} · ${esc(v.driver ?? "driver not recorded")}`);
+        // no could_go_at (an older list) = no date: never the sign
+        const waited = v.could_go_at ? daysFrom(etDate(new Date(v.could_go_at)), today) : null;
+        const late = waited !== null && waited >= LATE_DAYS;
+        out.push(`${late ? "⚠️" : "•"} <${ADMIN}/visit/${v.visit_id}|${esc(who)}> · ${day(v.visit_date)}, ${ago(daysFrom(v.visit_date, today))}` +
+          ` · ${esc(v.driver ?? "driver not recorded")}` + (late ? ` · *could go ${waited} days ago*` : ""));
         shown++;
       }
     }
     if (ready.length > shown) out.push(`…and ${ready.length - shown} more in <${ADMIN}|Admin Review>.`);
+    out.push(...fyi);
   }
   if (p.photos.count) {
     if (out.length) out.push("");
     out.push(`🖼 ${out.length ? "" : lead}*Photos not sorted: ${plural(p.photos.count, "visit", "visits")}* · ${p.photos.last_7_days} from the last 7 days` +
       (p.photos.oldest ? ` · oldest ${day(p.photos.oldest)}` : ""));
+    if (!ready.length) out.push(...fyi);
   }
   return out.join("\n");
 }

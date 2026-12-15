@@ -9,6 +9,11 @@
 // Since 2026-10-12 (audit): every run that is not a dry run writes ONE public.sync_log row (stubbed here), also when
 // nothing is waiting and when the function throws; a [TEST] run logs as admin_review_reminder_test; a failed insert
 // never fails the post. The post itself is unchanged.
+// Since 2026-12-14 (Trello #283; Yan: "you say Diego do that and FYI Serena"; Fred: S1 with S3's warning sign, "without
+// tagging Yan"): @Diego alone leads with what to do, "FYI @Serena" closes the list (never on a test), each line says how long
+// ago the visit was ("N days ago", Eastern days), a visit whose could_go_at is 3 days ago or more starts with the warning sign
+// and says "could go N days ago", and the links open Admin Review in the Ops Portal (ops.unclogme.app/review/visit/<id>).
+// The fixture dates are relative to today, so the day counts are fixed.
 // The fixture rows are fictional (9001, 9002, ...) or real visits that are valid city rows; the 2026-10-12 audit
 // replaced 283-PIK visit 8575, an unclog visit that is not a city email, which this file used to list as input.
 import fs from 'node:fs';
@@ -22,6 +27,12 @@ assert.ok(src.includes(IMPORT), 'the function imports the shared helpers');
 const js = edgeVmSource(src);
 const jwt = (role) => 'h.' + Buffer.from(JSON.stringify({ role })).toString('base64') + '.s';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const etDate = (d) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const TODAY = etDate(new Date());
+const dAgo = (n) => { const t = new Date(TODAY + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - n); return t.toISOString().slice(0, 10); };
+const lbl = (ymd) => new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const at11 = (ymd) => ymd + 'T16:00:00Z'; // 11 AM or noon in New York: its Eastern date is ymd
+const P = 'https://ops.unclogme.app/review';
 
 // rpc: 'THROW' (network error), 'NOTJSON' (a body that is not JSON), or the object returned; slack: 'THROW' or the reply
 async function run(pending, { body = {}, rawBody, role = 'service_role', slack = { ok: true, ts: '1.2' }, scopes = 'chat:write,chat:write.customize', syncLog = 'ok', delay = 0, env = { SLACK_BOT_TOKEN: 'xoxb' } } = {}) {
@@ -59,7 +70,7 @@ async function run(pending, { body = {}, rawBody, role = 'service_role', slack =
 }
 const body = (p) => p.blocks.filter((b) => b.type === 'section').map((b) => b.text.text).join('\n');
 // area = what public.fn_admin_review_pending returns since 2026-10-29_1500: 'Broward' for a Broward client, else the city
-const v = (id, city, o = {}) => ({ visit_id: id, client_code: '103-BWC', client_name: 'Barrel Wine & Cheese', city, area: city === 'Hallandale Beach' ? 'Broward' : city, visit_date: '2026-09-15', driver: 'Michael Escobar', photos_total: 13, photos_sorted: 13, ...o });
+const v = (id, city, o = {}) => ({ visit_id: id, client_code: '103-BWC', client_name: 'Barrel Wine & Cheese', city, area: city === 'Hallandale Beach' ? 'Broward' : city, visit_date: dAgo(30), driver: 'Michael Escobar', photos_total: 13, photos_sorted: 13, ...o });
 const photos = (count, last, oldest) => ({ count, last_7_days: last, oldest });
 
 // nothing waiting: no post
@@ -71,8 +82,8 @@ assert.strictEqual(none.body.posted, false);
 // (Diego and Fred, 2026-10-29: keep Surfside, label the groups)
 const real = await run({ city: [
   v(6275, 'Hallandale Beach'),
-  v(9002, 'Hallandale Beach', { client_code: '998-UNS', client_name: 'Unsorted Fixture', visit_date: '2026-09-26', driver: 'Fixture Driver', photos_total: 4, photos_sorted: 0 }),
-  v(8133, 'Surfside', { client_code: '306-16', client_name: '16 Handles', visit_date: '2026-09-18' }),
+  v(9002, 'Hallandale Beach', { client_code: '998-UNS', client_name: 'Unsorted Fixture', visit_date: dAgo(19), driver: 'Fixture Driver', photos_total: 4, photos_sorted: 0 }),
+  v(8133, 'Surfside', { client_code: '306-16', client_name: '16 Handles', visit_date: dAgo(27) }),
   v(9001, 'Surfside', { client_code: '999-NP', client_name: 'No Photos', photos_total: 0, photos_sorted: 0, driver: null }),
 ], photos: photos(138, 18, '2026-07-01') });
 assert.strictEqual(real.posts.length, 1);
@@ -83,12 +94,14 @@ assert.ok(p0.text.startsWith('📸 Admin Review: 2 visits with photos sorted sti
 assert.ok(p0.text.endsWith(body(p0)), 'text carries the whole list (Viktor reads only text)');
 const b = body(p0);
 assert.strictEqual(b, [
-  '🏙 <@U0AL9JZ4V7C> <@U0BKM57UPSS> *2 city emails not sent yet:*',
+  '🏙 <@U0AL9JZ4V7C> *2 city emails not sent yet.* Open each one and press Send email to City:',
   '*Broward:*',
-  '• <https://admin.unclogme.app/review/6275|103-BWC Barrel Wine &amp; Cheese> · Sep 15 · Michael Escobar',
+  `• <${P}/visit/6275|103-BWC Barrel Wine &amp; Cheese> · ${lbl(dAgo(30))}, 30 days ago · Michael Escobar`,
   '',
   '*Surfside:*',
-  '• <https://admin.unclogme.app/review/8133|306-16 16 Handles> · Sep 18 · Michael Escobar',
+  `• <${P}/visit/8133|306-16 16 Handles> · ${lbl(dAgo(27))}, 27 days ago · Michael Escobar`,
+  '',
+  'FYI <@U0BKM57UPSS>',
   '',
   '🖼 *Photos not sorted: 138 visits* · 18 from the last 7 days · oldest Jul 1',
 ].join('\n'), b);
@@ -96,18 +109,20 @@ assert.ok(!/9002|9001|Hallandale|✅|❌/.test(b + p0.text), 'unsorted and photo
 
 // the headings follow the database's order, the visits under one keep the date order; no area -> the city
 const grouped = await run({ city: [
-  v(11, 'Surfside', { visit_date: '2026-09-20' }), v(12, 'Surfside', { visit_date: '2026-09-10' }), v(13, 'Hallandale Beach'),
+  v(11, 'Surfside', { visit_date: dAgo(25) }), v(12, 'Surfside', { visit_date: dAgo(35) }), v(13, 'Hallandale Beach'),
   v(14, 'Miami Beach', { area: undefined }),
 ], photos: photos(0, 0, null) });
 const ob = body(grouped.posts[0]);
-assert.ok(ob.startsWith('🏙 <@U0AL9JZ4V7C> <@U0BKM57UPSS> *4 city emails not sent yet:*\n*Surfside:*\n• <https://admin.unclogme.app/review/12|'), ob);
-assert.ok(ob.indexOf('review/12|') < ob.indexOf('review/11|') && ob.indexOf('review/11|') < ob.indexOf('*Broward:*')
+assert.ok(ob.startsWith(`🏙 <@U0AL9JZ4V7C> *4 city emails not sent yet.* Open each one and press Send email to City:\n*Surfside:*\n• <${P}/visit/12|`), ob);
+assert.ok(ob.indexOf('visit/12|') < ob.indexOf('visit/11|') && ob.indexOf('visit/11|') < ob.indexOf('*Broward:*')
   && ob.indexOf('*Broward:*') < ob.indexOf('*Miami Beach:*'), ob);
 assert.ok(!/⏳|manifest/i.test(b + p0.text), 'no line about manifests: the post is unchanged by the 2026-10-12 audit');
 assert.ok(!/\u2014/.test(b + p0.text), 'no em dash');
 assert.strictEqual((b.match(/<@/g) || []).length, 2, 'Diego and Serena tagged once');
+assert.ok(b.startsWith('🏙 <@U0AL9JZ4V7C> *') && b.includes('\nFYI <@U0BKM57UPSS>\n'), 'Diego leads, Serena is FYI (Yan, 2026-12-10)');
 assert.strictEqual(p0.blocks.at(-1).type, 'context');
-assert.ok(p0.blocks.at(-1).elements[0].text.includes('<https://admin.unclogme.app|Open Admin Review>'));
+assert.ok(p0.blocks.at(-1).elements[0].text.includes(`<${P}|Open Admin Review>`));
+assert.ok(!/admin\.unclogme\.app/.test(JSON.stringify(p0)), 'no link to the old host');
 assert.strictEqual(p0.username, 'Admin Review');
 assert.ok(p0.icon_url.endsWith('/_brand/favicons/admin-review/icon-512.png'), p0.icon_url);
 assert.strictEqual(p0.unfurl_links, false);
@@ -125,7 +140,8 @@ assert.strictEqual(unsortedOnly.posts.length, 0, 'only unsorted city visits must
 // only one part waiting: the other is left out, and the tags move to the first line
 const onlyPhotos = await run({ city: [], photos: photos(1, 1, '2026-10-06') });
 assert.ok(onlyPhotos.posts[0].text.startsWith('📸 Admin Review: 1 visit has photos not sorted\n'), onlyPhotos.posts[0].text);
-assert.ok(body(onlyPhotos.posts[0]).startsWith('🖼 <@U0AL9JZ4V7C> <@U0BKM57UPSS> *Photos not sorted: 1 visit*'), body(onlyPhotos.posts[0]));
+assert.ok(body(onlyPhotos.posts[0]).startsWith('🖼 <@U0AL9JZ4V7C> *Photos not sorted: 1 visit*'), body(onlyPhotos.posts[0]));
+assert.ok(body(onlyPhotos.posts[0]).endsWith('\n\nFYI <@U0BKM57UPSS>'), body(onlyPhotos.posts[0]));
 assert.ok(!body(onlyPhotos.posts[0]).includes('Broward'));
 const onlyCity = await run({ city: [v(1, 'Surfside')], photos: photos(0, 0, null) });
 assert.ok(onlyCity.posts[0].text.startsWith('📸 Admin Review: 1 visit with photos sorted still needs a city email\n'), onlyCity.posts[0].text);
@@ -135,21 +151,46 @@ assert.ok(!body(onlyCity.posts[0]).includes('Photos not sorted'));
 const many = await run({ city: Array.from({ length: 45 }, (_, i) => v(1000 + i, i < 20 ? 'Hallandale Beach' : 'Surfside')), photos: photos(5, 1, '2026-09-01') });
 const mb = body(many.posts[0]);
 assert.strictEqual((mb.match(/^• /gm) || []).length, 40);
-assert.ok(mb.includes('…and 5 more in <https://admin.unclogme.app|Admin Review>.'));
-assert.ok(mb.includes('*45 city emails not sent yet:*') && mb.includes('*Broward:*') && mb.includes('*Surfside:*'), mb);
+assert.ok(mb.includes(`…and 5 more in <${P}|Admin Review>.\n\nFYI <@U0BKM57UPSS>`), mb);
+assert.ok(mb.includes('*45 city emails not sent yet.*') && mb.includes('*Broward:*') && mb.includes('*Surfside:*'), mb);
 for (const blk of many.posts[0].blocks) if (blk.type === 'section') assert.ok(blk.text.text.length <= 3000);
 
 // dry run: the text, no post; test: [TEST] on both lines and nobody tagged
 const dry = await run({ city: [v(1, 'Surfside')], photos: photos(0, 0, null) }, { body: { dry_run: true } });
 assert.strictEqual(dry.posts.length, 0);
-assert.ok(dry.body.message.includes('review/1|'));
+assert.ok(dry.body.message.includes('/review/visit/1|'));
 const tst = await run({ city: [v(1, 'Surfside')], photos: photos(3, 0, '2026-09-01') }, { body: { test: true } });
 assert.ok(tst.posts[0].text.startsWith('📸 [TEST] Admin Review:'), tst.posts[0].text);
-assert.ok(body(tst.posts[0]).startsWith('🏙 [TEST] *1 city email not sent yet:*\n*Surfside:*'), body(tst.posts[0]));
+assert.ok(body(tst.posts[0]).startsWith('🏙 [TEST] *1 city email not sent yet.* Open each one and press Send email to City:\n*Surfside:*'), body(tst.posts[0]));
+assert.ok(!/FYI/.test(body(tst.posts[0])), 'no FYI line on a [TEST] post');
 assert.ok(!/<@/.test(tst.posts[0].text + body(tst.posts[0])), 'a [TEST] post tags nobody');
 const tstPhotos = await run({ city: [], photos: photos(3, 0, '2026-09-01') }, { body: { test: true } });
 assert.ok(body(tstPhotos.posts[0]).startsWith('🖼 [TEST] *Photos'), body(tstPhotos.posts[0]));
 assert.ok(!/TEST/.test(p0.text + b), 'a normal post carries no TEST mark');
+
+// #283: the warning sign. could_go_at 3 days ago or more = the sign and "could go N days ago"; less, or no date = the bullet.
+// Yannick is never tagged (Fred: "without tagging Yan"). "today" and "yesterday" for the last two days.
+const late = await run({ city: [
+  v(21, 'Surfside', { visit_date: dAgo(8), could_go_at: at11(dAgo(6)) }),
+  v(22, 'Surfside', { visit_date: dAgo(5), could_go_at: at11(dAgo(1)) }),
+  v(23, 'Surfside', { visit_date: dAgo(4), could_go_at: null }),
+  v(24, 'Surfside', { visit_date: dAgo(3), could_go_at: at11(dAgo(3)) }),
+  v(26, 'Surfside', { visit_date: dAgo(1), could_go_at: at11(dAgo(1)) }),
+  v(25, 'Surfside', { visit_date: TODAY, could_go_at: at11(TODAY) }),
+], photos: photos(0, 0, null) });
+const lt = body(late.posts[0]).split('\n');
+const who = '103-BWC Barrel Wine &amp; Cheese';
+assert.deepStrictEqual(lt.slice(1, 8), [
+  '*Surfside:*',
+  `⚠️ <${P}/visit/21|${who}> · ${lbl(dAgo(8))}, 8 days ago · Michael Escobar · *could go 6 days ago*`,
+  `• <${P}/visit/22|${who}> · ${lbl(dAgo(5))}, 5 days ago · Michael Escobar`,
+  `• <${P}/visit/23|${who}> · ${lbl(dAgo(4))}, 4 days ago · Michael Escobar`,
+  `⚠️ <${P}/visit/24|${who}> · ${lbl(dAgo(3))}, 3 days ago · Michael Escobar · *could go 3 days ago*`,
+  `• <${P}/visit/26|${who}> · ${lbl(dAgo(1))}, yesterday · Michael Escobar`,
+  `• <${P}/visit/25|${who}> · ${lbl(TODAY)}, today · Michael Escobar`,
+], lt.join('\n'));
+assert.ok(!/U0AL2N6NMBM|Yannick|Yan\b/.test(late.posts[0].text + JSON.stringify(late.posts[0].blocks)), 'Yannick is never tagged');
+assert.strictEqual((late.posts[0].text.match(/<@/g) || []).length, 2, 'only Diego and Serena, once each');
 
 // refusals: Slack says no -> 502; not service_role -> 403, nothing posted; a broken read -> 500, nothing posted
 const refused = await run({ city: [v(1, 'Surfside')], photos: photos(0, 0, null) }, { slack: { ok: false, error: 'not_in_channel' } });
@@ -186,7 +227,7 @@ assert.ok(Math.abs((Date.parse(ls.finished_at) - Date.parse(ls.started_at)) / 10
 // every waiting visit is recorded, in the post's order, not only the 40 shown
 assert.strictEqual(one(many).row.details.visit_ids.length, 45, 'all 45 ids, not the 40 shown');
 assert.deepStrictEqual(one(many).row.details.visit_ids, Array.from({ length: 45 }, (_, i) => 1000 + i));
-const order = await run({ city: [v(5, 'Surfside', { visit_date: '2026-09-20' }), v(9, 'Surfside', { visit_date: '2026-09-16' })], photos: photos(0, 0, null) });
+const order = await run({ city: [v(5, 'Surfside', { visit_date: dAgo(25) }), v(9, 'Surfside', { visit_date: dAgo(29) })], photos: photos(0, 0, null) });
 assert.deepStrictEqual(one(order).row.details.visit_ids, [9, 5], 'ids follow the post (oldest first), not the id order');
 
 const ln = one(none);
