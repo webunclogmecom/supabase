@@ -29,9 +29,9 @@ import { isSecretKeyCaller } from "../_shared/service-caller.ts";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const CHANNEL = Deno.env.get("ADMIN_REVIEW_REMINDER_CHANNEL_ID") ?? "C0BJYHQKZM1"; // #apps-notifications
-// Admin Review in the Ops Portal (2026-12-14, Trello #283; the move plan of 2026-11-09 said "with the publish"): a visit is
-// ADMIN/visit/<id>. The old host admin.unclogme.app gets bug fixes only.
-const ADMIN = "https://ops.unclogme.app/review";
+// The OLD host, where Diego, Serena and Yannick work (2026-12-14, Trello #283: every review saved in the 21 days before came from
+// it; Fred: "Old address", until the move to the Ops Portal ends). The portal path would be https://ops.unclogme.app/review/visit/<id>.
+const ADMIN = "https://admin.unclogme.app";
 const MAX_LINES = 40;
 const SOURCE = "admin_review_reminder";
 const LATE_DAYS = 3; // a visit that could be sent this many days ago or more gets the warning sign (Fred, #283)
@@ -110,7 +110,7 @@ function buildMessage(ready: CityVisit[], p: Pending, test = false): string {
         // no could_go_at (an older list) = no date: never the sign
         const waited = v.could_go_at ? daysFrom(etDate(new Date(v.could_go_at)), today) : null;
         const late = waited !== null && waited >= LATE_DAYS;
-        out.push(`${late ? "⚠️" : "•"} <${ADMIN}/visit/${v.visit_id}|${esc(who)}> · ${day(v.visit_date)}, ${ago(daysFrom(v.visit_date, today))}` +
+        out.push(`${late ? "⚠️" : "•"} <${ADMIN}/review/${v.visit_id}|${esc(who)}> · ${day(v.visit_date)}, ${ago(daysFrom(v.visit_date, today))}` +
           ` · ${esc(v.driver ?? "driver not recorded")}` + (late ? ` · *could go ${waited} days ago*` : ""));
         shown++;
       }

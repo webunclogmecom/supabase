@@ -12,7 +12,7 @@
 // Since 2026-12-14 (Trello #283; Yan: "you say Diego do that and FYI Serena"; Fred: S1 with S3's warning sign, "without
 // tagging Yan"): @Diego alone leads with what to do, "FYI @Serena" closes the list (never on a test), each line says how long
 // ago the visit was ("N days ago", Eastern days), a visit whose could_go_at is 3 days ago or more starts with the warning sign
-// and says "could go N days ago", and the links open Admin Review in the Ops Portal (ops.unclogme.app/review/visit/<id>).
+// and says "could go N days ago". The links stay on the old host admin.unclogme.app (Fred, 2026-12-14: "Old address", the office works there).
 // The fixture dates are relative to today, so the day counts are fixed.
 // The fixture rows are fictional (9001, 9002, ...) or real visits that are valid city rows; the 2026-10-12 audit
 // replaced 283-PIK visit 8575, an unclog visit that is not a city email, which this file used to list as input.
@@ -32,7 +32,7 @@ const TODAY = etDate(new Date());
 const dAgo = (n) => { const t = new Date(TODAY + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - n); return t.toISOString().slice(0, 10); };
 const lbl = (ymd) => new Date(ymd + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const at11 = (ymd) => ymd + 'T16:00:00Z'; // 11 AM or noon in New York: its Eastern date is ymd
-const P = 'https://ops.unclogme.app/review';
+const P = 'https://admin.unclogme.app'; // the old host until the move ends (Fred, 2026-12-14)
 
 // rpc: 'THROW' (network error), 'NOTJSON' (a body that is not JSON), or the object returned; slack: 'THROW' or the reply
 async function run(pending, { body = {}, rawBody, role = 'service_role', slack = { ok: true, ts: '1.2' }, scopes = 'chat:write,chat:write.customize', syncLog = 'ok', delay = 0, env = { SLACK_BOT_TOKEN: 'xoxb' } } = {}) {
@@ -96,10 +96,10 @@ const b = body(p0);
 assert.strictEqual(b, [
   '🏙 <@U0AL9JZ4V7C> *2 city emails not sent yet.* Open each one and press Send email to City:',
   '*Broward:*',
-  `• <${P}/visit/6275|103-BWC Barrel Wine &amp; Cheese> · ${lbl(dAgo(30))}, 30 days ago · Michael Escobar`,
+  `• <${P}/review/6275|103-BWC Barrel Wine &amp; Cheese> · ${lbl(dAgo(30))}, 30 days ago · Michael Escobar`,
   '',
   '*Surfside:*',
-  `• <${P}/visit/8133|306-16 16 Handles> · ${lbl(dAgo(27))}, 27 days ago · Michael Escobar`,
+  `• <${P}/review/8133|306-16 16 Handles> · ${lbl(dAgo(27))}, 27 days ago · Michael Escobar`,
   '',
   'FYI <@U0BKM57UPSS>',
   '',
@@ -113,8 +113,8 @@ const grouped = await run({ city: [
   v(14, 'Miami Beach', { area: undefined }),
 ], photos: photos(0, 0, null) });
 const ob = body(grouped.posts[0]);
-assert.ok(ob.startsWith(`🏙 <@U0AL9JZ4V7C> *4 city emails not sent yet.* Open each one and press Send email to City:\n*Surfside:*\n• <${P}/visit/12|`), ob);
-assert.ok(ob.indexOf('visit/12|') < ob.indexOf('visit/11|') && ob.indexOf('visit/11|') < ob.indexOf('*Broward:*')
+assert.ok(ob.startsWith(`🏙 <@U0AL9JZ4V7C> *4 city emails not sent yet.* Open each one and press Send email to City:\n*Surfside:*\n• <${P}/review/12|`), ob);
+assert.ok(ob.indexOf('review/12|') < ob.indexOf('review/11|') && ob.indexOf('review/11|') < ob.indexOf('*Broward:*')
   && ob.indexOf('*Broward:*') < ob.indexOf('*Miami Beach:*'), ob);
 assert.ok(!/⏳|manifest/i.test(b + p0.text), 'no line about manifests: the post is unchanged by the 2026-10-12 audit');
 assert.ok(!/\u2014/.test(b + p0.text), 'no em dash');
@@ -122,7 +122,7 @@ assert.strictEqual((b.match(/<@/g) || []).length, 2, 'Diego and Serena tagged on
 assert.ok(b.startsWith('🏙 <@U0AL9JZ4V7C> *') && b.includes('\nFYI <@U0BKM57UPSS>\n'), 'Diego leads, Serena is FYI (Yan, 2026-12-10)');
 assert.strictEqual(p0.blocks.at(-1).type, 'context');
 assert.ok(p0.blocks.at(-1).elements[0].text.includes(`<${P}|Open Admin Review>`));
-assert.ok(!/admin\.unclogme\.app/.test(JSON.stringify(p0)), 'no link to the old host');
+assert.ok(!/ops\.unclogme\.app/.test(JSON.stringify(p0)), 'the links open the old host, where the office works, until the move ends (Fred, 2026-12-14)');
 assert.strictEqual(p0.username, 'Admin Review');
 assert.ok(p0.icon_url.endsWith('/_brand/favicons/admin-review/icon-512.png'), p0.icon_url);
 assert.strictEqual(p0.unfurl_links, false);
@@ -158,7 +158,7 @@ for (const blk of many.posts[0].blocks) if (blk.type === 'section') assert.ok(bl
 // dry run: the text, no post; test: [TEST] on both lines and nobody tagged
 const dry = await run({ city: [v(1, 'Surfside')], photos: photos(0, 0, null) }, { body: { dry_run: true } });
 assert.strictEqual(dry.posts.length, 0);
-assert.ok(dry.body.message.includes('/review/visit/1|'));
+assert.ok(dry.body.message.includes('admin.unclogme.app/review/1|'));
 const tst = await run({ city: [v(1, 'Surfside')], photos: photos(3, 0, '2026-09-01') }, { body: { test: true } });
 assert.ok(tst.posts[0].text.startsWith('📸 [TEST] Admin Review:'), tst.posts[0].text);
 assert.ok(body(tst.posts[0]).startsWith('🏙 [TEST] *1 city email not sent yet.* Open each one and press Send email to City:\n*Surfside:*'), body(tst.posts[0]));
@@ -182,12 +182,12 @@ const lt = body(late.posts[0]).split('\n');
 const who = '103-BWC Barrel Wine &amp; Cheese';
 assert.deepStrictEqual(lt.slice(1, 8), [
   '*Surfside:*',
-  `⚠️ <${P}/visit/21|${who}> · ${lbl(dAgo(8))}, 8 days ago · Michael Escobar · *could go 6 days ago*`,
-  `• <${P}/visit/22|${who}> · ${lbl(dAgo(5))}, 5 days ago · Michael Escobar`,
-  `• <${P}/visit/23|${who}> · ${lbl(dAgo(4))}, 4 days ago · Michael Escobar`,
-  `⚠️ <${P}/visit/24|${who}> · ${lbl(dAgo(3))}, 3 days ago · Michael Escobar · *could go 3 days ago*`,
-  `• <${P}/visit/26|${who}> · ${lbl(dAgo(1))}, yesterday · Michael Escobar`,
-  `• <${P}/visit/25|${who}> · ${lbl(TODAY)}, today · Michael Escobar`,
+  `⚠️ <${P}/review/21|${who}> · ${lbl(dAgo(8))}, 8 days ago · Michael Escobar · *could go 6 days ago*`,
+  `• <${P}/review/22|${who}> · ${lbl(dAgo(5))}, 5 days ago · Michael Escobar`,
+  `• <${P}/review/23|${who}> · ${lbl(dAgo(4))}, 4 days ago · Michael Escobar`,
+  `⚠️ <${P}/review/24|${who}> · ${lbl(dAgo(3))}, 3 days ago · Michael Escobar · *could go 3 days ago*`,
+  `• <${P}/review/26|${who}> · ${lbl(dAgo(1))}, yesterday · Michael Escobar`,
+  `• <${P}/review/25|${who}> · ${lbl(TODAY)}, today · Michael Escobar`,
 ], lt.join('\n'));
 assert.ok(!/U0AL2N6NMBM|Yannick|Yan\b/.test(late.posts[0].text + JSON.stringify(late.posts[0].blocks)), 'Yannick is never tagged');
 assert.strictEqual((late.posts[0].text.match(/<@/g) || []).length, 2, 'only Diego and Serena, once each');
