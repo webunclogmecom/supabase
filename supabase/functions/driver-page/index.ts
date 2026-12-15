@@ -80,6 +80,7 @@ type PagePhoto = {
   section: string
   note?: string | null
   marks?: unknown[] | null
+  edit?: Record<string, unknown> | null
   rot?: number | null
   rot_now?: number | null
   bucket: string
@@ -146,6 +147,8 @@ Deno.serve(async (req) => {
       section: p.section,
       note: p.note ?? null,
       marks: Array.isArray(p.marks) ? p.marks : [],
+      // Trello #284: turned, brighter, sharper, as kept with the page; the page draws it, the photo file is never changed
+      edit: p.edit && typeof p.edit === 'object' ? p.edit : null,
       rot: p.rot ?? 0,
       rot_now: p.rot_now ?? 0,
       url,

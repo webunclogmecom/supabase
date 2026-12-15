@@ -1,11 +1,12 @@
 // Annotation coordinates are stored NORMALIZED (0..1) relative to photo box,
 // so they scale correctly between the editor preview and the PDF output.
 
-/** The photo tool offers red, orange, yellow, white and black; blue and green came from today's Annotate tool and, since 2026-12-15,
- *  with brown, are fixed sign colours (Fred: Grease Trap and Manhole green, Cleanout blue, Lift Station brown). A mark keeps its colour. */
-export type AnnotationColor = "red" | "blue" | "green" | "yellow" | "orange" | "white" | "black" | "brown";
+/** The main colours have names; since Trello #284 (Fred, 2026-12-15: "then recent colors, and then a color picker") a mark may
+ *  also carry any colour as "#rrggbb". The signs keep their own colours. A mark keeps its colour. */
+export type ColorName = "red" | "blue" | "green" | "yellow" | "orange" | "white" | "black" | "brown" | "purple";
+export type AnnotationColor = ColorName | `#${string}`;
 
-export const COLOR_HEX: Record<AnnotationColor, string> = {
+export const COLOR_HEX: Record<ColorName, string> = {
   red: "#ef4444",
   blue: "#3b82f6",
   green: "#22c55e",
@@ -14,16 +15,21 @@ export const COLOR_HEX: Record<AnnotationColor, string> = {
   white: "#ffffff",
   black: "#18181b",
   brown: "#92400e",
+  purple: "#9333ea",
 };
+/** Any mark's colour as "#rrggbb"; a colour this code does not know reads as red, as before. */
+export const hexOf = (c: unknown): string =>
+  typeof c !== "string" ? COLOR_HEX.red : (COLOR_HEX[c as ColorName] ?? (/^#[0-9a-f]{6}$/i.test(c) ? c : COLOR_HEX.red));
 
 /** A mark's size (pick N): s, m or l; absent = m, so every mark made before is m. */
 export type MarkSize = "s" | "m" | "l";
 export const MARK_SIZE: Record<MarkSize, number> = { s: 0.7, m: 1, l: 1.45 };
 
-/** Fred, 2026-12-15: "make the icons be resizeable not just with the S|M|L sizes": a sign or a numbered point may carry `scale`, a
- *  factor of the m size from SCALE_MIN to SCALE_MAX, set by dragging its corner; it wins over `size`. A box from today's tool keeps 1. */
-export const SCALE_MIN = 0.5;
-export const SCALE_MAX = 3;
+/** A sign, a numbered point or words may carry `scale`, a factor of the m size set by dragging the corner; it wins over `size` (the S, M
+ *  and L buttons are gone since Trello #284: "start all the icon on M size, we can just resize it"). public.fn_page_content_problem
+ *  takes the same limits; the tool keeps each kind inside its own. A box from the first Annotate tool keeps 1. */
+export const SCALE_MIN = 0.25;
+export const SCALE_MAX = 4;
 export function markScale(m: { kind: string; size?: MarkSize; scale?: number }): number {
   if (m.kind === "rect") return 1;
   if (typeof m.scale === "number" && Number.isFinite(m.scale)) return Math.min(SCALE_MAX, Math.max(SCALE_MIN, m.scale));
@@ -33,8 +39,13 @@ export function markScale(m: { kind: string; size?: MarkSize; scale?: number }):
 /** The signs a mark may name (a numbered point is a "circle"). Fred, 2026-12-15: "change Gate name for Sample Port, and Key for
  *  Lift Station": sample_port and lift_station join; key and gate stay so the marks saved with them still draw (the tool no
  *  longer offers them). public.fn_page_content_problem accepts the same list. */
-export const SIGN_NAMES = ["grease_trap", "manhole", "cleanout", "sample_port", "lift_station", "truck", "danger", "no_entry", "key", "gate"] as const;
+export const SIGN_NAMES = ["lock_box", "grease_trap", "manhole", "cleanout", "sample_port", "lift_station", "truck", "danger", "no_entry", "key", "gate"] as const;
 export type SignName = (typeof SIGN_NAMES)[number];
+/** The words on a sign drawn as a box or a circle, and in the signs menu. */
+export const SIGN_LABEL: Record<SignName, string> = {
+  lock_box: "Lock Box", grease_trap: "Grease Trap", manhole: "Manhole", cleanout: "Cleanout", sample_port: "Sample Port", lift_station: "Lift Station",
+  truck: "Truck parks here", danger: "Danger", no_entry: "No entry", key: "Key", gate: "Gate",
+};
 
 export type CircleAnn = {
   id: string;
@@ -76,12 +87,19 @@ export type SignAnn = {
   id: string;
   kind: "sign";
   sign: SignName;
+  /** the sign's middle, whatever its design */
   x: number;
   y: number;
   color: AnnotationColor;
   size?: MarkSize;
   /** a free size, a factor of m (markScale) */
   scale?: number;
+  /** The second design (Trello #284): a box or a circle around the real thing, w by h, its name on the edge; absent = the icon. */
+  shape?: "box" | "round";
+  w?: number;
+  h?: number;
+  /** The 3D truck's way in degrees, 0 = its front away from you; absent = a truck icon from before Trello #284. */
+  turn?: number;
 };
 
 // Hollow outlined circle (no number, transparent middle) drawn from a bounding box.
@@ -130,6 +148,27 @@ export function signNumbers(marks: readonly unknown[]): Map<string, number> {
   const out = new Map<string, number>();
   for (const ids of byKind.values()) if (ids.length > 1) ids.forEach((id, i) => out.set(id, i + 1));
   return out;
+}
+
+const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+/** A sign drawn as a box or a circle: its size, or null for an icon (also when the size is missing). */
+export const frameOf = (m: Annotation): { shape: "box" | "round"; w: number; h: number } | null =>
+  m.kind === "sign" && (m.shape === "box" || m.shape === "round") && fin(m.w) && fin(m.h) ? { shape: m.shape, w: m.w, h: m.h } : null;
+/** The 3D truck's way, or null for anything else. */
+export const truckTurn = (m: Annotation): number | null => (m.kind === "sign" && m.sign === "truck" && fin(m.turn) ? ((m.turn % 360) + 360) % 360 : null);
+
+/** What a person changed on a photo (Trello #284, pick E2): quarter turns, brightness, contrast, colour (100 = as taken) and sharpness
+ *  (0 = as taken). Kept with the page beside the marks; the photo file itself is never changed. */
+export type PhotoEdit = { rot: number; b: number; c: number; s: number; sh: number };
+export const NO_EDIT: PhotoEdit = { rot: 0, b: 100, c: 100, s: 100, sh: 0 };
+export const EDIT_LIMITS = { b: [40, 260], c: [50, 170], s: [0, 200], sh: [0, 100] } as const;
+/** A saved edit made whole and kept inside the limits; null when it changes nothing. */
+export function readEdit(e: unknown): PhotoEdit | null {
+  if (!e || typeof e !== "object") return null;
+  const v = e as Record<string, unknown>;
+  const at = (k: "b" | "c" | "s" | "sh") => (fin(v[k]) ? Math.round(Math.min(EDIT_LIMITS[k][1], Math.max(EDIT_LIMITS[k][0], v[k] as number))) : NO_EDIT[k]);
+  const out: PhotoEdit = { rot: fin(v.rot) ? ((Math.round(v.rot) % 4) + 4) % 4 : 0, b: at("b"), c: at("c"), s: at("s"), sh: at("sh") };
+  return (Object.keys(NO_EDIT) as (keyof PhotoEdit)[]).every((k) => out[k] === NO_EDIT[k]) ? null : out;
 }
 
 /** An arrow's bend point, or null for a straight arrow. */
@@ -213,6 +252,7 @@ export type BuilderState = {
   hours: BuilderHours;
   contacts: BuilderContact[];
   annotations: Record<string, Annotation[]>; // photoId (string) -> anns
+  edits?: Record<string, PhotoEdit>; // photoId -> what was changed on the photo (Trello #284); absent = as it was taken
   selections: Record<PhotoCategory, string[]>; // ordered photo ids (strings) per category
   photoNotes: Record<string, string>; // key: `${category}:${photoId}`
   sharedNotes: string;
@@ -254,6 +294,8 @@ export function rotateAnnotations(marks: Annotation[], deg: number): Annotation[
       return { ...m, x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) };
     }
     const [x, y] = rp(m.x, m.y);
-    return { ...m, x, y };
+    if (m.kind !== "sign") return { ...m, x, y };
+    const f = frameOf(m), way = truckTurn(m);
+    return { ...m, x, y, ...(f && turns % 2 ? { w: f.h, h: f.w } : {}), ...(way != null ? { turn: (way + 90 * turns) % 360 } : {}) };
   });
 }

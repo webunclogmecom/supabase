@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { arrowPath, rotateAnnotations, type Annotation, type MapArrow, type MapPin } from "@/lib/access-pdf-types";
+import { arrowPath, rotateAnnotations, type Annotation, type MapArrow, type MapPin, type PhotoEdit } from "@/lib/access-pdf-types";
 import { formatDateET } from "@/lib/format";
 import { loadGoogleMaps } from "@/lib/google-maps";
 import { normalizePins, pinEntries, pinLabel, type MapPins } from "@/lib/site-map-pins";
 import { todayHours, watchToday } from "@/lib/today";
-import { MarkedImage } from "@/components/MarkedImage";
+import { PhotoFrame } from "@/components/MarkedImage";
 
 const TITLE_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif';
 const TEXT_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif';
@@ -19,6 +19,8 @@ export type DriverPagePhoto = {
   section: DriverPageSection;
   note: string | null;
   marks: Annotation[] | null;
+  /** turned, brighter, sharper: kept with the page, the photo itself is not changed (Trello #284) */
+  edit?: PhotoEdit | null;
   rot: number | null;
   rot_now: number | null;
   url: string;
@@ -125,7 +127,7 @@ const count = (v: unknown): number | null => {
 
 // ---------- Page ----------
 
-type Item = { id: string; title: string; url: string; thumb: string; note: string; marks: Annotation[] };
+type Item = { id: string; title: string; at: number; of: number; url: string; thumb: string; note: string; marks: Annotation[]; edit: PhotoEdit | null };
 
 export function DriverPage({
   page,
@@ -159,16 +161,19 @@ export function DriverPage({
         ...s,
         items: photos
           .filter((p) => p.section === s.key)
-          .map<Item>((p) => {
+          .map<Item>((p, i, all) => {
             const marks = p.marks ?? [];
             const diff = (p.rot_now ?? 0) - (p.rot ?? 0);
             return {
               id: String(p.photo_id),
               title: s.title,
+              at: i + 1,
+              of: all.length,
               url: p.url,
               thumb: p.thumb || p.url,
               note: p.note ?? "",
               marks: diff ? rotateAnnotations(marks, diff) : marks,
+              edit: p.edit ?? null,
             };
           }),
       })).filter((s) => s.items.length > 0),
@@ -347,14 +352,15 @@ export function DriverPage({
 
           {(gtPhotos || onSite.length > 0 || notOnSite.length > 0) && (
           <Card title="Grease trap">
-            {gtPhotos && <LeadPhotos section={gtPhotos} onOpen={openPhoto} onPhotoError={onPhotoError} />}
+            {/* the chips first, right under the title (Fred, 2026-12-15: "move those chips to be below the Grease Trap title") */}
             {onSite.length > 0 && (
-              <ul className={gtPhotos ? "mt-3 flex flex-wrap gap-2" : "flex flex-wrap gap-2"}>
+              <ul className={gtPhotos ? "mb-3 flex flex-wrap gap-2" : "flex flex-wrap gap-2"}>
                 {onSite.map((e) => (
                   <li key={e.key} className="rounded-full border border-dp-line bg-dp-bg px-3 py-1.5 text-[15px] font-semibold">{e.text}</li>
                 ))}
               </ul>
             )}
+            {gtPhotos && <LeadPhotos section={gtPhotos} onOpen={openPhoto} onPhotoError={onPhotoError} />}
             {notOnSite.length > 0 && <p className="mt-2 text-[13px] leading-snug text-dp-muted">Not on site: {notOnSite.join(", ")}</p>}
           </Card>
           )}
@@ -407,10 +413,8 @@ export function DriverPage({
                     aria-label={`Open ${s.title} photo ${i + 1}`}
                     className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-dp-bg"
                   >
-                    <img src={it.thumb} alt="" loading="lazy" onError={onPhotoError} className="h-full w-full object-cover" />
-                    <span className="absolute left-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-dp-orange text-[13px] font-bold text-dp-card shadow">
-                      {i + 1}
-                    </span>
+                    <PhotoFrame src={it.thumb} marks={it.marks} edit={it.edit} loading="lazy" onError={onPhotoError} className="h-full w-full" />
+                    <PhotoNumber n={i + 1} />
                   </button>
                   {it.note && (
                     <p className="mt-1.5 whitespace-pre-line break-words text-[13px] leading-snug text-dp-muted">{it.note}</p>
@@ -465,13 +469,18 @@ function Code({ children }: { children: ReactNode }) {
 }
 
 // The first photo large with its note under it, the others small and numbered on; a small photo's note shows in the viewer.
+/** A small dark square: with the marks in sight, an orange number in a circle reads as a numbered point. */
+function PhotoNumber({ n, small }: { n: number; small?: boolean }) {
+  return <span className={small ? "absolute left-1 top-1 rounded bg-black/75 px-1 text-[11px] font-bold leading-4 text-white" : "absolute left-2 top-2 rounded bg-black/75 px-1.5 py-0.5 text-[12px] font-bold text-white"}>{n}</span>;
+}
+
 function LeadPhotos({ section, onOpen, onPhotoError }: { section: { title: string; items: Item[] }; onOpen: (it: Item) => void; onPhotoError?: () => void }) {
   const [first, ...rest] = section.items;
   return (
     <div>
       <button type="button" onClick={() => onOpen(first)} aria-label={`Open ${section.title} photo 1`} className="relative block aspect-[4/3] w-full overflow-hidden rounded-xl bg-dp-bg">
-        <img src={first.thumb} alt="" loading="lazy" onError={onPhotoError} className="h-full w-full object-cover" />
-        <span className="absolute left-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-dp-orange text-[13px] font-bold text-dp-card shadow">1</span>
+        <PhotoFrame src={first.thumb} marks={first.marks} edit={first.edit} loading="lazy" onError={onPhotoError} className="h-full w-full" />
+        <PhotoNumber n={1} />
         {rest.length > 0 && <span className="absolute bottom-2 right-2 rounded-full bg-black/65 px-2.5 py-1 text-[12px] font-semibold text-white">1 of {section.items.length}</span>}
       </button>
       {first.note && <p className="mt-1.5 whitespace-pre-line break-words text-[13px] leading-snug text-dp-muted">{first.note}</p>}
@@ -480,8 +489,8 @@ function LeadPhotos({ section, onOpen, onPhotoError }: { section: { title: strin
           {rest.map((it, i) => (
             <li key={it.id} className="min-w-0">
               <button type="button" onClick={() => onOpen(it)} aria-label={`Open ${section.title} photo ${i + 2}`} className="relative block aspect-square w-full overflow-hidden rounded-lg bg-dp-bg">
-                <img src={it.thumb} alt="" loading="lazy" onError={onPhotoError} className="h-full w-full object-cover" />
-                <span className="absolute left-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-dp-orange text-[11px] font-bold text-dp-card">{i + 2}</span>
+                <PhotoFrame src={it.thumb} marks={it.marks} edit={it.edit} mini minR={9} loading="lazy" onError={onPhotoError} className="h-full w-full" />
+                <PhotoNumber n={i + 2} small />
               </button>
             </li>
           ))}
@@ -511,6 +520,8 @@ function DirectionsButton({ target }: { target: { kind: "truck" | "gt" | "addres
 
 // ---------- Lightbox ----------
 
+/** One photo, large (Trello #284, pick V1): the part of the Site file big on top, the note and the arrows under the photo so nothing
+ *  covers a sign, and every photo small at the bottom, a line between the parts. A swipe goes on, a double tap goes closer. */
 function PhotoLightbox({
   items,
   index,
@@ -524,8 +535,19 @@ function PhotoLightbox({
   onClose: () => void;
   onPhotoError?: () => void;
 }) {
-  const [touchX, setTouchX] = useState<number | null>(null);
   const go = (delta: number) => onIndexChange((index + delta + items.length) % items.length);
+  const stage = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
+  const [shape, setShape] = useState<{ id: string; ratio: number } | null>(null);
+  const [zoom, setZoom] = useState(false);
+  const spot = useRef({ fx: 0.5, fy: 0.5, ox: 0, oy: 0 });
+  const touch = useRef<{ x: number; y: number; at: number } | null>(null);
+  const lastTap = useRef({ x: 0, y: 0, at: 0 });
+  const item = items[index];
+  const ratio = shape?.id === item?.id ? shape.ratio : null;
+  const w = ratio ? Math.min(room.w, room.h / ratio) * (zoom ? 2.2 : 1) : 0;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -534,62 +556,104 @@ function PhotoLightbox({
       if (e.key === "ArrowLeft") go(-1);
     }
     window.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
+    return () => window.removeEventListener("keydown", onKey);
   });
+  useEffect(() => {
+    // the page behind stays still, and a swipe is never the browser's own Back
+    const root = document.documentElement.style, body = document.body.style, was = [body.overflow, root.overscrollBehavior];
+    body.overflow = "hidden";
+    root.overscrollBehavior = "none";
+    closeRef.current?.focus({ preventScroll: true });
+    const el = stage.current;
+    const read = () => el && setRoom({ w: el.clientWidth, h: el.clientHeight });
+    read();
+    const ro = typeof ResizeObserver === "undefined" || !el ? null : new ResizeObserver(read);
+    if (el) ro?.observe(el);
+    return () => {
+      [body.overflow, root.overscrollBehavior] = was;
+      ro?.disconnect();
+    };
+  }, []);
+  useEffect(() => {
+    setZoom(false);
+    strip.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [index]);
+  useEffect(() => {
+    // a double tap goes to the place that was tapped
+    const el = stage.current, s = spot.current;
+    if (!zoom || !el || !ratio) return;
+    el.scrollLeft = s.fx * w - s.ox;
+    el.scrollTop = s.fy * w * ratio - s.oy;
+  }, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  function closer(x: number, y: number) {
+    const box = stage.current?.getBoundingClientRect(), photo = stage.current?.querySelector("[data-lightbox-photo]")?.getBoundingClientRect();
+    if (!box || !photo?.width) return;
+    spot.current = { fx: (x - photo.left) / photo.width, fy: (y - photo.top) / photo.height, ox: x - box.left, oy: y - box.top };
+    setZoom((z) => !z);
+  }
 
-  const item = items[index];
   if (typeof document === "undefined") return null;
+  const round = "grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
+  const arrow = (d: 1 | -1) => (
+    <button type="button" aria-label={d < 0 ? "Previous photo" : "Next photo"} onClick={() => go(d)} className={`${round} ${items.length > 1 ? "" : "invisible"}`}>
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d={d < 0 ? "m15 18-6-6 6-6" : "m9 18 6-6-6-6"} /></svg>
+    </button>
+  );
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="text-sm font-semibold">
-            {index + 1} / {items.length}
-          </span>
-          <span className="truncate rounded-full bg-white/15 px-3 py-1 text-xs font-semibold">{item.title}</span>
+    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label={`${item.title}, photo ${item.at} of ${item.of}`} data-lightbox style={{ fontFamily: TEXT_FONT }}>
+      <div className="mx-auto flex w-full max-w-3xl shrink-0 items-start justify-between gap-3 px-4 pb-2 pt-3">
+        <div className="min-w-0">
+          <h2 className="text-[26px] font-bold leading-tight" style={{ fontFamily: TITLE_FONT }}>{item.title}</h2>
+          <p className="text-[16px] font-medium text-white/75">Photo {item.at} of {item.of}</p>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close" className="min-h-11 rounded-full bg-white/15 px-4 text-sm font-semibold">
-          Close
+        <button ref={closeRef} type="button" onClick={onClose} aria-label="Close" className={round}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </button>
       </div>
       <div
-        className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-3"
-        onClick={(e) => e.stopPropagation()}
-        onTouchStart={(e) => setTouchX(e.touches[0].clientX)}
+        ref={stage}
+        className={`relative min-h-0 flex-1 ${zoom ? "overflow-auto" : "overflow-hidden"}`}
+        style={{ touchAction: zoom ? "pan-x pan-y" : "pan-y", overscrollBehavior: "contain" }}
+        onDoubleClick={(e) => closer(e.clientX, e.clientY)}
+        onTouchStart={(e) => { touch.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() } : null; }}
         onTouchEnd={(e) => {
-          if (touchX === null) return;
-          const dx = e.changedTouches[0].clientX - touchX;
-          if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1);
-          setTouchX(null);
+          const s = touch.current, t = e.changedTouches[0];
+          touch.current = null;
+          if (!s || !t) return;
+          const dx = t.clientX - s.x, dy = t.clientY - s.y;
+          if (!zoom && items.length > 1 && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return go(dx < 0 ? 1 : -1);
+          if (Math.hypot(dx, dy) > 10) return;
+          const l = lastTap.current, now = Date.now();
+          lastTap.current = { x: t.clientX, y: t.clientY, at: now };
+          if (now - l.at < 320 && Math.hypot(t.clientX - l.x, t.clientY - l.y) < 40) {
+            e.preventDefault(); // no second, made-up double click after it
+            lastTap.current = { x: 0, y: 0, at: 0 };
+            closer(t.clientX, t.clientY);
+          }
         }}
       >
-        <div className="relative w-full max-w-3xl text-center">
-          <MarkedImage
-            key={item.id + item.url}
-            src={item.url}
-            alt={item.title}
-            marks={item.marks}
-            onError={onPhotoError}
-            imgClassName="max-h-[60vh] w-auto rounded"
-          />
+        <div className="flex items-center justify-center" style={zoom ? { minWidth: "100%", minHeight: "100%", width: w, height: w * (ratio ?? 1) } : { width: "100%", height: "100%" }}>
+          <div data-lightbox-photo className="shrink-0" style={w ? { width: w, height: w * ratio! } : { width: "100%", height: "100%" }}>
+            <PhotoFrame key={item.id + item.url} src={item.url} alt={`${item.title}, photo ${item.at}`} marks={item.marks} edit={item.edit} blur={false} minR={13} onError={onPhotoError} onRatio={(r) => setShape({ id: item.id, ratio: r })} className="h-full w-full" />
+          </div>
         </div>
-        {item.note && <p className="mt-3 w-full max-w-3xl whitespace-pre-line break-words text-center text-[15px] leading-relaxed text-white/85">{item.note}</p>}
       </div>
-      {items.length > 1 && (
-        <div className="flex shrink-0 justify-center gap-4 px-3 pb-5 pt-2" onClick={(e) => e.stopPropagation()}>
-          <button type="button" aria-label="Previous photo" onClick={() => go(-1)} className="grid h-12 w-16 place-items-center rounded-full bg-white/20 text-2xl">
-            ‹
-          </button>
-          <button type="button" aria-label="Next photo" onClick={() => go(1)} className="grid h-12 w-16 place-items-center rounded-full bg-white/20 text-2xl">
-            ›
-          </button>
-        </div>
-      )}
+      <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center gap-2 px-3 pt-2.5">
+        {arrow(-1)}
+        <p className="max-h-[22vh] min-w-0 flex-1 overflow-y-auto whitespace-pre-line break-words text-center text-[16px] leading-snug text-white/90">{item.note}</p>
+        {arrow(1)}
+      </div>
+      <div ref={strip} className="mx-auto flex w-full max-w-3xl shrink-0 gap-1.5 overflow-x-auto px-3 pb-4 pt-2.5">
+        {items.length > 1 && items.map((x, i) => (
+          <span key={x.id} className="flex shrink-0 items-center gap-1.5">
+            {i > 0 && items[i - 1].title !== x.title && <span aria-hidden="true" className="mx-0.5 h-9 w-px bg-white/30" />}
+            <button type="button" aria-label={`${x.title}, photo ${x.at}`} aria-current={i === index ? "true" : undefined} onClick={() => onIndexChange(i)} className={`block h-[54px] w-[54px] overflow-hidden rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${i === index ? "border-[3px] border-dp-orange" : "opacity-65"}`}>
+              <PhotoFrame src={x.thumb} marks={x.marks} edit={x.edit} mini minR={7} loading="lazy" onError={onPhotoError} className="h-full w-full" />
+            </button>
+          </span>
+        ))}
+      </div>
     </div>,
     document.body,
   );
