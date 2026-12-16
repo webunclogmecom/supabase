@@ -60,7 +60,7 @@ const builderReplies = (data, act) => ({ get_page_builder: data.pb, get_page_bui
   const { ctx, p } = await open(1440, '/property/1164', builderReplies({ pb: row.pb, forms: row.forms }, ACT))
   await openStep(p, 'send')   // B2: the link card is step 5
   const copy = await p.evaluate(() => document.body.textContent)
-  ok(/Paste it into the job's Instructions in Jobber for the drivers\. You can also send it to the client: they see the same site file, codes included\. Never put it in the job title or in a visit\./.test(copy), 'site file link card: the new copy')
+  ok(/It goes into the Instructions of every job at this location in Jobber by itself, within 10 minutes of approval\. You can also send it to the client: they see the same site file, codes included\. Never put it in the job title or in a visit\./.test(copy), 'site file link card: the copy (Trello #286: the link goes into Jobber by itself)')
   await ctx.close()
 }
 { // Changed in the Client App's property data notice (was "Changed on the property record" until the 2026-09-28 rewording)

@@ -989,3 +989,8 @@ verify_jwt = true
 # key may call it (isSecretKeyCaller, which needs verify_jwt = true).
 [functions.remove-from-photo]
 verify_jwt = true
+
+# site-file-link-to-jobber (Trello #286, 2026-12-16): puts each live Site file link into the Instructions of every open job of
+# its location in Jobber. Called by pg_cron (fn_request_jobber_sync) with the server key only: isSecretKeyCaller needs verify_jwt = true.
+[functions.site-file-link-to-jobber]
+verify_jwt = true
