@@ -10,7 +10,7 @@ paying for PITR (about $100 a month): at most about 2 hours of business rows can
 | Copy | When | What is in it | Kept |
 |---|---|---|---|
 | 2-hourly | every 2 hours at HH:17 UTC (even hours) | schemas `public derm ops client sync raw customer hr leads` (leads since 2026-11-03), without the data of `vehicle_telemetry_readings` (Samsara can resend it), `webhook_events_log` and `sync_log` (logs) | last 24 (2 days) |
-| daily | the first run after the newest daily is 23 hours old | the same schemas with all their data, plus `audit` (the change history) | last 14 |
+| daily | at the 08:17 UTC slot (3:17 AM ET in winter, 4:17 AM in summer) once the newest daily is 23 hours old; a failed daily is tried again at the next slot, and a daily 47 hours old is taken at any slot (`DAILY_HOUR_UTC`, since 2026-12-15: before, it drifted to 3:17 PM ET, in office hours; server audit, Fred's pick) | the same schemas with all their data, plus `audit` (the change history) | last 14 |
 
 Never in any copy: `vault` (secrets), `public.webhook_tokens` (Jobber and Samsara OAuth tokens and the
 client secret), `auth` and `storage` (Supabase-managed), `cron`, `net`, `realtime` (logs).
@@ -38,7 +38,7 @@ Behaviour worth knowing:
 
 Measured 2026-10-05: business data without the bulk tables is about 35 to 40 MB, the daily copy about
 430 MB before compression. Download from Supabase is roughly 30 GB a month, inside the 250 GB the Pro plan
-includes. Volume use stays well under 5 GB (Railway Hobby limit).
+includes. The volume is 50 GB (Railway Pro), 2.23 GB used on 2026-12-15. Offline check of the timing rule: `bash backup.sh selftest`.
 
 ## Monitoring, and how fast a problem is noticed
 

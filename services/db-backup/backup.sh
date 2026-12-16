@@ -9,7 +9,9 @@
 #                            also runs at start when RUN_DRILL=1)
 # Connection: the standard libpq variables PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE (login db_backup_reader).
 # Options: BACKUP_DIR (/data), KEEP_2H (24), KEEP_DAILY (14), INTERVAL_HOURS (2), SLOT_MINUTE (17),
-#          DAILY_AFTER_HOURS (23), HEARTBEAT (on | dry | off), DUMP_TIMEOUT (45m),
+#          DAILY_AFTER_HOURS (23), DAILY_HOUR_UTC (8: the daily copy waits for the 08:17 UTC slot, 3:17 AM ET in winter,
+#          4:17 AM in summer; Fred 2026-12-15, server audit: it had drifted to 3:17 PM ET, in office hours),
+#          HEARTBEAT (on | dry | off), DUMP_TIMEOUT (45m),
 #          MIN_TABLES_2H (120), MIN_TABLES_DAILY (140), REQUIRE_VOLUME (1; 0 only for local tests),
 #          PGSSLROOTCERT (if set to an existing file, PGSSLMODE defaults to verify-full)
 set -uo pipefail
@@ -20,6 +22,7 @@ KEEP_DAILY="${KEEP_DAILY:-14}"
 INTERVAL_HOURS="${INTERVAL_HOURS:-2}"
 SLOT_MINUTE="${SLOT_MINUTE:-17}"
 DAILY_AFTER_HOURS="${DAILY_AFTER_HOURS:-23}"
+DAILY_HOUR_UTC="${DAILY_HOUR_UTC:-8}"
 MIN_TABLES_2H="${MIN_TABLES_2H:-120}"
 MIN_TABLES_DAILY="${MIN_TABLES_DAILY:-140}"
 HEARTBEAT="${HEARTBEAT:-on}"
@@ -29,7 +32,7 @@ if [ -n "${PGSSLROOTCERT:-}" ] && [ -f "${PGSSLROOTCERT}" ]; then export PGSSLMO
 export PGCONNECT_TIMEOUT=30 PGAPPNAME=db-backup PGSSLMODE="${PGSSLMODE:-require}"
 
 # A typo in a number must never turn this into a back-to-back dump loop.
-for v in KEEP_2H KEEP_DAILY INTERVAL_HOURS SLOT_MINUTE DAILY_AFTER_HOURS MIN_TABLES_2H MIN_TABLES_DAILY; do
+for v in KEEP_2H KEEP_DAILY INTERVAL_HOURS SLOT_MINUTE DAILY_AFTER_HOURS DAILY_HOUR_UTC MIN_TABLES_2H MIN_TABLES_DAILY; do
   case "${!v}" in ''|*[!0-9]*) echo "backup.sh: $v must be a whole number, got '${!v}'" >&2; exit 2 ;; esac
 done
 if [ "$INTERVAL_HOURS" -lt 1 ] || [ "$KEEP_2H" -lt 1 ] || [ "$KEEP_DAILY" -lt 1 ]; then echo "backup.sh: INTERVAL_HOURS, KEEP_2H and KEEP_DAILY must be at least 1" >&2; exit 2; fi
@@ -60,11 +63,20 @@ newest_age_hours() { # dir -> hours since the newest .dump (9999 when none)
   echo $(( ( $(date +%s) - $(stat -c %Y "$f") ) / 3600 ))
 }
 
+daily_due() { # [hour_utc]  the daily copy is due at the DAILY_HOUR_UTC slot once the last one is DAILY_AFTER_HOURS old;
+  # a missed night (or more) never skips a day: 47 hours old is due at any slot. A daily that failed (its .last_error
+  # stays until a daily succeeds) is tried again at the next slot, as before.
+  local age h; age=$(newest_age_hours "$BACKUP_DIR/daily"); h="${1:-$((10#$(date -u +%H)))}"
+  [ "$age" -ge 47 ] && return 0
+  [ "$age" -ge "$DAILY_AFTER_HOURS" ] && [ -f "$BACKUP_DIR/daily/.last_error" ] && return 0
+  [ "$age" -ge "$DAILY_AFTER_HOURS" ] && [ "$h" -eq "$DAILY_HOUR_UTC" ]
+}
+
 prune() { # dir keep
   ls -1t "$1"/*.dump 2>/dev/null | tail -n +$(( $2 + 1 )) | while read -r f; do rm -f -- "$f" "$f.sha256"; log "pruned $(basename "$f")"; done
 }
 
-run_once() { # [kind]  (default: daily when the newest daily is DAILY_AFTER_HOURS old, else two_hourly)
+run_once() { # [kind]  (default: daily when daily_due, else two_hourly)
   local got="${RAILWAY_VOLUME_MOUNT_PATH:-}"
   if [ "$REQUIRE_VOLUME" = 1 ] && [ "${got%/}" != "${BACKUP_DIR%/}" ]; then
     local m="no Railway volume mounted at $BACKUP_DIR (Railway reports RAILWAY_VOLUME_MOUNT_PATH='${got:-unset}'); copies would be lost on the next deploy"
@@ -77,7 +89,7 @@ run_once() { # [kind]  (default: daily when the newest daily is DAILY_AFTER_HOUR
 
   local kind="${1:-}"
   if [ -z "$kind" ]; then
-    kind=two_hourly; [ "$(newest_age_hours "$BACKUP_DIR/daily")" -ge "$DAILY_AFTER_HOURS" ] && kind=daily
+    kind=two_hourly; daily_due && kind=daily
   fi
   local keep=$KEEP_2H min=$MIN_TABLES_2H
   [ "$kind" = daily ] && { keep=$KEEP_DAILY; min=$MIN_TABLES_DAILY; }
@@ -118,7 +130,7 @@ attempt() { # a due daily that fails must not also cost the 2-hour copy (not ret
   run_once; local rc=$?
   [ "$rc" -eq 0 ] && return 0
   [ "$rc" -eq 2 ] && return 1
-  [ "$(newest_age_hours "$BACKUP_DIR/daily")" -ge "$DAILY_AFTER_HOURS" ] && run_once two_hourly
+  daily_due && run_once two_hourly
 }
 
 drill() { # restore the newest daily copy into a throwaway local Postgres; print per-table row counts
@@ -170,14 +182,21 @@ seconds_to_next_slot() { # next HH:SLOT_MINUTE on an INTERVAL_HOURS grid, UTC
 case "${1:-loop}" in
   once) attempt ;;
   drill) drill ;;
+  selftest) # offline check of daily_due on a throwaway folder: bash backup.sh selftest
+    BACKUP_DIR=$(mktemp -d); mkdir -p "$BACKUP_DIR/daily"; f="$BACKUP_DIR/daily/x.dump"; fails=0
+    chk() { touch -d "@$(( $(date +%s) - $1 * 3600 - 60 ))" "$f"; daily_due "$2"; local got=$?; [ "$got" -eq "$3" ] || { echo "FAIL age=$1h hour=$2 want=$3 got=$got"; fails=1; }; }
+    chk 30 8 0; chk 30 20 1; chk 5 8 1; chk 48 20 0; chk 23 8 0; chk 22 8 1
+    touch "$BACKUP_DIR/daily/.last_error"; chk 30 20 0; chk 5 20 1; rm -f "$BACKUP_DIR/daily/.last_error"
+    rm -f "$f"; daily_due 20 || { echo "FAIL no daily copy at all must be due"; fails=1; }
+    rm -rf "$BACKUP_DIR"; [ "$fails" -eq 0 ] && echo "selftest ok"; exit "$fails" ;;
   loop)
     # A redeploy restarts the container: copy at start only when no recent copy exists.
     a=$(newest_age_hours "$BACKUP_DIR/two_hourly"); b=$(newest_age_hours "$BACKUP_DIR/daily")
-    if [ "$(( a < b ? a : b ))" -ge "$INTERVAL_HOURS" ] || [ "$b" -ge "$DAILY_AFTER_HOURS" ]; then attempt; else log "recent copy found, waiting for the next slot"; fi
+    if [ "$(( a < b ? a : b ))" -ge "$INTERVAL_HOURS" ] || daily_due; then attempt; else log "recent copy found, waiting for the next slot"; fi
     [ "${RUN_DRILL:-0}" = 1 ] && { drill || log "DRILL failed"; }
     while true; do
       s=$(seconds_to_next_slot); [ "${s:-0}" -gt 0 ] 2>/dev/null || s=3600
       log "next run in ${s}s"; sleep "$s"; attempt
     done ;;
-  *) echo "usage: backup.sh loop|once" >&2; exit 2 ;;
+  *) echo "usage: backup.sh loop|once|drill|selftest" >&2; exit 2 ;;
 esac
