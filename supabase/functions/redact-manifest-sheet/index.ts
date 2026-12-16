@@ -105,17 +105,41 @@ const CHECK_MODEL = "claude-sonnet-5-5";
 // listed. Re-run on 607 copies (the 411 + the 195 served + 112-YA): 287 of 287 copies that showed another client refused
 // (4 shifted copies that still showed only their own row passed, rightly), 249 of 249 good copies passed (180 served, 68
 // made, 112-YA). Test kit: scratchpad stress2.mjs, results in the vault changelog.
+// v52 (same day, Fred: "yes fix 839776 and complete it"): 238-PV's correct copy of 839776 was refused. It has two
+// locations and shares 6000 SW 74th Street with 308-LOU; the list gave 238-PV only its visit's address, so Claude gave the
+// printed address to 308-LOU. Now each client is listed with EVERY live address it has, and a shared address belongs to
+// the block whose first line (name, code, GDO number) it is printed under. The test also showed that the copies of a
+// manifest with only a yellow ticket number were refused ("not found"): the sheet is now coalesce(white, yellow). And an
+// address line ABOVE a client's name belongs to the block above (241: Davinci's address above KC Market's name passed).
+// Exact code run on 611 copies: every copy showing another client refused (70 of 70 "half a row up" included), 180 of 180
+// good served copies, 839776's 5 and 112-YA passed (the 2 refused "originals" are upside-down test pages that do show
+// other clients); borderline handwriting cases passed 3 of 3 on repeat.
 const REST = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
-type SheetRow = { id: number; clients: { client_code: string; name: string } | null; manifest_visits: { visits: { properties: { address: string | null; city: string | null } | null } | null }[] };
+type SheetRow = { id: number; client_id: number; clients: { client_code: string; name: string } | null; manifest_visits: { visits: { properties: { address: string | null; city: string | null } | null } | null }[] };
 async function checkCopy(jpeg: Uint8Array, manifestId: number): Promise<string | null> {
   if (!ANTHROPIC_API_KEY) return "copy check unavailable (no ANTHROPIC_API_KEY)";
-  const m = await fetch(`${SUPABASE_URL}/rest/v1/derm_manifests?id=eq.${manifestId}&select=white_manifest_number`, { headers: REST });
-  const white = m.ok ? (await m.json())[0]?.white_manifest_number : null;
-  if (!white) return `copy check: manifest ${manifestId} not found`;
-  const s = await fetch(`${SUPABASE_URL}/rest/v1/derm_manifests?white_manifest_number=eq.${encodeURIComponent(white)}&deleted_at=is.null&select=id,clients(client_code,name),manifest_visits(visits(properties(address,city)))`, { headers: REST });
+  // the sheet = coalesce(white, yellow), as derm.fn_generated_completion_blocker reads it (v51 used the white number only and
+  // refused every manifest that has only a yellow ticket: 289 live, 161 with a served copy; found 2026-12-15 in the v52 test)
+  const m = await fetch(`${SUPABASE_URL}/rest/v1/derm_manifests?id=eq.${manifestId}&select=white_manifest_number,yellow_ticket_number`, { headers: REST });
+  const mm = m.ok ? (await m.json())[0] : null;
+  const ticket: string | null = mm?.white_manifest_number ?? mm?.yellow_ticket_number ?? null;
+  if (!ticket) return `copy check: manifest ${manifestId} not found or has no ticket number`;
+  const tk = encodeURIComponent(ticket);
+  const s = await fetch(`${SUPABASE_URL}/rest/v1/derm_manifests?or=(white_manifest_number.eq.${tk},and(white_manifest_number.is.null,yellow_ticket_number.eq.${tk}))&deleted_at=is.null&select=id,client_id,clients(client_code,name),manifest_visits(visits(properties(address,city)))`, { headers: REST });
   if (!s.ok) return `copy check: the sheet's client list is unavailable (${s.status})`;
   const rows: SheetRow[] = await s.json();
-  const addr = (r: SheetRow) => { const p = r.manifest_visits?.[0]?.visits?.properties; return p?.address ? p.address + (p.city ? ", " + p.city : "") : ""; };
+  const ids = [...new Set(rows.map((r) => r.client_id).filter(Boolean))];
+  const pr = ids.length ? await fetch(`${SUPABASE_URL}/rest/v1/properties?client_id=in.(${ids.join(",")})&deleted_at=is.null&select=client_id,address,city`, { headers: REST }) : null;
+  if (pr && !pr.ok) return `copy check: the clients' addresses are unavailable (${pr.status})`;
+  const all: Record<number, string[]> = {};
+  for (const p of (pr ? await pr.json() : []) as { client_id: number; address: string | null; city: string | null }[]) {
+    const a = p.address ? p.address + (p.city ? ", " + p.city : "") : "";
+    if (a && !(all[p.client_id] ??= []).includes(a)) all[p.client_id].push(a);
+  }
+  const addr = (r: SheetRow) => {
+    if (all[r.client_id]?.length) return [...all[r.client_id]].sort().join(" or ");
+    const p = r.manifest_visits?.[0]?.visits?.properties; return p?.address ? p.address + (p.city ? ", " + p.city : "") : "";
+  };
   const me = rows.find((r) => r.id === manifestId), code = me?.clients?.client_code;
   if (!me || !code) return `copy check: client of manifest ${manifestId} not found`;
   const others = rows.filter((r) => r.clients?.client_code && r.clients.client_code !== code);
@@ -123,7 +147,7 @@ async function checkCopy(jpeg: Uint8Array, manifestId: number): Promise<string |
   for (let i = 0; i < jpeg.length; i += 0x8000) bin += String.fromCharCode(...jpeg.subarray(i, i + 0x8000));
   const prompt = `This is one client's copy of a FOG waste manifest. In section "B: Origination of Waste" each facility is a block of two lines (facility name, then address). Only the block of ONE client may be readable: ${code} ${me.clients!.name}${addr(me) ? ", at " + addr(me) : ""}. ` +
     (others.length ? `These other clients are printed on the same sheet and their blocks must be completely blacked out: ${others.map((o) => o.clients!.client_code + " " + o.clients!.name + (addr(o) ? " (" + addr(o) + ")" : "")).join("; ")}. ` : "") +
-    `Handwriting inside ${code}'s own block (a suite, a plaza, a note) is part of its block. Ignore marks you cannot actually read. A block with nothing filled in (only the printed form labels such as "GDO #", "Facility Name" or "Complete Facility Address") is not listed. Step 1: list every facility block of section B that is at least partly visible, with the words or numbers you can actually read in it and the client it belongs to (one of the codes above, or "unknown" if you can read text but cannot tie it to any). Step 2: say whether ${code}'s own name and own address are readable. Reply with JSON only: {"blocks": [{"text": "...", "client": "CODE or unknown"}], "own_name_visible": true|false, "own_address_visible": true|false}`;
+    `Handwriting inside ${code}'s own block (a suite, a plaza, a note) is part of its block. Several clients can share an address: whose block it is is decided by the facility name, client code or GDO number on its first line, and the address printed under it belongs to that same block. On this form each block is its facility name line first and its address line directly below it: an address line that sits ABOVE a client's name line belongs to the block above, even when that block's name is blacked out, so list it as that block (client "unknown" if you cannot tell whose). Ignore marks you cannot actually read. A block with nothing filled in (only the printed form labels such as "GDO #", "Facility Name" or "Complete Facility Address") is not listed. Step 1: list every facility block of section B that is at least partly visible, with the words or numbers you can actually read in it and the client it belongs to (one of the codes above, or "unknown" if you can read text but cannot tie it to any). Step 2: say whether ${code}'s own name and own address are readable. Reply with JSON only: {"blocks": [{"text": "...", "client": "CODE or unknown"}], "own_name_visible": true|false, "own_address_visible": true|false}`;
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
