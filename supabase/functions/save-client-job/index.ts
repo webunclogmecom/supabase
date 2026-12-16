@@ -142,6 +142,28 @@ function ue(payload: any): string | null {
 const etDate = (iso: string | null | undefined): string | null =>
   iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : null;
 
+// 2026-12-16 (Fred, 383-SCS: "the start date should have the first visit ... if it's on the past ... a dialogue ...
+// then it should create the visit on the past date"; picks "Ask, then create it" and "Yes, re-plan future visits").
+// The visit generator makes dates from today on only, so a past start date got no visit. When the person said yes on the
+// screen (first_visit_on_start: true), public.fn_add_start_date_visit makes it; on a start-date change of an agreement
+// that has visits, public.fn_replan_sa_visits moves its future generated visits onto the new date. Both run AFTER the
+// verified Jobber save and the local write, and are reported, never fatal: the job itself is already saved.
+async function afterStartDate(
+  db: ReturnType<typeof createClient>, jobId: number, startDate: string, wantStartVisit: boolean, replan: boolean,
+): Promise<{ start_visit: unknown; replan: unknown }> {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+  let start_visit: unknown = null, rp: unknown = null;
+  if (wantStartVisit && /^\d{4}-\d{2}-\d{2}$/.test(startDate) && startDate < today) {
+    const { data, error } = await db.rpc("fn_add_start_date_visit", { p_job_id: jobId });
+    start_visit = error ? { created: false, reason: error.message } : data;
+  }
+  if (replan) {
+    const { data, error } = await db.rpc("fn_replan_sa_visits", { p_job_id: jobId });
+    rp = error ? { replanned: false, reason: error.message } : data;
+  }
+  return { start_visit, replan: rp };
+}
+
 // SA title from the FULL service combination (Fred, 2026-07-30: "make it dynamic
 // which changes depending on the combination of the Line Items"). Rule, shared
 // verbatim with the UI preview — change both or neither:
@@ -1182,7 +1204,11 @@ Deno.serve(async (req) => {
         `The job WAS created in Jobber (#${job.jobNumber}) but saving it locally failed; it will appear here within ~5 minutes via the sync.`,
         { jobber_number: job.jobNumber });
     }
+    const after = (kind === "SA" && hasStart && !warrantyOnly && p.first_visit_on_start === true)
+      ? await afterStartDate(db, Number(rec.job_id), startDate, true, false)
+      : { start_visit: null, replan: null };
     return done({
+      start_visit: after.start_visit,
       job_id: rec.job_id, job_number: job.jobNumber, job_status: String(job.jobStatus).toLowerCase(),
       billing: { type: job.billingType, schedule_summary: job.invoiceSchedule?.scheduleSummary ?? null },
       fee_lines: createFeeLines.map((l) => ({ name: l.name, unit_price: l.unitPrice, quantity: l.quantity })),
@@ -1931,6 +1957,13 @@ Deno.serve(async (req) => {
     proofSaved = stored.saved;
     proofErrors = stored.errors;
   }
+  // The start date, after everything above is saved: its own visit when the person said yes (past date), and the
+  // agreement's future visits follow a changed start date. Never fatal: see afterStartDate.
+  const newStartDate = p.start_date !== undefined ? String(p.start_date ?? "") : "";
+  const startChanged = isSA && /^\d{4}-\d{2}-\d{2}$/.test(newStartDate) && newStartDate !== etDate(jobRow.start_at);
+  const afterSd = startChanged
+    ? await afterStartDate(db, jobId, newStartDate, p.first_visit_on_start === true, true)
+    : { start_visit: null, replan: null };
   // `preserved` is returned so the UI can say what it did NOT touch — a silent
   // "saved" is what let the fee-line deletion go unnoticed for a month.
   // `preserved` is returned so the UI can say what it did NOT touch. `fee_lines` is
@@ -1939,6 +1972,8 @@ Deno.serve(async (req) => {
   return done({
     job_id: jobId,
     applied,
+    start_visit: afterSd.start_visit,
+    replan: afterSd.replan,
     preserved_line_items: preserved,
     fee_lines: feeLinesForVerify.map((l) => ({ name: l.name, unit_price: l.unitPrice, quantity: l.quantity })),
     // The app runs client.generate_visits_for_client when this is true. See the block
