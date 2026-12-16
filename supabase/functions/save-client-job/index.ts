@@ -148,14 +148,38 @@ const etDate = (iso: string | null | undefined): string | null =>
 // screen (first_visit_on_start: true), public.fn_add_start_date_visit makes it; on a start-date change of an agreement
 // that has visits, public.fn_replan_sa_visits moves its future generated visits onto the new date. Both run AFTER the
 // verified Jobber save and the local write, and are reported, never fatal: the job itself is already saved.
+// 2026-12-16 (Fred: "show the refusal reason when the visit isn't created"): a refused start-date visit carries
+// `message`, a plain sentence for the person (what is wrong, what to do); `reason` stays the function's own words.
+const START_VISIT_REFUSALS: Record<string, string> = {
+  "no such job": "the job was not found. Reload the page and save the start date again.",
+  "not a live recurring Service Agreement": "this job is not a live recurring Service Agreement (it needs a frequency and must not be closed).",
+  "the agreement has no start date": "the agreement has no start date.",
+  "visits are not made for this client": "visits are never made automatically for this client (a test or non-customer account, or not Active or Recurring).",
+  "the agreement has no service line": "the agreement has no pumping or cleaning service. Add one, then save the start date again.",
+  "a visit within 7 days of the start date already exists": "it already has a visit within 7 days of that date. Check the Calendar.",
+  "start date not in the past": "the start date is not in the past, so the usual schedule makes its first visit.",
+};
+function startVisitRefusal(startDate: string, reason: string): string {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+    ? new Date(startDate + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+    : "the start date";
+  const why = START_VISIT_REFUSALS[reason] ?? "the server could not make it. Add the visit in the Calendar.";
+  return `No first visit was made on ${day}: ${why}`;
+}
+
 async function afterStartDate(
   db: ReturnType<typeof createClient>, jobId: number, startDate: string, wantStartVisit: boolean, replan: boolean,
 ): Promise<{ start_visit: unknown; replan: unknown }> {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
-  let start_visit: unknown = null, rp: unknown = null;
-  if (wantStartVisit && /^\d{4}-\d{2}-\d{2}$/.test(startDate) && startDate < today) {
-    const { data, error } = await db.rpc("fn_add_start_date_visit", { p_job_id: jobId });
-    start_visit = error ? { created: false, reason: error.message } : data;
+  let start_visit: { created?: boolean; reason?: string; message?: string } | null = null, rp: unknown = null;
+  if (wantStartVisit) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(startDate) && startDate < today) {
+      const { data, error } = await db.rpc("fn_add_start_date_visit", { p_job_id: jobId });
+      start_visit = error ? { created: false, reason: error.message } : data;
+    } else {
+      start_visit = { created: false, reason: "start date not in the past" };
+    }
+    if (start_visit && start_visit.created !== true) start_visit.message = startVisitRefusal(startDate, String(start_visit.reason ?? ""));
   }
   if (replan) {
     const { data, error } = await db.rpc("fn_replan_sa_visits", { p_job_id: jobId });
