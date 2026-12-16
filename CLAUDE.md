@@ -105,7 +105,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - "Call first" clients: a row by hand in `ops.client_call_policy`; `ops.fn_file_due_call_requests()` files a request with no date when the call is due.
 - Unschedule = `ops.unschedule_calendar_visit`: it makes a request, soft-deletes the visit here AND removes it from Jobber. It refuses an agreement's last future visit: do not work around that. `visit_date` is never empty.
 - `service_configs` is gone: frequency, price and last visit come from `public.v_client_agreement_services` (the live agreement job).
-- The apps refresh by a private broadcast (`public.tg_broadcast_inval`, topic `inval:<table>`), not `postgres_changes`. It fails without an error: a new table needs the trigger `zzz_broadcast_inval`.
+- The apps refresh by a private broadcast (`public.tg_broadcast_inval`, topic `inval:<table>`), not `postgres_changes`. It fails without an error: a new table needs the trigger `zzz_broadcast_inval`. On `visits` a change of nothing but `updated_at` sends nothing (`zzz_broadcast_inval_upd`): never "touch" a visit to make Calendars reload.
 - `visit_date` = the Eastern clock date of `start_at`, also at 2 AM; never bring back the 6 AM cutoff. On a visit with a time, write `start_at` and the date follows: writing `visit_date` alone moves the start.
 - Hours worked on the Calendar = `ops.calendar_hours_estimates`, worked out live: changing a visit's `duration_minutes`, `service_type`, `property_id` or `visit_status` moves the hours of later visits at that place, past days included.
 - Hours driven = `ops.calendar_drive_days`: a Google-timed route yard, visits, yard, per truck per day. Never the gaps between visits.
