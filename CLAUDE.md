@@ -153,6 +153,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - No stamp on a page that has no scan: `derm.fn_sheet_image_position` answers NULL on purpose. Upload the page.
 - An automatic writer on a stamp sheet asks `derm.fn_person_working_on_sheet` first.
 - The order of several scans is read from the paper, never guessed.
+- A tool or session that completes a sheet or places a stamp writes its own label in `completed_by` / `stamp_placed_by`, never empty, never `stamp-studio`: the Activity shows it as "Database maintenance". Check `scripts/checks/activity_names_every_completion.sql`.
 - `stamp_page` is a position in a list that moves. When a scan is removed, a trigger sets it again from `stamp_image_url`: never rewrite that column, and never move `page_block_extents` to match (that leaked once). Severity 1 in `derm.v_stamp_placement_health` stays empty.
 
 ### [Client copies of DERM sheets](../../UnclogMe/Supabase/docs/rules/blackout.md)
