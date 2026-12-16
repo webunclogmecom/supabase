@@ -30,6 +30,7 @@ function jobberVisitClient(actorName?: string | null) {
 const supabaseJobber = jobberVisitClient()
 import { upsertEntityLink, findEntityBySourceId } from '../_shared/entity-links.ts'
 import { ok, badRequest, unauthorized, serverError, logWebhookEvent } from '../_shared/responses.ts'
+import { changedCompletion } from '../_shared/visit-completion-diff.ts'
 import {
   PAY_API_VERSION, PAYMENT_FIELDS, PAYOUT_FIELDS, INVOICE_EXTRA_FIELDS, QUOTE_EXTRA_FIELDS,
   jobberNumber, paymentGid, payoutGid, writePayments, writePayouts,
@@ -1019,7 +1020,7 @@ async function handleVisit(numericId: string, topic: string): Promise<{ entity_i
     // visits by setting their hour in Jobber's weekly view; fill-if-empty captures that hour without
     // clobbering a Calendar-set time. Loop-safe: a visit_status change re-fires trg_push_visit_update,
     // but jobber-push-visit only re-asserts the SAME schedule -> Jobber unchanged -> no echo.
-    const { data: existing } = await supabase.from('visits').select('source, start_at, visit_status').eq('id', entityId).maybeSingle()
+    const { data: existing } = await supabase.from('visits').select('source, start_at, visit_status, completed_at, completed_by').eq('id', entityId).maybeSingle()
     // A 'skipped' visit is intentionally REMOVED from Jobber. An in-flight Jobber replay
     // (VISIT_UPDATE/COMPLETE arriving before the removal propagates, or on a stale link if the
     // visitDelete failed) must NOT resurrect it — ignore the inbound change. The skip-removal retry
@@ -1029,11 +1030,14 @@ async function handleVisit(numericId: string, topic: string): Promise<{ entity_i
       return { entity_id: entityId }
     }
     if (existing?.source === 'visit-calendar' || existing?.source === 'supabase_cron') {
-      const compRow: Record<string, unknown> = {}
-      if (v.completedAt !== undefined) compRow.completed_at = v.completedAt ?? null
-      if (v.completedBy !== undefined) compRow.completed_by = v.completedBy ?? null
+      const sent: Record<string, unknown> = {}
+      if (v.completedAt !== undefined) sent.completed_at = v.completedAt ?? null
+      if (v.completedBy !== undefined) sent.completed_by = v.completedBy ?? null
       const inStatus = statusMap[v.visitStatus?.toLowerCase() ?? '']
-      if (inStatus) compRow.visit_status = inStatus
+      if (inStatus) sent.visit_status = inStatus
+      // Server audit 2026-12-15 (Fred: "Skip empty Jobber rewrites"): write only what differs, so a replay of an unchanged visit
+      // does not wake every open Calendar.
+      const compRow = changedCompletion(sent, existing)
       // Adopt the route HOUR Diego sets in Jobber's weekly view for a STILL-UNTIMED visit:
       // FILL start_at/end_at ONLY when ours is NULL and Jobber holds a real timed slot
       // (allDay=false). Diego routes the SA-generated (supabase_cron) visits by dragging
