@@ -419,9 +419,6 @@ verify_jwt = false
 # 2026-09-27: true, and it must stay true; the in-code caller check trusts claims the gateway verified.
 verify_jwt = true
 
-[functions.webhook-airtable]
-verify_jwt = false
-
 [functions.webhook-samsara]
 verify_jwt = false
 
