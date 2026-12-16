@@ -549,8 +549,17 @@ function PhotoLightbox({
   const ratio = shape?.id === item?.id ? shape.ratio : null;
   const w = ratio ? Math.min(room.w, room.h / ratio) * (zoom ? 2.2 : 1) : 0;
 
+  const view = useRef<HTMLDivElement>(null);
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.key === "Tab" && view.current) {
+        const all = [...view.current.querySelectorAll<HTMLElement>("button:not([disabled])")].filter((b) => !b.classList.contains("invisible"));
+        if (all.length) {
+          const i = all.indexOf(document.activeElement as HTMLElement), next = e.shiftKey ? (i <= 0 ? all.length - 1 : i - 1) : i === all.length - 1 ? 0 : i + 1;
+          e.preventDefault();
+          all[next].focus();
+        }
+      }
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowRight") go(1);
       if (e.key === "ArrowLeft") go(-1);
@@ -560,7 +569,7 @@ function PhotoLightbox({
   });
   useEffect(() => {
     // the page behind stays still, and a swipe is never the browser's own Back
-    const root = document.documentElement.style, body = document.body.style, was = [body.overflow, root.overscrollBehavior];
+    const root = document.documentElement.style, body = document.body.style, was = [body.overflow, root.overscrollBehavior], opener = document.activeElement as HTMLElement | null;
     body.overflow = "hidden";
     root.overscrollBehavior = "none";
     closeRef.current?.focus({ preventScroll: true });
@@ -572,6 +581,7 @@ function PhotoLightbox({
     return () => {
       [body.overflow, root.overscrollBehavior] = was;
       ro?.disconnect();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
   useEffect(() => {
@@ -601,7 +611,7 @@ function PhotoLightbox({
   );
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label={`${item.title}, photo ${item.at} of ${item.of}`} data-lightbox style={{ fontFamily: TEXT_FONT }}>
+    <div ref={view} className="fixed inset-0 z-50 flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label={`${item.title}, photo ${item.at} of ${item.of}`} data-lightbox style={{ fontFamily: TEXT_FONT }}>
       <div className="mx-auto flex w-full max-w-3xl shrink-0 items-start justify-between gap-3 px-4 pb-2 pt-3">
         <div className="min-w-0">
           <h2 className="text-[26px] font-bold leading-tight" style={{ fontFamily: TITLE_FONT }}>{item.title}</h2>
