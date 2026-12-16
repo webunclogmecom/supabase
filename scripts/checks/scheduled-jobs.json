@@ -63,6 +63,8 @@
  "pg_cron | samsara-feed-health | 3-59/10 * * * *",
  "pg_cron | sheet-number-ocr-sweep | 2-59/10 * * * *",
  "pg_cron | sheet-row-ocr-sweep | 4-59/10 * * * *",
+ "pg_cron | site-file-links-to-jobber | 4-59/10 * * * *",
+ "pg_cron | site-file-links-to-jobber-full | 37 * * * *",
  "pg_cron | stamp-sheets-reminder | 5 15,16 * * *",
  "pg_cron | start-flags-drain | */2 * * * *",
  "pg_cron | start-flags-health | 20 13 * * *",
