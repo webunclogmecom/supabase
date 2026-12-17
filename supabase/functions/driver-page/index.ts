@@ -57,6 +57,8 @@ const SIGNED_TTL = 6 * 60 * 60
 // 4000 px phone photo kept 12 to 16% small, 40 to 53% large). A square box with resize contain returns the whole photo,
 // upright, at most that size. Standing check: scripts/checks/storage_transform_contain.mjs.
 const FULL = { width: 1600, height: 1600, resize: 'contain' as const, quality: 80 }
+// Trello #287 (2026-12-17): shown only when a driver brings the photo close. 2500 is the most Storage makes.
+const SHARP = { width: 2500, height: 2500, resize: 'contain' as const, quality: 80 }
 const THUMB = { width: 480, height: 480, resize: 'contain' as const, quality: 70 }
 const PUBLIC_BUCKET = 'GT - Visits Images'
 const PRIVATE_BUCKET = 'intake-photos'
@@ -88,7 +90,7 @@ type PagePhoto = {
 }
 
 const encPath = (p: string) => p.split('/').map(encodeURIComponent).join('/')
-type Render = typeof FULL | typeof THUMB
+type Render = typeof FULL | typeof THUMB | typeof SHARP
 const publicRender = (path: string, t: Render) =>
   `${SUPABASE_URL}/storage/v1/render/image/public/${encodeURIComponent(PUBLIC_BUCKET)}/${encPath(path)}?width=${t.width}&height=${t.height}&resize=contain&quality=${t.quality}` // literal, so the standing check reads it
 
@@ -131,11 +133,13 @@ Deno.serve(async (req) => {
   const out = await Promise.all(photos.map(async (p) => {
     let url: string | null = null
     let thumb: string | null = null
+    let sharp: string | null = null
     if (p.bucket === PUBLIC_BUCKET) {
       url = publicRender(p.path, FULL)
       thumb = publicRender(p.path, THUMB)
+      sharp = publicRender(p.path, SHARP)
     } else if (p.bucket === PRIVATE_BUCKET) {
-      ;[url, thumb] = await Promise.all([signedRender(p.path, FULL), signedRender(p.path, THUMB)])
+      ;[url, thumb, sharp] = await Promise.all([signedRender(p.path, FULL), signedRender(p.path, THUMB), signedRender(p.path, SHARP)])
       if (url && !thumb) thumb = url
     }
     if (!url) {
@@ -153,6 +157,7 @@ Deno.serve(async (req) => {
       rot_now: p.rot_now ?? 0,
       url,
       thumb,
+      sharp,
     }
   }))
 

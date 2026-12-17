@@ -6,6 +6,8 @@ import { loadGoogleMaps } from "@/lib/google-maps";
 import { normalizePins, pinEntries, pinLabel, type MapPins } from "@/lib/site-map-pins";
 import { todayHours, watchToday } from "@/lib/today";
 import { PhotoFrame } from "@/components/MarkedImage";
+import { ZoomStage } from "@/components/ZoomStage";
+import { useSharper, type Sharper } from "@/lib/zoom";
 
 const TITLE_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Roboto, sans-serif';
 const TEXT_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif';
@@ -25,6 +27,8 @@ export type DriverPagePhoto = {
   rot_now: number | null;
   url: string;
   thumb: string | null;
+  /** A sharper copy, for when the photo is brought close (Trello #287); without it the photo is the same, only bigger. */
+  sharp?: Sharper;
 };
 
 type Val = string | number | boolean | null | undefined;
@@ -127,7 +131,7 @@ const count = (v: unknown): number | null => {
 
 // ---------- Page ----------
 
-type Item = { id: string; title: string; at: number; of: number; url: string; thumb: string; note: string; marks: Annotation[]; edit: PhotoEdit | null };
+type Item = { id: string; title: string; at: number; of: number; url: string; thumb: string; sharp?: Sharper; note: string; marks: Annotation[]; edit: PhotoEdit | null };
 
 export function DriverPage({
   page,
@@ -171,6 +175,7 @@ export function DriverPage({
               of: all.length,
               url: p.url,
               thumb: p.thumb || p.url,
+          sharp: p.sharp,
               note: p.note ?? "",
               marks: diff ? rotateAnnotations(marks, diff) : marks,
               edit: p.edit ?? null,
@@ -521,7 +526,8 @@ function DirectionsButton({ target }: { target: { kind: "truck" | "gt" | "addres
 // ---------- Lightbox ----------
 
 /** One photo, large (Trello #284, pick V1): the part of the Site file big on top, the note and the arrows under the photo so nothing
- *  covers a sign, and every photo small at the bottom, a line between the parts. A swipe goes on, a double tap goes closer. */
+ *  covers a sign, and every photo small at the bottom, a line between the parts. A swipe goes on; two fingers or a double tap go closer
+ *  (ZoomStage, Trello #287). */
 function PhotoLightbox({
   items,
   index,
@@ -536,18 +542,12 @@ function PhotoLightbox({
   onPhotoError?: () => void;
 }) {
   const go = (delta: number) => onIndexChange((index + delta + items.length) % items.length);
-  const stage = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState({ w: 0, h: 0 });
   const [shape, setShape] = useState<{ id: string; ratio: number } | null>(null);
-  const [zoom, setZoom] = useState(false);
-  const spot = useRef({ fx: 0.5, fy: 0.5, ox: 0, oy: 0 });
-  const touch = useRef<{ x: number; y: number; at: number } | null>(null);
-  const lastTap = useRef({ x: 0, y: 0, at: 0 });
   const item = items[index];
   const ratio = shape?.id === item?.id ? shape.ratio : null;
-  const w = ratio ? Math.min(room.w, room.h / ratio) * (zoom ? 2.2 : 1) : 0;
+  const [sharp, closer] = useSharper(item.id, item.sharp);
 
   const view = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -573,35 +573,14 @@ function PhotoLightbox({
     body.overflow = "hidden";
     root.overscrollBehavior = "none";
     closeRef.current?.focus({ preventScroll: true });
-    const el = stage.current;
-    const read = () => el && setRoom({ w: el.clientWidth, h: el.clientHeight });
-    read();
-    const ro = typeof ResizeObserver === "undefined" || !el ? null : new ResizeObserver(read);
-    if (el) ro?.observe(el);
     return () => {
       [body.overflow, root.overscrollBehavior] = was;
-      ro?.disconnect();
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
   useEffect(() => {
-    setZoom(false);
     strip.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [index]);
-  useEffect(() => {
-    // a double tap goes to the place that was tapped
-    const el = stage.current, s = spot.current;
-    if (!zoom || !el || !ratio) return;
-    el.scrollLeft = s.fx * w - s.ox;
-    el.scrollTop = s.fy * w * ratio - s.oy;
-  }, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
-  function closer(x: number, y: number) {
-    const box = stage.current?.getBoundingClientRect(), photo = stage.current?.querySelector("[data-lightbox-photo]")?.getBoundingClientRect();
-    if (!box || !photo?.width) return;
-    spot.current = { fx: (x - photo.left) / photo.width, fy: (y - photo.top) / photo.height, ox: x - box.left, oy: y - box.top };
-    setZoom((z) => !z);
-  }
-
   if (typeof document === "undefined") return null;
   const round = "grid h-12 w-12 shrink-0 place-items-center rounded-full bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white";
   const arrow = (d: 1 | -1) => (
@@ -621,34 +600,9 @@ function PhotoLightbox({
           <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
         </button>
       </div>
-      <div
-        ref={stage}
-        className={`relative min-h-0 flex-1 ${zoom ? "overflow-auto" : "overflow-hidden"}`}
-        style={{ touchAction: zoom ? "pan-x pan-y" : "pan-y", overscrollBehavior: "contain" }}
-        onDoubleClick={(e) => closer(e.clientX, e.clientY)}
-        onTouchStart={(e) => { touch.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() } : null; }}
-        onTouchEnd={(e) => {
-          const s = touch.current, t = e.changedTouches[0];
-          touch.current = null;
-          if (!s || !t) return;
-          const dx = t.clientX - s.x, dy = t.clientY - s.y;
-          if (!zoom && items.length > 1 && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) return go(dx < 0 ? 1 : -1);
-          if (Math.hypot(dx, dy) > 10) return;
-          const l = lastTap.current, now = Date.now();
-          lastTap.current = { x: t.clientX, y: t.clientY, at: now };
-          if (now - l.at < 320 && Math.hypot(t.clientX - l.x, t.clientY - l.y) < 40) {
-            e.preventDefault(); // no second, made-up double click after it
-            lastTap.current = { x: 0, y: 0, at: 0 };
-            closer(t.clientX, t.clientY);
-          }
-        }}
-      >
-        <div className="flex items-center justify-center" style={zoom ? { minWidth: "100%", minHeight: "100%", width: w, height: w * (ratio ?? 1) } : { width: "100%", height: "100%" }}>
-          <div data-lightbox-photo className="shrink-0" style={w ? { width: w, height: w * ratio! } : { width: "100%", height: "100%" }}>
-            <PhotoFrame key={item.id + item.url} src={item.url} alt={`${item.title}, photo ${item.at}`} marks={item.marks} edit={item.edit} blur={false} minR={13} onError={onPhotoError} onRatio={(r) => setShape({ id: item.id, ratio: r })} className="h-full w-full" />
-          </div>
-        </div>
-      </div>
+      <ZoomStage ratio={ratio} photoKey={item.id} onSwipe={items.length > 1 ? go : undefined} onCloser={closer} className="min-h-0 flex-1">
+        <PhotoFrame key={item.id + item.url} src={sharp ?? item.url} alt={`${item.title}, photo ${item.at}`} marks={item.marks} edit={item.edit} blur={false} minR={13} onError={onPhotoError} onRatio={(r) => setShape({ id: item.id, ratio: r })} className="h-full w-full" />
+      </ZoomStage>
       <div className="mx-auto flex w-full max-w-3xl shrink-0 items-center gap-2 px-3 pt-2.5">
         {arrow(-1)}
         <p className="max-h-[22vh] min-w-0 flex-1 overflow-y-auto whitespace-pre-line break-words text-center text-[16px] leading-snug text-white/90">{item.note}</p>

@@ -11,8 +11,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SET = ['DriverPage.tsx', 'MarkedImage.tsx', 'SiteTruck.tsx', 'access-pdf-types.ts', 'format.ts', 'google-maps.ts', 'site-map-pins.ts', 'site-map-pins.test.ts', 'marks.test.ts', 'today.ts', 'driver-view.test.ts']
-const PLANNER_PATH = { 'DriverPage.tsx': 'src/components', 'MarkedImage.tsx': 'src/components', 'SiteTruck.tsx': 'src/components' }
+const SET = ['DriverPage.tsx', 'MarkedImage.tsx', 'SiteTruck.tsx', 'ZoomStage.tsx', 'zoom.ts', 'zoom.test.ts', 'access-pdf-types.ts', 'format.ts', 'google-maps.ts', 'site-map-pins.ts', 'site-map-pins.test.ts', 'marks.test.ts', 'today.ts', 'driver-view.test.ts']
+const PLANNER_PATH = { 'DriverPage.tsx': 'src/components', 'MarkedImage.tsx': 'src/components', 'SiteTruck.tsx': 'src/components', 'ZoomStage.tsx': 'src/components' }
 
 // Import paths are the only allowed difference: each copy names the set's files from its own folders.
 // Line endings are not content: this repo's checkout may turn LF into CRLF.
