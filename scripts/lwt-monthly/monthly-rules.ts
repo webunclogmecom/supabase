@@ -541,8 +541,8 @@ export function explainError(status: number, raw: unknown): string {
     return 'That access key was not accepted. Check your access key, or ' +
       'ask the admin for your own.';
   if (t.indexOf('county template missing') !== -1)
-    return 'The county\u2019s official form is missing on the server, so ' +
-      'nothing can be rendered on it. This one is for the engineers.';
+    return 'The county\u2019s official form is missing, so nothing can be ' +
+      'filled in on it. Tell Fred.';
   // The service never answered, so there is no sentence to show (never the code or the HTML). Said for a read; a write that
   // may have gone through (Record, Generate) is worded by the page.
   if (serviceSilent(status, t))
@@ -572,7 +572,7 @@ export function asSentence(raw: string): string {
 export function recordOutcome(ok: boolean | null, raw: string) {
   if (ok === null) return {state: 'no_answer' as const, recorded: false};
   if (!ok) {
-    let why: unknown = raw, who = 'The server';
+    let why: unknown = raw, who = 'The report service';
     try {
       const j = JSON.parse(raw);
       // The edge says the bot lost the database's answer: maybe recorded, maybe not (never a refusal).

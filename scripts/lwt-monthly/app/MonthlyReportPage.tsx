@@ -772,8 +772,8 @@ export default function MonthlyReportPage({ functionsUrl, getToken, manifestsUrl
       }
       if (out.state === 'refused') setDlgErr(`${out.who}: ${plain(out.why)}`);
       else if (out.state === 'no_answer') setDlgWait(out.why || RECORD_AGAIN);
-      else if (out.state === 'already') setDlgErr('Nothing new was recorded: our database already holds a different filing under this report\u2019s key. Tell Fred before pressing again.');
-      else setDlgErr('The server answered without confirming the record. Check the filing history before pressing again.');
+      else if (out.state === 'already') setDlgErr('Nothing new was recorded: a different filing is already saved under this report\u2019s key. Tell Fred before pressing again.');
+      else setDlgErr('We did not get a clear answer, so we don\u2019t know if it was recorded. Check the filing history before pressing again.');
     } catch { setDlgWait(RECORD_AGAIN); } finally { setBusy(''); }
   }, [api, dialog, loadHome]);
 
