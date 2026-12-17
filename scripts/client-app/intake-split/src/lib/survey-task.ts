@@ -1,6 +1,7 @@
 // The Calendar and Jobber task of a site survey link (moved out of IntakeScheduleDialog: a split survey makes one per part, #278).
 import { toast } from "sonner";
 import { prodDb } from "@/lib/prod-db";
+import { plainError } from "@/lib/plain-error";
 
 const TASK_REFUSAL_CODES = [
   "unauthorized",
@@ -75,6 +76,6 @@ export async function makeSurveyTask(task: {
     reply.ok === false &&
     (reply.rolled_back === true || (typeof reply.code === "string" && TASK_REFUSAL_CODES.includes(reply.code) && jobberTaskEmpty))
   )
-    return { kind: "refused", message: typeof reply.message === "string" ? reply.message : "" };
+    return { kind: "refused", message: plainError(reply, "") };
   return { kind: "unknown" };
 }

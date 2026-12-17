@@ -633,7 +633,7 @@ export function IntakeScheduleDialog({ open, onOpenChange, propertyId }: Props) 
     const replies = split ? ((response.data as { parts?: Reply[] } | null)?.parts ?? []) : [response.data as Reply | null];
     if (replies.length !== drawnParts.length || replies.some((reply) => !reply?.url)) {
       setCreating(false);
-      setError(split ? "The server did not return every link. Look in the Picture Planner, under Forms." : "The server did not return a link.");
+      setError(split ? "Some links did not come back. Look in the Picture Planner, under Forms." : "No link came back. Try again in a minute.");
       void queryClient.invalidateQueries({ queryKey: ["intake-waiting", propertyId] });
       return;
     }
