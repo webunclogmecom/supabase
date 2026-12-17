@@ -14,6 +14,10 @@
 //      editing": only the white part may change, Google's docs read 2026-12-15) rebuilds what is behind.
 //   3. Only the painted part (a little wider, edges softened) is taken from Gemini's picture; the rest is the photo as served
 //      (Fred's default: "Only the spot where the person stood changes").
+// THE SERVER MAKES NO PICTURE (Trello #287, Dec 17: "why is this happening"). Until then it decoded, resized, blended and encoded
+// full photos here and Supabase stopped it for CPU or memory (status 546, 4 of 6 real uses). Now { ..., blend: "browser" } answers
+// Gemini's picture as it came and the browser puts only the painted part into the photo (clean-photo.ts in both apps). 🛑 Never
+// decode or encode a photo in this function again. The old way stays only for a page opened before that day, until it is taken out.
 // Nothing is stored here: the person sees before and after and presses Keep it; the page then uploads the result as a new site
 // photo with the person's own sign-in (client.add_site_photo). The photo as it was taken is never changed.
 // Paid key: Google does not train on these photos. 🛑 Never log a photo, a mask or the key. verify_jwt = true (config.toml).
@@ -30,9 +34,9 @@ const db = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefr
 const PUBLIC_BUCKET = 'GT - Visits Images', PRIVATE_BUCKET = 'intake-photos'
 const BOX = { width: 1600, height: 1600, resize: 'contain' as const, quality: 92 } // never a width alone: that crops (Trello #244)
 const PROMPT =
-  'Remove everything inside the masked area (people, their shadows, vehicles or loose objects) and rebuild what is ' +
-  'behind it so it matches the rest of the photo: the same floor, walls, light and perspective. Do not add anything new, ' +
-  'no people, no objects, no text.'
+  'Clean this photo: remove everything inside the masked area, whatever it is (crates, boxes, bins, bags, tools, hoses, ' +
+  'vehicles, people, with their shadows and reflections), and rebuild the floor, wall or ground behind it so it matches ' +
+  'the rest of the photo: the same material, light and perspective. Do not add anything new, no people, no objects, no text.'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -77,6 +81,54 @@ function maskOf(w: number, h: number, strokes: { x: number; y: number; r: number
   return m
 }
 
+/** Width and height from the file's own header: nothing is decoded. */
+function sizeOf(b: Uint8Array): { w: number; h: number } | null {
+  if (b[0] === 0x89 && b[1] === 0x50) { const v = new DataView(b.buffer, b.byteOffset); return { w: v.getUint32(16), h: v.getUint32(20) } }
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+    const m = b[i + 1]
+    if (m === 0xff) { i++; continue }
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { h: (b[i + 5] << 8) | b[i + 6], w: (b[i + 7] << 8) | b[i + 8] }
+    i += 2 + ((b[i + 2] << 8) | b[i + 3])
+  }
+  return null
+}
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c })
+/** The painted strokes, white on black, as a grey PNG: one byte a pixel, squeezed by the platform's own deflate. */
+async function maskPng(w: number, h: number, strokes: { x: number; y: number; r: number }[]): Promise<Uint8Array> {
+  const px = new Uint8Array((w + 1) * h) // each row starts with its filter byte, 0
+  for (const s of strokes) {
+    const cx = s.x * w, cy = s.y * h, r = Math.max(2, s.r * w)
+    for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(h - 1, Math.floor(cy + r)); y++) {
+      const half = Math.sqrt(r * r - (y - cy) ** 2), a = Math.max(0, Math.round(cx - half)), z = Math.min(w, Math.round(cx + half) + 1)
+      if (z > a) px.fill(255, y * (w + 1) + 1 + a, y * (w + 1) + 1 + z)
+    }
+  }
+  const idat = new Uint8Array(await new Response(new Blob([px]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer())
+  const chunk = (type: string, data: Uint8Array) => {
+    const o = new Uint8Array(12 + data.length), v = new DataView(o.buffer)
+    v.setUint32(0, data.length); for (let i = 0; i < 4; i++) o[4 + i] = type.charCodeAt(i)
+    o.set(data, 8)
+    let c = 0xffffffff; for (let i = 4; i < 8 + data.length; i++) c = CRC[(c ^ o[i]) & 255] ^ (c >>> 8)
+    v.setUint32(8 + data.length, (c ^ 0xffffffff) >>> 0)
+    return o
+  }
+  const head = new Uint8Array(13), hv = new DataView(head.buffer); hv.setUint32(0, w); hv.setUint32(4, h); head[8] = 8 // 8 bit, grey
+  const parts = [Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), chunk('IHDR', head), chunk('IDAT', idat), chunk('IEND', new Uint8Array(0))]
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0
+  for (const p of parts) { out.set(p, at); at += p.length }
+  return out
+}
+
+/** What went wrong at Google, in words a person can act on; the raw answer goes to the log, never to the screen. */
+function refusal(status: number, raw: string): { status: number; code: string; message: string } {
+  if (status === 429 && /spend|billing|budget|monthly|prepay|credit/i.test(raw)) return { status: 429, code: 'spend_limit', message: 'The monthly limit for cleaning photos is used up. Ask Fred to raise it.' }
+  if (status === 429) return { status: 429, code: 'busy', message: 'Gemini has too many requests at the moment. Wait a minute and try again: what you painted stays.' }
+  if (status === 401 || status === 403) return { status: 502, code: 'key', message: 'Google did not accept our key, so no photo can be cleaned. Tell Fred.' }
+  if (status >= 500) return { status: 502, code: 'google_down', message: 'Gemini is not working at the moment. Try again in a few minutes: what you painted stays.' }
+  if (/safety|policy|prohibited|blocked/i.test(raw)) return { status: 422, code: 'refused', message: 'Gemini refused to change this photo (its safety rules). Paint a smaller part, away from faces, and try again.' }
+  return { status: 502, code: 'not_accepted', message: 'Gemini did not accept this photo. Try again, and tell Fred if it happens twice.' }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json(405, { ok: false, message: 'Method not allowed.' })
@@ -84,9 +136,9 @@ Deno.serve(async (req) => {
   if (!token) return json(401, { ok: false, message: 'Please sign in again.' })
   const denied = await checkAppAction(token, 'remove_people_from_photo')
   if (denied) return json(denied.status, { ok: false, message: denied.message })
-  if (!KEY) return json(500, { ok: false, message: 'Removing people is not set up yet. Ask Fred.' })
+  if (!KEY) return json(500, { ok: false, message: 'Cleaning a photo is not set up yet. Ask Fred.' })
 
-  let b: { property_id?: unknown; photo_id?: unknown; strokes?: unknown }
+  let b: { property_id?: unknown; photo_id?: unknown; strokes?: unknown; blend?: unknown }
   try { b = await req.json() } catch { return json(400, { ok: false, message: 'Could not read the request.' }) }
   const pid = Number(b.property_id), photoId = Number(b.photo_id)
   const strokes = Array.isArray(b.strokes) ? b.strokes : []
@@ -103,22 +155,25 @@ Deno.serve(async (req) => {
   if (!bytes) return json(503, { ok: false, message: 'The photo could not be read. Try again.' })
   const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8, isPng = bytes[0] === 0x89 && bytes[1] === 0x50
   if (!isJpeg && !isPng) return json(415, { ok: false, message: 'This photo cannot be changed here (its file type).' })
-  let base: Image
-  try { base = await decode(bytes) as Image } catch { return json(415, { ok: false, message: 'This photo cannot be changed here.' }) }
-  const W = base.width, H = base.height
+  const inBrowser = b.blend === 'browser'
+  let base: Image | null = null
+  if (!inBrowser) try { base = await decode(bytes) as Image } catch { return json(415, { ok: false, message: 'This photo cannot be changed here.' }) }
+  const size = base ? { w: base.width, h: base.height } : sizeOf(bytes)
+  if (!size) return json(415, { ok: false, message: 'This photo cannot be changed here (its file could not be read).' })
+  const W = size.w, H = size.h
   if (Math.min(W, H) < 512) return json(422, { ok: false, message: 'This photo is too small to change.' })
 
-  const sent = maskOf(W, H, strokes as { x: number; y: number; r: number }[], 0)
+  const mask = await maskPng(W, H, strokes as { x: number; y: number; r: number }[])
   const body = {
     model: MODEL,
     input: [
       { type: 'image', mime_type: isPng ? 'image/png' : 'image/jpeg', data: encodeBase64Chunked(bytes), annotations: [{ type: 'image_metadata', reference_type: 'base_image' }] },
-      { type: 'image', mime_type: 'image/png', data: encodeBase64Chunked(await sent.encode(1)), annotations: [{ type: 'image_metadata', reference_type: 'mask' }] },
+      { type: 'image', mime_type: 'image/png', data: encodeBase64Chunked(mask), annotations: [{ type: 'image_metadata', reference_type: 'mask' }] },
       { type: 'text', text: PROMPT },
     ],
     response_modalities: ['text', 'image'],
     generation_config: { thinking_level: 'medium' },
-    response_format: { type: 'image', mime_type: 'image/png', image_size: '2K' },
+    response_format: { type: 'image', mime_type: inBrowser ? 'image/jpeg' : 'image/png', image_size: '2K' },
   }
   let r: Response
   try {
@@ -128,15 +183,25 @@ Deno.serve(async (req) => {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(120_000),
     })
-  } catch {
-    return json(504, { ok: false, message: 'The photo service took too long. Try again.' })
+  } catch (e) {
+    const slow = (e as Error)?.name === 'TimeoutError'
+    console.error('clean', slow ? 'timeout' : 'no_answer', 'photo', photoId)
+    return slow ? json(504, { ok: false, code: 'timeout', message: 'Gemini took longer than 2 minutes. Try again, or paint a smaller part.' })
+      : json(502, { ok: false, code: 'no_answer', message: 'Gemini could not be reached. Try again in a minute: what you painted stays.' })
   }
   const j = await r.json().catch(() => ({}))
-  if (r.status === 429) return json(429, { ok: false, message: 'The photo service is busy. Wait a minute and try again.' })
-  if (!r.ok) return json(502, { ok: false, message: 'The photo service refused the photo. Try again.', detail: `status=${r.status} ${String(j?.error?.message ?? '').slice(0, 200)}` })
+  if (!r.ok) {
+    const raw = String(j?.error?.message ?? '').slice(0, 200), no = refusal(r.status, raw)
+    console.error('clean', no.code, 'photo', photoId, 'google', r.status, raw)
+    return json(no.status, { ok: false, code: no.code, message: no.message })
+  }
   const out = (j.steps ?? []).filter((s: { type?: string }) => s.type === 'model_output').flatMap((s: { content?: unknown[] }) => s.content ?? [])
-  const img = out.find((c: { type?: string }) => c.type === 'image') as { data?: string } | undefined
-  if (!img?.data) return json(502, { ok: false, message: 'No picture came back. Try again.' })
+  const img = out.find((c: { type?: string }) => c.type === 'image') as { data?: string; mime_type?: string } | undefined
+  if (!img?.data) {
+    console.error('clean', 'no_picture', 'photo', photoId, JSON.stringify(j).slice(0, 300))
+    return json(502, { ok: false, code: 'no_picture', message: 'Gemini answered without a picture. Try again, or paint a little more around what has to go.' })
+  }
+  if (!base) return json(200, { ok: true, blend: 'browser', image: img.data, mime: img.mime_type ?? 'image/jpeg', width: W, height: H })
 
   // the photo as served everywhere, Gemini's picture only where it was painted (8 px wider, the edge blended)
   let ai: Image
