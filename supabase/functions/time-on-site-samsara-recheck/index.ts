@@ -302,7 +302,9 @@ function runRule(inputs, knobs = {}) {
     if (v.tap < v.w[0] || v.tap >= v.w[1]) hold('other_day');
     if (m.status === 'held_both_ends') hold('both_ends');
     if (['several', 'no_free_stay', 'two_parkings', 'same_client_two_dates', 'contested_part'].includes(m.status)) hold(m.status);
-    if (o.other_trucks) hold('another_truck');
+    // #289 (Fred 2026-12-17, "Never, trust the set truck"): when the set truck's own stop holds the completion (basis tap),
+    // another truck near the place asks nobody; with no such stop the question stays.
+    if (o.other_trucks && m.basis !== 'tap') hold('another_truck');
     if (m.status === 'stay') {
       if (m.shared) hold('shared_stay');
       if (m.loads) hold('loads');
