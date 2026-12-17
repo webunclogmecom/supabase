@@ -119,14 +119,16 @@ async function maskPng(w: number, h: number, strokes: { x: number; y: number; r:
   return out
 }
 
-/** What went wrong at Google, in words a person can act on; the raw answer goes to the log, never to the screen. */
+/** What went wrong at Google, in words a person can act on; the raw answer goes to the log, never to the screen. No tech word
+ *  in a message (no Gemini, Google, server, key, request): the office reads them (Fred, 2026-12-17: "the error messages can't be
+ *  tech messages, make it simpler for the people who aren't tech savvy"). */
 function refusal(status: number, raw: string): { status: number; code: string; message: string } {
-  if (status === 429 && /spend|billing|budget|monthly|prepay|credit/i.test(raw)) return { status: 429, code: 'spend_limit', message: 'The monthly limit for cleaning photos is used up. Ask Fred to raise it.' }
-  if (status === 429) return { status: 429, code: 'busy', message: 'Gemini has too many requests at the moment. Wait a minute and try again: what you painted stays.' }
-  if (status === 401 || status === 403) return { status: 502, code: 'key', message: 'Google did not accept our key, so no photo can be cleaned. Tell Fred.' }
-  if (status >= 500) return { status: 502, code: 'google_down', message: 'Gemini is not working at the moment. Try again in a few minutes: what you painted stays.' }
-  if (/safety|policy|prohibited|blocked/i.test(raw)) return { status: 422, code: 'refused', message: 'Gemini refused to change this photo (its safety rules). Paint a smaller part, away from faces, and try again.' }
-  return { status: 502, code: 'not_accepted', message: 'Gemini did not accept this photo. Try again, and tell Fred if it happens twice.' }
+  if (status === 429 && /spend|billing|budget|monthly|prepay|credit/i.test(raw)) return { status: 429, code: 'spend_limit', message: 'Photo cleaning is used up for this month. Ask Fred.' }
+  if (status === 429) return { status: 429, code: 'busy', message: 'Too many photos are being cleaned right now. Wait a minute and try again. What you painted is still there.' }
+  if (status === 401 || status === 403) return { status: 502, code: 'key', message: 'Photo cleaning is not working right now. Tell Fred.' }
+  if (status >= 500) return { status: 502, code: 'google_down', message: 'Photo cleaning is not working right now. Try again in a few minutes. What you painted is still there.' }
+  if (/safety|policy|prohibited|blocked/i.test(raw)) return { status: 422, code: 'refused', message: "This part of the photo can't be cleaned. Paint a smaller part, away from faces, and try again." }
+  return { status: 502, code: 'not_accepted', message: 'This photo could not be cleaned this time. Try again, and tell Fred if it happens again.' }
 }
 
 Deno.serve(async (req) => {
@@ -136,10 +138,10 @@ Deno.serve(async (req) => {
   if (!token) return json(401, { ok: false, message: 'Please sign in again.' })
   const denied = await checkAppAction(token, 'remove_people_from_photo')
   if (denied) return json(denied.status, { ok: false, message: denied.message })
-  if (!KEY) return json(500, { ok: false, message: 'Cleaning a photo is not set up yet. Ask Fred.' })
+  if (!KEY) return json(500, { ok: false, message: 'Photo cleaning is not working right now. Tell Fred.' })
 
   let b: { property_id?: unknown; photo_id?: unknown; strokes?: unknown; blend?: unknown }
-  try { b = await req.json() } catch { return json(400, { ok: false, message: 'Could not read the request.' }) }
+  try { b = await req.json() } catch { return json(400, { ok: false, message: 'Something went wrong. Reload the page and try again.' }) }
   const pid = Number(b.property_id), photoId = Number(b.photo_id)
   const strokes = Array.isArray(b.strokes) ? b.strokes : []
   const fine = (v: unknown, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= hi
@@ -154,14 +156,14 @@ Deno.serve(async (req) => {
   const bytes = await photoBytes(own.bucket, own.path)
   if (!bytes) return json(503, { ok: false, message: 'The photo could not be read. Try again.' })
   const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8, isPng = bytes[0] === 0x89 && bytes[1] === 0x50
-  if (!isJpeg && !isPng) return json(415, { ok: false, message: 'This photo cannot be changed here (its file type).' })
+  if (!isJpeg && !isPng) return json(415, { ok: false, message: "This photo can't be cleaned. Try a different photo." })
   const inBrowser = b.blend === 'browser'
   let base: Image | null = null
-  if (!inBrowser) try { base = await decode(bytes) as Image } catch { return json(415, { ok: false, message: 'This photo cannot be changed here.' }) }
+  if (!inBrowser) try { base = await decode(bytes) as Image } catch { return json(415, { ok: false, message: "This photo can't be cleaned. Try a different photo." }) }
   const size = base ? { w: base.width, h: base.height } : sizeOf(bytes)
-  if (!size) return json(415, { ok: false, message: 'This photo cannot be changed here (its file could not be read).' })
+  if (!size) return json(415, { ok: false, message: "This photo can't be cleaned. Try a different photo." })
   const W = size.w, H = size.h
-  if (Math.min(W, H) < 512) return json(422, { ok: false, message: 'This photo is too small to change.' })
+  if (Math.min(W, H) < 512) return json(422, { ok: false, message: 'This photo is too small to clean. Try a bigger photo.' })
 
   const mask = await maskPng(W, H, strokes as { x: number; y: number; r: number }[])
   const body = {
@@ -186,8 +188,8 @@ Deno.serve(async (req) => {
   } catch (e) {
     const slow = (e as Error)?.name === 'TimeoutError'
     console.error('clean', slow ? 'timeout' : 'no_answer', 'photo', photoId)
-    return slow ? json(504, { ok: false, code: 'timeout', message: 'Gemini took longer than 2 minutes. Try again, or paint a smaller part.' })
-      : json(502, { ok: false, code: 'no_answer', message: 'Gemini could not be reached. Try again in a minute: what you painted stays.' })
+    return slow ? json(504, { ok: false, code: 'timeout', message: 'Cleaning took too long. Try again, or paint a smaller part.' })
+      : json(502, { ok: false, code: 'no_answer', message: 'Photo cleaning is not working right now. Try again in a few minutes. What you painted is still there.' })
   }
   const j = await r.json().catch(() => ({}))
   if (!r.ok) {
@@ -199,13 +201,13 @@ Deno.serve(async (req) => {
   const img = out.find((c: { type?: string }) => c.type === 'image') as { data?: string; mime_type?: string } | undefined
   if (!img?.data) {
     console.error('clean', 'no_picture', 'photo', photoId, JSON.stringify(j).slice(0, 300))
-    return json(502, { ok: false, code: 'no_picture', message: 'Gemini answered without a picture. Try again, or paint a little more around what has to go.' })
+    return json(502, { ok: false, code: 'no_picture', message: 'No cleaned photo came back. Try again, or paint a little more around what has to go.' })
   }
   if (!base) return json(200, { ok: true, blend: 'browser', image: img.data, mime: img.mime_type ?? 'image/jpeg', width: W, height: H })
 
   // the photo as served everywhere, Gemini's picture only where it was painted (8 px wider, the edge blended)
   let ai: Image
-  try { ai = await decode(fromB64(img.data)) as Image } catch { return json(502, { ok: false, message: 'The picture that came back could not be read.' }) }
+  try { ai = await decode(fromB64(img.data)) as Image } catch { return json(502, { ok: false, message: 'No cleaned photo came back. Try again, or paint a little more around what has to go.' }) }
   if (ai.width !== W || ai.height !== H) ai.resize(W, H)
   const keep = maskOf(W, H, strokes as { x: number; y: number; r: number }[], 8), core = maskOf(W, H, strokes as { x: number; y: number; r: number }[], 2)
   const bb = base.bitmap, ab = ai.bitmap, kb = keep.bitmap, cb = core.bitmap
