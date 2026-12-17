@@ -80,7 +80,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - A storage picture asked by width alone is cropped: add `resize=contain`.
 - The std `encodeBase64` kills an edge function at about 5 MB and leaves no trace: use `encodeBase64Chunked` (in `send-derm-email` and `send-visit-photos-email`, kept identical).
 - A PDF printed by Chromium stores photos as huge bitmaps: `pdf_service/pdf_shrink.py` makes them JPEG again afterwards. Keep that step, and never shrink the pictures: GDO numbers on a scan must stay readable.
-- Any message staff can see is a plain sentence: what is wrong, what to do. The code goes in DETAIL (`blocker=...`), never in the message.
+- Any message staff can see is a plain sentence: what is wrong, what to do, with no tech word (server, database, Gemini, key, request). The code goes in DETAIL (`blocker=...`), never in the message.
 - A picture on a "reason for this change" is saved only by `client.attach_reason_photo`, never by writing `photos` or `photo_links`. To remove it: `client.remove_reason_photo`, then delete the file it returns through the Storage API.
 
 ### [Jobber](../../UnclogMe/Supabase/docs/rules/jobber.md)
