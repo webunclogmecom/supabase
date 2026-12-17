@@ -1,6 +1,6 @@
 -- Standing check of derm.manifest_activity_lines (the Ops Portal Manifests Activity, A1): every stamp and every sheet completion
 -- since the old Stamp Studio stopped writing its unnamed default "stamp-studio" (its last one: 2026-10-18) names who did it:
--- a person, "The robot" or "Database maintenance". Never "Not recorded".
+-- a person, "The robot" or "Automatic" (a script or a session; "Database maintenance" until 2026-12-17). Never "Not recorded".
 -- Why (Fred, 2026-12-15, after the re-check of the weekend builds): "yes fix both". A Claude session wrote "Supabase 2 session (...)"
 -- as completed_by on 11 sheets and the Activity showed "Not recorded marked the address sheet completed" (migration
 -- 2026-12-15_2245_manifest_activity_session_labels in the vault).
