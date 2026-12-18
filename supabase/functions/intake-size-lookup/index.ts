@@ -1,4 +1,5 @@
 import { isSecretKeyCaller } from "../_shared/service-caller.ts";
+import { checkAppAction } from "../_shared/access-check.ts";
 // intake-size-lookup: the AI lookup of a grease trap's gallons from what a collector typed on a site survey form.
 //
 // Yan (2026-10-21): "if we know the model of the grease trap we don't need to measure it ... have the AI fill it out
@@ -21,6 +22,10 @@ import { isSecretKeyCaller } from "../_shared/service-caller.ts";
 // Body: { limit?: number (1-5, default 3), dry_run?: boolean, kind?: "model"|"measurements", text?: string }
 //   kind + text with dry_run: look up that text and write nothing (checks). Without text: the backlog.
 // Models and keys: docs/reference/anthropic-api-usage.md.
+//
+// STAFF (2026-12-18, Fred: "here at `Model on the plate` i want to have the same AI search there once we have it"): a
+// signed-in person with the Page Builder's Edit sends { kind: "model", text }. A model already searched answers at once
+// from the table; a new one is searched once, stored like the others, and at most DAY_LIMIT new ones a day.
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -209,9 +214,54 @@ async function lookUp(kind: string, text: string): Promise<Row> {
   throw new Error(`unknown kind ${kind}`);
 }
 
+// where the Page Builder lives: the Ops Portal and the old Picture Planner
+const ORIGINS = ["https://ops.unclogme.app", "https://planner.unclogme.app"];
+const cors = (origin: string | null): Record<string, string> => ({
+  "Access-Control-Allow-Origin": origin && ORIGINS.includes(origin) ? origin : ORIGINS[0],
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-app-source",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Vary": "Origin",
+});
+const DAY_LIMIT = 60; // new models searched from the Page Builder in 24 hours, about 25 cents each
+const ANSWER = "input_text,status,gallons,brand,model,dimensions,source_url,summary";
+async function staffSearch(req: Request, h: Record<string, string>): Promise<Response> {
+  const out = (p: unknown, status = 200) => new Response(JSON.stringify(p), { status, headers: { ...h, "Content-Type": "application/json" } });
+  const say = (status: number, message: string) => out({ ok: false, message }, status);
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const denied = await checkAppAction(token, "search_trap_size");
+  if (denied) return say(denied.status, denied.message);
+  const body = await req.json().catch(() => ({}));
+  const text = typeof body?.text === "string" ? body.text.replace(/\s+/g, " ").trim() : "";
+  if (body?.kind !== "model" || !/[a-z0-9]/i.test(text) || text.length > 100) return say(400, "Type the model on the plate, 100 characters at most.");
+  const FAILED = "The AI search did not finish. Try again in a moment.";
+  const table = `${SUPABASE_URL}/rest/v1/grease_trap_size_lookups`;
+  const k = await fetch(`${SUPABASE_URL}/rest/v1/rpc/fn_size_lookup_key`, { method: "POST", headers: db, body: JSON.stringify({ p: text }) });
+  const key = k.ok ? await k.json() : null;
+  if (typeof key !== "string" || !key) { console.error("staff search: key", k.status); return say(502, FAILED); }
+  const s = await fetch(`${table}?kind=eq.model&input_key=eq.${encodeURIComponent(key)}&select=${ANSWER},attempts&limit=1`, { headers: db });
+  if (!s.ok) { console.error("staff search: read", s.status); return say(502, FAILED); }
+  const [{ attempts = 0, ...stored } = {} as Record<string, any>] = await s.json();
+  if (stored.status === "found" || stored.status === "not_found") return out({ ok: true, answer: stored });
+  if (!ANTHROPIC_API_KEY) return say(502, FAILED);
+  const since = new Date(Date.now() - 86_400_000).toISOString();
+  const n = await fetch(`${table}?select=id&kind=eq.model&details->>asked=eq.page_builder&looked_up_at=gte.${since}&limit=${DAY_LIMIT}`, { headers: db });
+  if (!n.ok) { console.error("staff search: count", n.status); return say(502, FAILED); }
+  if ((await n.json()).length >= DAY_LIMIT) return say(429, `The AI has searched ${DAY_LIMIT} new models in the last 24 hours, the most for one day. Type the gallons by hand, or try again tomorrow.`);
+  let row: Record<string, any>;
+  try { const r = await lookUp("model", text); row = { ...r, details: { ...(r.details as Record<string, unknown>), asked: "page_builder" }, last_error: null }; }
+  catch (e) { row = { status: "error", gallons: null, details: { asked: "page_builder" }, last_error: String((e as Error)?.message ?? e).slice(0, 1000) }; }
+  const w = await fetch(`${table}?on_conflict=kind,input_key`, { method: "POST", headers: { ...db, Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ kind: "model", input_text: text, input_key: key, attempts: attempts + 1, looked_up_at: new Date().toISOString(), ...row }) });
+  if (!w.ok) console.error("staff search: write", w.status, (await w.text()).slice(0, 200));
+  if (row.status === "error") { console.error("staff search:", row.last_error); return say(502, FAILED); }
+  return out({ ok: true, answer: { input_text: text, status: row.status, gallons: row.gallons ?? null, brand: row.brand ?? null, model: row.model ?? null, dimensions: row.dimensions ?? null, source_url: row.source_url ?? null, summary: row.summary ?? null } });
+}
+
 Deno.serve(async (req) => {
+  const h = cors(req.headers.get("origin"));
+  if (req.method === "OPTIONS") return new Response("ok", { headers: h }); // a browser asks first, without its sign-in
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
-  if (bearerRole(req) !== "service_role") return json({ error: "service_role only" }, 403);
+  if (bearerRole(req) !== "service_role") return await staffSearch(req, h);
   if (!ANTHROPIC_API_KEY) return json({ error: "ANTHROPIC_API_KEY is not set" }, 500);
   const body = await req.json().catch(() => ({}));
   const dryRun = body.dry_run === true;

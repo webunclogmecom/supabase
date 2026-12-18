@@ -13,25 +13,28 @@ const src = fs.readFileSync(process.env.GUARD_SRC || new URL('../../supabase/fun
 const js = edgeVmSource(src);
 const jwt = (role) => 'h.' + Buffer.from(JSON.stringify({ role })).toString('base64') + '.s';
 
-async function run(replies, { backlog, body = {}, role = 'service_role' } = {}) {
-  const writes = [], calls = [];
+async function run(replies, { backlog, body = {}, role = 'service_role', right = true, stored = [], today = 0, method = 'POST' } = {}) {
+  const writes = [], calls = [], asked = [], reads = [];
   let handler;
   const queue = [...replies];
   const ctx = {
-    Deno: { env: { get: (k) => ({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', ANTHROPIC_API_KEY: 'ak' })[k] },
+    Deno: { env: { get: (k) => ({ SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc', SUPABASE_ANON_KEY: 'anon', ANTHROPIC_API_KEY: 'ak' })[k] },
             serve: (h) => { handler = h; } },
     fetch: async (url, opts = {}) => {
       url = String(url);
       if (url.includes('/rest/v1/v_size_lookup_backlog')) return Response.json(backlog ?? []);
+      if (url.includes('/rpc/check_app_action')) { asked.push(JSON.parse(opts.body).p_action); return right ? Response.json(true) : Response.json({ code: '42501', message: 'You do not have access to do this.' }, { status: 403 }); }
+      if (url.includes('/rpc/fn_size_lookup_key')) return Response.json(JSON.parse(opts.body).p.toLowerCase());
+      if (url.includes('/rest/v1/grease_trap_size_lookups') && (opts.method ?? 'GET') === 'GET') { reads.push(url); return Response.json(url.includes('input_key=eq.') ? stored : Array.from({ length: today }, (_, id) => ({ id }))); }
       if (url.includes('api.anthropic.com')) { calls.push({ body: JSON.parse(opts.body), headers: opts.headers }); return Response.json(queue.shift()); }
       if (url.includes('/rest/v1/grease_trap_size_lookups')) { writes.push({ url, body: JSON.parse(opts.body), headers: opts.headers }); return new Response(null, { status: 201 }); }
       throw new Error('unexpected fetch ' + url);
     },
-    Response, Request, JSON, String, Number, Math, Date, Array, Set, Error, Object, atob, btoa, console, isFinite,
+    Response, Request, JSON, String, Number, Math, Date, Array, Set, Error, Object, atob, btoa, console: { ...console, error: () => {} }, isFinite, encodeURIComponent,
   };
   vm.runInNewContext(js, ctx);
-  const res = await handler(new Request('https://fn', { method: 'POST', headers: { authorization: 'Bearer ' + jwt(role) }, body: JSON.stringify(body) }));
-  return { status: res.status, body: await res.json(), writes, calls };
+  const res = await handler(new Request('https://fn', { method, headers: { authorization: 'Bearer ' + jwt(role), origin: 'https://ops.unclogme.app' }, body: method === 'POST' ? JSON.stringify(body) : undefined }));
+  return { status: res.status, headers: res.headers, body: await res.json().catch(() => null), writes, calls, asked, reads };
 }
 
 const MODEL_ITEM = [{ kind: 'model', input_key: 'zurn gt2700-100', input_text: 'Zurn GT2700-100', intake_id: 9, attempts: 0 }];
@@ -136,9 +139,19 @@ r = await run([{ stop_reason: 'tool_use', content: [search(['https://zurn.com/gt
 assert.strictEqual(r.writes.length, 0);
 assert.strictEqual(r.body.results[0].gallons, 92);
 
-// 11. only service_role
-r = await run([], { role: 'authenticated', backlog: MODEL_ITEM });
-assert.strictEqual(r.status, 403);
-assert.strictEqual(r.calls.length, 0);
+// 11. the door for staff (2026-12-18): the right first, then the stored answer, then one search that is stored
+const ask = { kind: 'model', text: ' Zurn   GT2700-100 ' }, me = { role: 'authenticated', body: ask }, good = [{ stop_reason: 'tool_use', model: 'claude-opus-5-5', content: [search(['https://zurn.com/gt2700.pdf']), result(found)] }];
+r = await run([], { ...me, right: false, backlog: MODEL_ITEM });
+assert.strictEqual(r.status, 403); assert.deepStrictEqual([r.calls.length, r.writes.length, r.reads.length], [0, 0, 0], 'no right: nothing is read, searched or written'); assert.deepStrictEqual(r.asked, ['search_trap_size']);
+r = await run([], { ...me, stored: [{ input_text: 'zurn gt2700-100', status: 'found', gallons: 92, attempts: 1 }] });
+assert.strictEqual(r.body.answer.gallons, 92); assert.ok(!('attempts' in r.body.answer)); assert.deepStrictEqual([r.calls.length, r.writes.length], [0, 0], 'a model already searched is never paid twice');
+r = await run([], { ...me, stored: [{ status: 'not_found', gallons: null, attempts: 1 }] }); assert.strictEqual(r.calls.length, 0, 'nor one that was not found');
+r = await run(good, me);
+assert.strictEqual(r.status, 200); assert.strictEqual(r.body.answer.gallons, 92); assert.strictEqual(r.writes.length, 1); assert.strictEqual(r.writes[0].body.input_text, 'Zurn GT2700-100'); assert.strictEqual(r.writes[0].body.details.asked, 'page_builder'); assert.strictEqual(r.writes[0].body.attempts, 1); assert.ok(r.headers.get('access-control-allow-origin'), 'the browser may read it');
+r = await run(good, { ...me, stored: [{ status: 'error', attempts: 3 }] }); assert.strictEqual(r.body.answer.gallons, 92, 'an unfinished search is tried again by a person'); assert.strictEqual(r.writes[0].body.attempts, 4);
+r = await run(good, { ...me, today: 60 }); assert.strictEqual(r.status, 429); assert.deepStrictEqual([r.calls.length, r.writes.length], [0, 0], 'the day has a limit'); assert.ok(/most for one day/.test(r.body.message));
+r = await run([{ stop_reason: 'refusal', content: [] }], me); assert.strictEqual(r.status, 502); assert.strictEqual(r.writes[0].body.status, 'error'); assert.ok(!/anthropic|error|status|key/i.test(r.body.message), 'plain words');
+for (const bad of [{ kind: 'model', text: '!!!' }, { kind: 'model', text: 'a'.repeat(101) }, { kind: 'measurements', text: '48 x 24 x 36' }, {}, { limit: 5 }]) { r = await run([], { ...me, body: bad, backlog: MODEL_ITEM }); assert.strictEqual(r.status, 400); assert.strictEqual(r.calls.length, 0); }
+r = await run([], { role: 'authenticated', method: 'OPTIONS' }); assert.strictEqual(r.status, 200); assert.strictEqual(r.asked.length, 0);
 
 console.log('intake_size_lookup_guard: all checks passed');
