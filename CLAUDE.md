@@ -60,7 +60,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - Field people read only the survey forms assigned to them: every new reader calls `client.fn_intake_assigned_to_me`. In `public.fn_request_gate` never open a view or table path for them: it would hand out lock box codes.
 - A person with no app may set only their own photo, through `hr.set_employee_photo`. Never widen that door.
 - A signed-in person uploads or reads a file of `GT - Visits Images`, never deletes, replaces or moves one (K1): a new need is a server function, never a policy again.
-- A person with no app reads only their own day (`ops.portal_my_work()`). A new count for the bell or the Home goes in `ops.portal_waiting()`. No money reaches the office: only the Admin group gets `business` in `ops.portal_home()`.
+- A person with no app reads only their own day (`ops.portal_my_work()`). A new count for the bell goes in `ops.portal_waiting()`, a new named row of the Home in `ops.portal_home_lists()`, behind the same app test. No money reaches the office: only the Admin group gets `business` in `ops.portal_home()`.
 - GDO reports still waiting = `derm.fn_gdo_pending()`, the one rule behind the bell, the Manifests filter and the health email. Never rebuild it from the bot's error rows: that misses the reports never tried.
 - A view lends its owner's rights to tables, not to a function inside it: make that function `SECURITY DEFINER` with a pinned `search_path` and grant EXECUTE to the view's readers.
 - RLS does not protect an owner-rights view, and new objects get grants nobody wrote: read `relacl` after creating one and `REVOKE ALL` the rest. Test with `SET LOCAL ROLE authenticated`: `postgres` skips every grant.
