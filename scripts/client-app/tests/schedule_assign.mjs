@@ -342,7 +342,7 @@ for (const w of [1440, 375]) {
     const { ctx, p } = await open(w)
     await toSchedule(p)
     const t = await dlgText(p)
-    ok(t.includes(`${GAL_LABEL}: ${facts.gal162} gal on file, asked again next to the capacity plate photo.`) && !t.includes(`${GAL_LABEL}: ${facts.gal162} gal, already on file`),
+    ok(t.includes(`${GAL_LABEL}: ${facts.gal162} gal on file, asked again with the grease trap's size.`) && !t.includes(`${GAL_LABEL}: ${facts.gal162} gal, already on file`),
       `${w}: [new] the gallons note says it is asked again`, (t.match(/[^.]*gal(, already)? on file[^.]*\./g) || []).slice(0, 3))
     await ctx.close()
   })

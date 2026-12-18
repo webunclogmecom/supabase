@@ -1031,10 +1031,10 @@ export function IntakeScheduleDialog({ open, onOpenChange, propertyId }: Props) 
                                           )}
                                           <span>
                                             {held && item.question.question_key === GALLONS_KEY
-                                              ? `${item.question.label}: ${itemValue} on file, asked again next to the capacity plate photo.`
+                                              ? `${item.question.label}: ${itemValue} on file, asked again with the grease trap's size.`
                                               : held
                                               ? `${item.question.label}: ${itemValue} on file, asked again.`
-                                              : `No ${item.question.label.toLowerCase()} on file, so it is asked ${askedWhen(item.question)}.`}
+                                              : `No ${item.question.label.toLowerCase()} on file, so it is asked ${item.question.question_key === GALLONS_KEY ? "with the grease trap's size" : askedWhen(item.question)}.`}
                                           </span>
                                         </div>
                                       );

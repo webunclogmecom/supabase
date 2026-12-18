@@ -20,7 +20,7 @@ const ALWAYS = ['schedule_property_intake', 'intakeParentKey', 'v_intake_questio
   /(["'`])client-app\1/, 'Open this link on site to fill in the site survey form:', 'cancel_intake', 'Task made for ',
   'It is in Jobber and in the Calendar, with this link in its notes.', "'s name is already on the form.", 'Could not confirm the task. Check the Calendar before sending the link.',
   'Check the Calendar', 'No task was made, so the link was cancelled.', 'No task was made, and the link could not be cancelled. Cancel it in the Picture Planner, under Forms.',
-  'asked again next to the capacity plate photo.', "We couldn't load the staff list. Close this and try again.", 'rolled_back', 'jobber_task',
+  "asked again with the grease trap's size.", "We couldn't load the staff list. Close this and try again.", 'rolled_back', 'jobber_task',
   // the definite-refusal list (design 2.3): a code on it, with no jobber_task, cancels the link
   'intake_closed', 'jobber_rejected', 'property_without_client',
   // kept on purpose by the 2026-11-05 change
