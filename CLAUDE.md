@@ -180,6 +180,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 ### [The site survey](../../UnclogMe/Supabase/docs/rules/intake.md)
 - Link survey photos in `photo_links` as `property_intake`, NEVER as `property` or `client`: either one publishes them on the client's page.
 - Never copy `property_intakes.token` into a path, a caption, a log or a column staff can read: whoever holds it can answer in the person's place. The link is shown again only through `client.get_intake_link`.
+- A grease trap's measurements are ONE answer per trap, kept as one line (`48 x 24 x 36 in`) under `capacity_measure`; the form's three boxes come from the question's `dims`. Never one key per box: the size lookup reads that one text.
 
 ### [Tanks and Samsara](../../UnclogMe/Supabase/docs/rules/tanks-samsara.md)
 - Tank gallons, measured or estimated, never go into a DERM or monthly county filing. Apps never read the tank views: they call `public.get_pumping_figures`, `public.get_water_visits` or (Calendar) `ops.calendar_grease_estimates`.
