@@ -120,14 +120,14 @@ describe("today stays today", () => {
 
 describe("the page drivers open", () => {
   const photo = (id: number, section: DriverPagePhoto["section"]): DriverPagePhoto => ({ photo_id: id, section, note: null, marks: [], rot: 0, rot_now: 0, url: `${id}.jpg`, thumb: null });
-  const draw = (facts: Record<string, unknown>, hours: unknown, photos: DriverPagePhoto[], at: string) => {
+  const draw = (facts: Record<string, unknown>, hours: unknown, photos: DriverPagePhoto[], at: string, traps?: DriverPageData["content"]["traps"]) => {
     setSystemTime(ET(at));
     const page: DriverPageData = {
       property: { name: null, address: "1 Test St", city: "Miami", lat: 25.8, lng: -80.2, client_code: "112-YA", client_name: "Test client" },
       version: 1,
       approved_at: null,
       approved_by: null,
-      content: { facts, hours, notes: null, contacts: [], site_map: { pins: { truck: { lat: 25.8, lng: -80.2 } } }, include_map: true },
+      content: { facts, hours, notes: null, contacts: [], site_map: { pins: { truck: { lat: 25.8, lng: -80.2 } } }, include_map: true, traps },
     };
     return renderToStaticMarkup(createElement(DriverPage, { page, photos }));
   };
@@ -164,5 +164,24 @@ describe("the page drivers open", () => {
     expect(html).toContain('aria-label="Open Grease trap photo 1"');
     expect(html).toContain('aria-label="Open Lift station photo 1"');
     expect(html).toContain("Not on site: grease trap systems, lift stations<");
+  });
+
+  // Fred's pick D1 (2026-12-18): "grease trap one should have the picture for grease trap one, grease trap two ... for grease trap two"
+  test("each grease trap has its title, its size and its own photos, the ones of all first, its plate last", () => {
+    const at = (id: number, trap?: number, plate?: boolean) => ({ ...photo(id, "grease_trap"), trap, plate });
+    const traps = [{ model: "SI-50", gallons: 65 }, { model: "GB-75", gallons: 1125, l: 48, w: 24, h: 36 }, {}];
+    const html = draw({ gt_systems: 3, gallons: 1190 }, DKC, [at(1, 2, true), at(2, 2), at(3), at(4, 1)], MON_3PM, traps);
+    expect(html).toContain(">SI-50 · 65 gal<");
+    expect(html).toContain(">GB-75 · 1,125 gal · 48 x 24 x 36 in<");
+    const order = [...html.matchAll(/aria-label="Open ([^"]+ photo \d)"/g)].map((m) => m[1]);
+    expect(order).toEqual(["All the grease traps photo 1", "Grease trap 1 photo 1", "Grease trap 2 photo 1", "Grease trap 2 photo 2"]);
+    expect(html.indexOf("2.jpg")).toBeLessThan(html.indexOf("1.jpg"));
+    expect(html).not.toContain("GT3"); // nothing is known of it
+  });
+  test("with one grease trap: no second title, its model and size under the chips", () => {
+    const html = draw({ gt_systems: 1, gallons: 65 }, DKC, [photo(1, "grease_trap")], MON_3PM, [{ model: "SI-50", gallons: 65, l: 48, w: 24, h: 36 }]);
+    expect(html).toContain(">SI-50 · 48 x 24 x 36 in<");
+    expect(html).not.toContain("GT1");
+    expect(html).toContain('aria-label="Open Grease trap photo 1"');
   });
 });

@@ -85,6 +85,8 @@ type PagePhoto = {
   edit?: Record<string, unknown> | null
   rot?: number | null
   rot_now?: number | null
+  trap?: number | null
+  plate?: boolean | null
   bucket: string
   path: string
 }
@@ -155,6 +157,9 @@ Deno.serve(async (req) => {
       edit: p.edit && typeof p.edit === 'object' ? p.edit : null,
       rot: p.rot ?? 0,
       rot_now: p.rot_now ?? 0,
+      // which grease trap it shows (null = all of them) and whether it is that trap's plate (Fred, 2026-12-18)
+      trap: p.trap ?? null,
+      plate: p.plate === true,
       url,
       thumb,
       sharp,

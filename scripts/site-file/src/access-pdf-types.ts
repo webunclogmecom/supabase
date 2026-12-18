@@ -247,7 +247,14 @@ export type DayKey = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export type BuilderHours = Partial<Record<DayKey, { open: string; close: string }>>;
 export type BuilderContact = { name: string; phone: string; role: string };
 
+/** Where a grease trap's gallons came from. */
+export type TrapSource = "form" | "ai" | "calc" | "typed";
+/** One grease trap of the page (Fred, 2026-12-18), as typed: "" is empty. kept = a person saw the AI's number and kept the other. */
+export type TrapState = { model: string; l: string; w: string; h: string; gallons: string; from: TrapSource | null; kept: boolean };
+
 export type BuilderState = {
+  traps?: TrapState[]; // the page's grease traps, in order; rules in components/builder/grease-traps.ts
+  shows?: Record<string, string>; // photoId -> "1".."9", with "p" when it is that trap's plate; absent = all of them
   facts: Record<string, FactValue>;
   hours: BuilderHours;
   contacts: BuilderContact[];

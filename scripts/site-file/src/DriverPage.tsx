@@ -29,7 +29,13 @@ export type DriverPagePhoto = {
   thumb: string | null;
   /** A sharper copy, for when the photo is brought close (Trello #287); without it the photo is the same, only bigger. */
   sharp?: Sharper;
+  /** Which grease trap it shows (none = all of them), and whether it is that trap's plate (Fred, 2026-12-18). */
+  trap?: number | null;
+  plate?: boolean | null;
 };
+
+/** One grease trap: what its plate says and its size (Fred, 2026-12-18: "that information I also want to be shown there"). */
+export type DriverPageTrap = { model?: string | null; l?: number | null; w?: number | null; h?: number | null; gallons?: number | null };
 
 type Val = string | number | boolean | null | undefined;
 
@@ -85,6 +91,7 @@ export type DriverPageData = {
     contacts?: DriverPageContact[] | null;
     site_map?: DriverPageSiteMap | null;
     include_map?: boolean | null;
+    traps?: DriverPageTrap[] | null;
   };
 };
 
@@ -129,6 +136,26 @@ const count = (v: unknown): number | null => {
   return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
 };
 
+/** "GB-75 · 125 gal · 48 x 24 x 36 in": what is known of one grease trap, "" when nothing is. */
+const trapLine = (t: DriverPageTrap, gallons = true) =>
+  [has(t.model) && text(t.model), gallons && t.gallons && `${t.gallons.toLocaleString("en-US")} gal`, t.l && t.w && t.h && `${t.l} x ${t.w} x ${t.h} in`].filter(Boolean).join(" · ");
+/** The photos by part, in the order the page shows them. With two or more grease traps (Fred's pick D1, 2026-12-18) the photos of all
+ *  of them come first, then each trap's own, under its title. A plate comes last: the lids are what a driver looks for. */
+type PhotoPart = { key: string; title: string; trap?: number; photos: DriverPagePhoto[] };
+function partsOf(photos: DriverPagePhoto[], traps: number): PhotoPart[] {
+  const plateLast = (list: DriverPagePhoto[]) => [...list.filter((p) => !p.plate), ...list.filter((p) => p.plate)];
+  return SECTIONS.flatMap<PhotoPart>((s) => {
+    const own = photos.filter((p) => p.section === s.key);
+    if (s.key !== "grease_trap") return [{ ...s, photos: own }];
+    if (traps < 2) return [{ ...s, photos: plateLast(own) }];
+    const trapOf = (p: DriverPagePhoto) => (p.trap && p.trap <= traps ? p.trap : 0);
+    return [
+      { key: s.key, title: "All the grease traps", photos: own.filter((p) => !trapOf(p)) },
+      ...Array.from({ length: traps }, (_, i) => ({ key: `grease_trap_${i + 1}`, title: `Grease trap ${i + 1}`, trap: i + 1, photos: plateLast(own.filter((p) => trapOf(p) === i + 1)) })),
+    ];
+  });
+}
+
 // ---------- Page ----------
 
 type Item = { id: string; title: string; at: number; of: number; url: string; thumb: string; sharp?: Sharper; note: string; marks: Annotation[]; edit: PhotoEdit | null };
@@ -159,12 +186,12 @@ export function DriverPage({
   const contacts = (content.contacts ?? []).filter((c) => c && (has(c.name) || has(c.phone)));
   const [openIndex, setOpenIndex] = useState<number | null>(null);
 
+  const traps = content.traps ?? [];
   const sections = useMemo(
     () =>
-      SECTIONS.map((s) => ({
+      partsOf(photos, traps.length).map((s) => ({
         ...s,
-        items: photos
-          .filter((p) => p.section === s.key)
+        items: s.photos
           .map<Item>((p, i, all) => {
             const marks = p.marks ?? [];
             const diff = (p.rot_now ?? 0) - (p.rot ?? 0);
@@ -182,12 +209,15 @@ export function DriverPage({
             };
           }),
       })).filter((s) => s.items.length > 0),
-    [photos],
+    [photos, traps.length],
   );
   const allItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const openPhoto = (it: Item) => setOpenIndex(allItems.indexOf(it));
   const accessPhotos = sections.find((s) => s.key === "access");
   const gtPhotos = sections.find((s) => s.key === "grease_trap");
+  // a grease trap nothing is known of is not shown; with only one, its gallons are already the chip above
+  const oneTrap = traps.length === 1 ? trapLine(traps[0], false) : "";
+  const trapParts = traps.length < 2 ? [] : traps.map((t, i) => ({ n: i + 1, line: trapLine(t), photos: sections.find((s) => s.trap === i + 1) })).filter((t) => t.line || t.photos);
 
   const addressLine = (() => {
     const a = has(property.address) ? String(property.address) : "";
@@ -355,17 +385,28 @@ export function DriverPage({
           </Card>
           )}
 
-          {(gtPhotos || onSite.length > 0 || notOnSite.length > 0) && (
+          {(gtPhotos || trapParts.length > 0 || oneTrap || onSite.length > 0 || notOnSite.length > 0) && (
           <Card title="Grease trap">
             {/* the chips first, right under the title (Fred, 2026-12-15: "move those chips to be below the Grease Trap title") */}
             {onSite.length > 0 && (
-              <ul className={gtPhotos ? "mb-3 flex flex-wrap gap-2" : "flex flex-wrap gap-2"}>
+              <ul className={gtPhotos || oneTrap ? "mb-3 flex flex-wrap gap-2" : "flex flex-wrap gap-2"}>
                 {onSite.map((e) => (
                   <li key={e.key} className="rounded-full border border-dp-line bg-dp-bg px-3 py-1.5 text-[15px] font-semibold">{e.text}</li>
                 ))}
               </ul>
             )}
+            {oneTrap && <p data-sf-trap-line className={`-mt-0.5 break-words text-[15px] text-dp-muted ${gtPhotos ? "mb-2.5" : ""}`}>{oneTrap}</p>}
             {gtPhotos && <LeadPhotos section={gtPhotos} onOpen={openPhoto} onPhotoError={onPhotoError} />}
+            {trapParts.map((t, i) => (
+              <div key={t.n} data-sf-trap={t.n} className={i || gtPhotos || onSite.length ? "mt-4 border-t border-dp-line pt-3.5" : ""}>
+                <h3 className="flex items-center gap-2 text-[16px] font-semibold" style={{ fontFamily: TITLE_FONT }}>
+                  <span aria-hidden="true" className="rounded-full bg-dp-ink px-2 py-0.5 text-[12px] font-bold text-white">GT{t.n}</span>
+                  Grease trap {t.n}
+                </h3>
+                {t.line && <p data-sf-trap-line className="mt-1 break-words text-[15px] text-dp-muted">{t.line}</p>}
+                {t.photos && <div className="mt-2.5"><LeadPhotos section={t.photos} onOpen={openPhoto} onPhotoError={onPhotoError} /></div>}
+              </div>
+            ))}
             {notOnSite.length > 0 && <p className="mt-2 text-[13px] leading-snug text-dp-muted">Not on site: {notOnSite.join(", ")}</p>}
           </Card>
           )}
@@ -407,7 +448,7 @@ export function DriverPage({
           </div>
           )}
 
-          {sections.filter((s) => s !== accessPhotos && s !== gtPhotos).map((s) => (
+          {sections.filter((s) => s !== accessPhotos && s !== gtPhotos && !s.trap).map((s) => (
           <Card key={s.key} title={s.title}>
             <ol className="grid grid-cols-2 gap-2.5">
               {s.items.map((it, i) => (
