@@ -519,6 +519,14 @@ Deno.serve(async (req) => {
     if (rawAnswers === null || typeof rawAnswers !== 'object' || Array.isArray(rawAnswers)) {
       return fail(400, 'Could not read the answers.')
     }
+    // v23 (2026-12-18): a page opened before the form's list changed asks other questions than the form now holds, and its
+    // answers would be kept where nobody sees them (version 10 asks for the grease trap's size another way). Such a page sends
+    // no list number, or an older one: refused in words. The answers stay on the phone and the reloaded page takes them up.
+    const listNow = Number((i.form_snapshot as { version?: unknown }).version ?? 0)
+    if (listNow >= 10 && Number(body.list ?? 0) !== listNow) {
+      return fail(409, 'This form was updated after you opened it. Reload this page, then submit again. Your answers are kept on this phone.')
+    }
+
     const entries = Object.entries(rawAnswers as Record<string, unknown>)
     if (entries.length > MAX_ANSWER_KEYS) return fail(413, 'Too many answers in one submission.')
 

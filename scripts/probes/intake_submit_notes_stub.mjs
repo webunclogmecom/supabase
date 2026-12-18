@@ -130,5 +130,16 @@ reset()
   const ins = calls.find((c) => c.path === '/rest/v1/photo_links' && c.method === 'POST')
   ok(r.status === 200 && !!ins && ins.body.caption === null, '[new] attach stores no caption, even when the request carries one', { status: r.status, body: ins && ins.body }) }
 
+// v23 (2026-12-18): from list version 10 on, a page drawn from another list than the form now holds is refused, in words, and writes nothing
+const V10 = { ...FORM, version: 10 }, MSG = 'This form was updated after you opened it. Reload this page, then submit again. Your answers are kept on this phone.'
+for (const [name, extra] of [['a page from before, which sends no list number', {}], ['a page with an older list', { list: 9 }]]) {
+  reset(); W.intake.form_snapshot = V10
+  const r = await submit(extra); ok(r.status === 409 && r.json.message === MSG && cas() === 0 && capPatches().length === 0, '[new] ' + name + ' is told to reload, and nothing is saved', r)
+}
+reset(); W.intake.form_snapshot = V10
+{ const r = await submit({ list: 10 }); ok(r.status === 200 && r.json.ok === true && cas() === 1, '[guard] a page with the form\'s own list submits', r) }
+reset()
+{ const r = await submit(); ok(r.status === 200 && cas() === 1, '[guard] a form on an older list submits without a list number, as before', r) }
+
 console.log(`\n${pass} passed, ${fail} failed  (${path.basename(SRC)})`)
 process.exit(fail ? 1 : 0)

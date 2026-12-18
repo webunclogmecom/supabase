@@ -89,18 +89,40 @@ header h1{margin:8px 0 0;font-size:22px;line-height:1.25;font-weight:800;color:v
 header p{margin:4px 0 0;font-size:15px;color:var(--mut);overflow-wrap:anywhere}
 .intro{margin:18px 2px 0;font-size:15px;color:var(--ink2)}
 .card,.q{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:10px}
-@media (min-width:600px){.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:12px}.pair>.q{display:flex;flex-direction:column}.pair>.q>.step{margin-top:auto}}
 .card.part{border-left:4px solid #f14714;padding:12px 14px;font-size:15px;line-height:1.45}
 .part b{display:block;font-weight:700}
 .part span{color:var(--ink2)}
 .q>label,.card>label{display:block;font-size:17px;font-weight:700;line-height:1.35;margin-bottom:12px;overflow-wrap:anywhere}
 .tag{font-size:14px;font-weight:500;color:var(--mut)}
 .hint{margin:8px 2px 0;font-size:14px;color:var(--mut)}
-.sec{margin-top:32px}
-.sech{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 2px 2px}
-.sech h2{margin:0;font-size:19px;font-weight:800;color:var(--ink)}
-.sech span{font-size:13px;font-weight:600;color:var(--mut);white-space:nowrap}
-.sech span.done{color:var(--ok)}
+/* A category is one sheet (Fred, 2026-12-18, C2: "sectioned them by the same categorization of the questions when scheduling
+   them"): the Schedule window's six, with its icons and count. No overflow rule: the address list hangs over its box. */
+.sec{margin-top:16px;background:var(--card);border:1px solid var(--line);border-radius:16px}
+.sech{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);border-radius:15px 15px 0 0;background:#fafafa}
+.si{flex:none;width:34px;height:34px;border-radius:10px;background:#e4e4e7;color:var(--ink2);display:grid;place-items:center}
+.si svg{width:18px;height:18px}
+.sech h2{flex:1;min-width:0;margin:0;font-size:19px;font-weight:800;color:var(--ink)}
+.sech .sc{font-size:13px;font-weight:600;color:var(--mut);white-space:nowrap}
+.sech .sc.done{color:var(--ok)}
+.sec>.q{margin:0;border:0;border-radius:0;background:none}
+.sec>.q+.q{border-top:1px solid var(--line)}
+/* A question and everything it opens are one block (Fred, 2026-12-18, Q1: "everything that is linked to another thing to be
+   on the same wide box"): .kids holds what an answer opened, along an orange line; a second level has a paler one. */
+.kids{display:grid;gap:20px;margin-top:16px;padding-left:15px;border-left:3px solid var(--or)}
+.kids .kids{border-left-color:#f9b49a}
+.q .sub{margin:0;padding:0;border:0;border-radius:0;background:none}
+.kids .sub>label{font-size:16px;font-weight:600;margin-bottom:10px}
+.sub.hi>.ib{top:-11px;right:-11px}
+.sub .qi{margin-top:-2px}
+.cg{display:grid;gap:18px}
+.trap{display:grid;gap:24px}
+.sub+.trap,.trap+.trap{border-top:1px solid var(--line);padding-top:20px}
+.th{margin:0;font-size:17px;font-weight:800;line-height:1.3}
+.th+.sub{margin-top:-8px}
+.lead{margin:0 0 -4px;font-size:14px;color:var(--mut)}
+.kept{margin-top:10px;font-size:14px;color:var(--mut)}
+@media (min-width:600px){.cg{grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:24px}}
+@media (max-width:399px){.kids .db input{padding-left:8px;padding-right:24px}.kids .du{right:7px}}
 input[type=text],input[type=number],input[type=time],textarea{display:block;width:100%;min-width:0;font:inherit;font-size:16px;min-height:52px;padding:12px 14px;border:1.5px solid var(--line2);border-radius:12px;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none}
 textarea{min-height:104px;resize:vertical}
 input:focus,textarea:focus{outline:none;border-color:var(--or);box-shadow:0 0 0 3px rgba(241,71,20,.18)}
@@ -187,7 +209,7 @@ footer{position:sticky;bottom:0;z-index:5;margin-top:28px;background:#fff;border
 .ph .t{position:relative}
 .ph .t .st{position:absolute;left:6px;bottom:6px;max-width:calc(100% - 12px);padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.94);box-shadow:0 1px 2px rgba(0,0,0,.12);font-size:11px;font-weight:600;line-height:16px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ph .t .st.ok{color:var(--ok)}
-.q.flash{border-color:var(--or);box-shadow:0 0 0 3px rgba(241,71,20,.2)}
+.q.flash{border-radius:12px;outline:3px solid rgba(241,71,20,.55);outline-offset:-6px}.q.sub.flash{outline-offset:6px}
 .cf{background:var(--ort);border:1px solid #fbc4ae;border-radius:12px;padding:12px 14px;margin:0 0 10px;font-size:15px;font-weight:600}
 .cf .row{display:flex;gap:8px;margin-top:10px}
 .cf button{flex:1;min-height:48px;border-radius:10px;font-weight:700;font-size:15px}
@@ -224,7 +246,7 @@ footer{position:sticky;bottom:0;z-index:5;margin-top:28px;background:#fff;border
 header{padding-bottom:26px}header h1{font-size:28px}
 .map{height:360px}
 .card,.q{padding:20px 22px;margin-top:12px}
-.sec{margin-top:36px}
+.sech{padding:14px 22px}
 .intro{font-size:16px}
 footer{padding-top:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 #send{min-width:180px}
@@ -251,9 +273,15 @@ header p{font-size:14px}
 .q>label,.card>label{margin-bottom:10px;font-size:15px;font-weight:600}
 .tag{font-size:13px;font-weight:400}
 .hint,.note,.pin,.gst{font-size:13px}
-.sec{margin-top:28px}
+.sech{padding:10px 20px}
 .sech h2{font-size:17px;font-weight:600}
-.sech span{font-size:12px;font-weight:400}
+.sech .sc{font-size:12px;font-weight:400}
+.si{width:28px;height:28px;border-radius:8px}
+.si svg{width:16px;height:16px}
+.kids{gap:18px;margin-top:14px}
+.kids .sub>label{font-size:14px;margin-bottom:8px}
+.th{font-size:15px;font-weight:600}
+.lead,.kept{font-size:13px}
 input[type=text],input[type=number],input[type=time],textarea{min-height:40px;padding:8px 12px;font-size:14px}
 textarea{min-height:84px}
 .opt{min-height:40px;padding:8px 12px;gap:10px;font-size:14px;font-weight:400}
@@ -293,6 +321,7 @@ footer{padding-top:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}
 .off{font-size:14px;font-weight:400}
 .big h2{font-size:20px;font-weight:600}
 .ib{top:10px;right:10px;width:32px;height:32px}
+.sub.hi>.ib{top:-6px;right:-5px}
 .qi{font-size:13px}
 .prm{width:32px;height:32px}
 .prm span{width:26px;height:26px}
@@ -420,15 +449,16 @@ function counts(){
   var req={}; (F.requested||[]).forEach(function(k){req[k]=1});
   // 'shown' counts the questions that decide Complete: visible and not optional, the same set
   // public.fn_intake_missing counts. An optional question is still rendered and still sent.
-  var shown=0, answered=0;
+  var shown=0, answered=0, per={};
   ((F.form||{}).sections||[]).forEach(function(s){
-    var sShown=0, sAns=0;
-    (s.questions||[]).forEach(function(q){ if(!req[q.key]||!visible(q)||q.optional) return; shown++; sShown++; if(isAns(q)){ answered++; sAns++ } });
-    // Version 3: a section holding a sent photo with no explanation shows no "Done" (display only: the totals are unchanged).
-    var sBare=noteReq()&&(s.questions||[]).some(function(q){ return req[q.key]&&visible(q)&&bareIn(q)>0 });
-    var sc=byAttr('data-sc',String(s.id||s.title));
-    if(sc){ sc.textContent=sShown?(sAns===sShown?(sBare?'':'Done'):sAns+' of '+sShown):''; sc.className=(sShown&&sAns===sShown&&!sBare)?'done':'' }
+    (s.questions||[]).forEach(function(q){ if(!req[q.key]||!visible(q)) return;
+      var id=HOME[q.key]||String(s.id||s.title), o=per[id]=per[id]||{s:0,a:0,bare:false};   // the sheet it is drawn on
+      // Version 3: a section holding a photo with no explanation shows no "Done" (display only: the totals are unchanged).
+      if(noteReq()&&bareIn(q)>0) o.bare=true;
+      if(q.optional) return; shown++; o.s++; if(isAns(q)){ answered++; o.a++ } });
   });
+  for(var pid0 in per){ var sc=byAttr('data-sc',pid0), so=per[pid0]; if(!sc) continue;
+    sc.textContent=so.s?(so.a===so.s?(so.bare?'':'Done'):so.a+' of '+so.s):''; sc.className='sc'+((so.s&&so.a===so.s&&!so.bare)?' done':'') }
   LEFT=shown-answered;
   document.getElementById('cnt').textContent=answered+' of '+shown+' answered'+(busy?', uploading '+busy+'...':'')+(RMV?', removing '+RMV+'...':'');
   document.getElementById('pfill').style.width=(shown?Math.round(100*answered/shown):0)+'%';
@@ -445,7 +475,7 @@ function counts(){
 function noteReq(){ return !!(F&&F.form&&F.form.photo_note_required===true) }
 // Fred's short word for a card ("Access", "Control panel", "Capacity"); on the card only. Every other reader, the panel
 // below included, shows the label ("Access" alone would read like "Photos of the access point").
-function qname(q){ return (typeof q.short==='string'&&q.short.trim())?q.short.trim():q.label }
+function qname(q){ if(HEAD[q.key]&&q.group_label) return q.group_label; return (typeof q.short==='string'&&q.short.trim())?q.short.trim():q.label }
 function bareIn(q){ var v=A[q.key]; if(q.type!=='photos'||!Array.isArray(v)) return 0; return v.filter(function(p){ return p&&typeof p==='object'&&(p.path||p.lid)&&!(typeof p.note==='string'&&p.note.trim()) }).length }
 // The photos Submit sends (requested, visible, photos) that have no explanation, per question, in form order.
 function unexplained(){ var req={}, out=[]; (F.requested||[]).forEach(function(k){req[k]=1});
@@ -480,6 +510,44 @@ function goBlank(){
   return true;
 }
 
+// ---- one block per question and everything it opens (Fred, 2026-12-18) ----
+// The icons of the Schedule window's categories (lucide), by section id; a section it does not know has none.
+var SI={site_map:'<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/>',
+  access_entry:'<path d="M11 20H2"/><path d="M11 4.562v16.157a1 1 0 0 0 1.242.97L19 20V5.562a2 2 0 0 0-1.515-1.94l-4-1A2 2 0 0 0 11 4.561z"/><path d="M11 4H8a2 2 0 0 0-2 2v14"/><path d="M14 12h.01"/><path d="M22 20h-3"/>',
+  access_hours:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  grease_trap:'<path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/>',
+  lift_station:'<path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/>',
+  water_tank:'<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>'};
+// KIDS: what each question on screen opened, in form order (from show_if, so any list is drawn this way). HOME: the sheet a
+// question is drawn on (an older list keeps the lift station's photos in a section of their own). HEAD: drawn under a heading.
+var KIDS={}, HOME={}, HEAD={};
+function isCount(q){ return q.type==='number'&&(typeof q.max!=='number'||q.max<=100) }
+// Questions one after the other inside a block. Two counts in a row share a line from 600 px (Fred: "put them side to side").
+// "group" names the part a question belongs to (Grease trap 2); the headings show only when there is more than one part.
+function put(list,into){
+  var names=[], part=null, cur=null;
+  list.forEach(function(q){ if(q.group&&names.indexOf(q.group)<0) names.push(q.group) });
+  for(var i=0;i<list.length;i++){ var q=list[i], to=into;
+    if(names.length>1&&q.group){ if(q.group!==cur){ cur=q.group; part=el('div','trap'); part.appendChild(el('h3','th',cur)); into.appendChild(part) } HEAD[q.key]=1; to=part }
+    if(q.lead) to.appendChild(el('div','lead',q.lead));
+    if(isCount(q)&&list[i+1]&&isCount(list[i+1])&&!KIDS[q.key]&&!KIDS[list[i+1].key]){ var g=el('div','cg'); g.appendChild(sub(q)); g.appendChild(sub(list[++i])); to.appendChild(g) }
+    else to.appendChild(sub(q));
+  }
+}
+function sub(q){ var d=block(q); d.classList.add('sub'); return d }
+function block(q){ var d=field(q), say=leftOut(q); if(say) d.appendChild(el('div','kept',say)); opened(KIDS[q.key],d); return d }
+function opened(list,d){ if(!list||!list.length) return; var w=el('div','kids'); put(list,w); d.appendChild(w) }
+// What was given the other way stays on the phone and is not sent: say so, nobody should lose a photo without knowing.
+function leftOut(q){ var v=A[q.key], out=''; if(!q.needs||typeof v!=='string'||!v) return '';
+  (q.options||[]).forEach(function(o){ if(o===v||out) return; var ph=0, ty=false;
+    (q.needs[o]||[]).forEach(function(k){ var c=findQ(k); if(!c||!isAns(c)) return; if(c.type==='photos') ph+=A[k].length; else ty=true });
+    if(ph) out=(ph===1?'Your photo is':'Your '+ph+' photos are')+' kept here but not sent. Pick '+o+' to send '+(ph===1?'it':'them')+' instead.';
+    else if(ty) out='What you typed is kept here but not sent. Pick '+o+' to send it instead.' });
+  return out }
+// A draft from before version 10 has photos or a typed size but not the question that now opens them: answer it, once.
+function adopt(){ ((F.form||{}).sections||[]).forEach(function(s){ (s.questions||[]).forEach(function(q){ if(!q.needs||A[q.key]) return;
+  (q.options||[]).some(function(o){ var has=(q.needs[o]||[]).some(function(k){ var c=findQ(k); return !!c&&isAns(c) }); if(has) A[q.key]=o; return has }) }) }); save() }
+
 function render(){
   if(!F||DONE) return;
   var ae=document.activeElement, fk=(ae&&ae.getAttribute)?ae.getAttribute('data-f'):null, s0=null, s1=null;
@@ -487,20 +555,25 @@ function render(){
   var sx=window.scrollX, sy=window.scrollY;   // a rebuild never moves the page; checked again after the focus is given back
   var m=document.getElementById('qs'); m.innerHTML='';
   var req={}; (F.requested||[]).forEach(function(k){req[k]=1});
-  var rendered=0;
-  ((F.form||{}).sections||[]).forEach(function(s){
-    var qs=(s.questions||[]).filter(function(q){return req[q.key]&&visible(q)});
+  var rendered=0; KIDS={}; HOME={}; HEAD={};
+  var on={}, secs=(F.form||{}).sections||[], par=function(q){ var c=cond(q.show_if); return c&&on[c.k]?c.k:null };
+  secs.forEach(function(s){ (s.questions||[]).forEach(function(q){ if(req[q.key]&&visible(q)) on[q.key]=q }) });
+  secs.forEach(function(s){ (s.questions||[]).forEach(function(q){ if(!on[q.key]) return; rendered++; var p=par(q); if(p) (KIDS[p]=KIDS[p]||[]).push(q) }) });
+  secs.forEach(function(s){
+    var qs=(s.questions||[]).filter(function(q){return on[q.key]&&!par(q)});
     if(!qs.length) return;
+    var id=String(s.id||s.title), mark=function(q){ HOME[q.key]=id; (KIDS[q.key]||[]).forEach(mark) }; qs.forEach(mark);
     var sec=el('section','sec'), hd=el('div','sech');
+    if(SI[s.id]){ var ic=el('span','si'); ic.setAttribute('aria-hidden','true'); ic.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+SI[s.id]+'</svg>'; hd.appendChild(ic) }
     hd.appendChild(el('h2','',s.title));
-    var sc=el('span'); sc.setAttribute('data-sc',String(s.id||s.title)); hd.appendChild(sc); sec.appendChild(hd);
-    // Two count questions in a row sit side by side from 600 px up (Fred, 2026-12-18, on the grease trap counts: "put them
-    // side to side"). On a phone the pair is a plain block, so they stay stacked: two steppers do not fit in 360 px.
-    var isCount=function(q){ return q.type==='number'&&(typeof q.max!=='number'||q.max<=100) };
+    var sc=el('span','sc'); sc.setAttribute('data-sc',id); hd.appendChild(sc); sec.appendChild(hd);
     for(var qi=0;qi<qs.length;qi++){
-      rendered++;
-      if(isCount(qs[qi])&&qi+1<qs.length&&isCount(qs[qi+1])){ var pr=el('div','pair'); pr.appendChild(field(qs[qi])); rendered++; qi++; pr.appendChild(field(qs[qi])); sec.appendChild(pr) }
-      else sec.appendChild(field(qs[qi]));
+      // Count questions in a row are one grid, and what any of them opens comes after the whole grid (the grease trap's four).
+      var run=[]; while(qi+run.length<qs.length&&isCount(qs[qi+run.length])) run.push(qs[qi+run.length]);
+      if(run.length<2){ sec.appendChild(block(qs[qi])); continue }
+      var b=el('div','q'), g=el('div','cg'), all=[];
+      run.forEach(function(q){ var d=field(q); d.classList.add('sub'); g.appendChild(d); all=all.concat(KIDS[q.key]||[]) });
+      b.appendChild(g); opened(all,b); sec.appendChild(b); qi+=run.length-1;
     }
     m.appendChild(sec);
   });
@@ -517,7 +590,11 @@ function render(){
   }
   if(window.scrollY!==sy||window.scrollX!==sx) window.scrollTo(sx,sy);
 }
-function isAns(q){var v=A[q.key];if(v==null)return false;if(q.type==='weekly_hours'){if(typeof v!=='object'||Array.isArray(v))return false;var ks=Object.keys(v);return ks.length>0&&ks.every(function(d){var w=v[d]||{};return HHMM.test(w.open||'')&&HHMM.test(w.close||'')})}if(typeof v==='string')return v.trim()!=='';if(Array.isArray(v))return v.length>0;if(typeof v==='object')return Object.keys(v).length>0;return true}
+// A question with "needs" (version 10: how the grease trap's size is given) is answered when one of the questions its answer
+// names is: one photo, or one filled box. public.fn_intake_missing reads it the same way: change both together.
+function needOk(q){ var v=A[q.key], l=(typeof v==='string'&&q.needs[v]||[]).filter(function(k){ return (F.requested||[]).indexOf(k)>=0 });
+  return !l.length||l.some(function(k){ var c=findQ(k); return !!c&&isAns(c) }) }
+function isAns(q){if(q.needs&&typeof q.needs==='object'&&typeof A[q.key]==='string'&&A[q.key].trim()!==''&&!needOk(q)) return false;var v=A[q.key];if(v==null)return false;if(q.type==='weekly_hours'){if(typeof v!=='object'||Array.isArray(v))return false;var ks=Object.keys(v);return ks.length>0&&ks.every(function(d){var w=v[d]||{};return HHMM.test(w.open||'')&&HHMM.test(w.close||'')})}if(typeof v==='string')return v.trim()!=='';if(Array.isArray(v))return v.length>0;if(typeof v==='object')return Object.keys(v).length>0;return true}
 
 // A satellite map per pin question (Fred, 2026-09-25: "a pin that we can move, like the Picture Planner
 // has"). Loaded only when a pin question is on screen AND the load reply carries a key; with no key, a
@@ -685,7 +762,8 @@ function dimParts(v,n){
 function field(q){
   var d=el('div','q'), id='f'+(++NID); d.setAttribute('data-q',q.key);
   var lab=el('label'); lab.id=id+'l'; lab.textContent=qname(q);
-  if(q.optional){ lab.appendChild(document.createTextNode(' ')); lab.appendChild(el('span','tag','(optional)')) }
+  var pc=cond(q.show_if), pq=pc&&findQ(pc.k), oneOf=!!(pq&&pq.needs&&Object.keys(pq.needs).some(function(o){ return pq.needs[o].indexOf(q.key)>=0 }));
+  if(q.optional&&!oneOf){ lab.appendChild(document.createTextNode(' ')); lab.appendChild(el('span','tag','(optional)')) }
   d.appendChild(lab);
   // Version 3: an (i) beside the label opens a short hint under it (the question's "info"). The open state lives in INFO, so
   // a redraw (a photo landing, another answer) never closes it. Beside the label, never inside it (a label holds one control).
@@ -1052,7 +1130,7 @@ function submit(sure){
       if(q.type==='photos'&&Array.isArray(v)) v.forEach(function(p){ var c=(p&&typeof p.note==='string')?p.note.trim():''; if(c&&p.path) notes[p.path]=c });
     });
     b.textContent='Submitting...';
-    return api({op:'submit',collector:who,answers:out,notes:notes});
+    return api({op:'submit',collector:who,answers:out,notes:notes,list:F.form.version});
   }).then(function(r){
     if(!r.ok){ SENDING=false; b.disabled=false; b.textContent='Submit'; render(); show(r.message||'Could not submit.'); return }
     try{localStorage.removeItem(KEY);localStorage.removeItem(KEY+'-who');localStorage.removeItem(KEY+'-form')}catch(e){}
@@ -1112,7 +1190,7 @@ function start(r,offline){
   });
   document.getElementById('send').onclick=function(){ submit(false) };
   document.getElementById('prog').onclick=function(){ goBlank() };
-  render();
+  adopt(); render();
 }
 api({op:'load'}).then(function(r){
   if(!r.ok){ try{localStorage.removeItem(KEY+'-form')}catch(e){} document.getElementById('sub').textContent=''; document.getElementById('main').innerHTML='<div class="big"><h2>'+esc(r.message)+'</h2></div>'; return }

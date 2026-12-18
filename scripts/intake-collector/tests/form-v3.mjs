@@ -89,8 +89,8 @@ for (const [name, mobile] of [['phone390', true], ['desktop1280', false]]) {
     const L = {}; for (const k of ['lift_station.access_photos', 'lift_station.control_panel_photos', 'lift_station.photos', 'water_tank.capacity_photos', 'water_tank.photos']) L[k] = (await card(p, k) || {}).label
     ok(L['lift_station.access_photos'] === 'Access (optional)' && L['lift_station.control_panel_photos'] === 'Control panel' && L['lift_station.photos'] === 'Lift station', `${name}: [new] V3a the lift station cards read "Access (optional)", "Control panel", "Lift station"`, L)
     ok(L['water_tank.capacity_photos'] === 'Capacity' && L['water_tank.photos'] === 'Water tank', `${name}: [new] V3a the water tank cards read "Capacity" and "Water tank"`, L)
-    const hs = await secHead(p, 'lift_station_photos')
-    ok(!!hs && hs.h2 === 'Photos for the lift station', `${name}: [guard] V3a the section "Photos for the lift station" is drawn under "Lift station"`, hs)
+    const hs = await p.evaluate(() => { const q = document.querySelector('[data-q="lift_station.photos"]'); return q ? { h2: q.closest('.sec').querySelector('h2').textContent, own: !!document.querySelector('[data-sc="lift_station_photos"]') } : null })   // since 2026-12-18 they open in the lift station's own sheet
+    ok(!!hs && hs.h2 === 'Lift station' && !hs.own, `${name}: [guard] V3a the lift station's photos open in the "Lift station" sheet`, hs)
     // the (i)
     let c = await card(p, 'grease_trap.capacity_photos')
     ok(!!c && c.label === 'Photos of the capacity plate or gallons pumped, and measurements' && !!c.ib && c.ib.aria === 'More about this question' && c.ib.exp === 'false' && c.ib.ctl === (c.hint && c.hint.id) && !c.ib.title && c.hint && c.hint.hidden && !c.hint.shown, `${name}: [new] V3b the capacity plate card: new label, an (i) "More about this question" (aria-expanded false, controls the hint), the hint hidden`, c && { label: c.label, ib: c.ib, hint: c.hint })
@@ -180,7 +180,7 @@ for (const [name, mobile] of [['phone390', true], ['desktop1280', false]]) {
     await box(p, 'water_tank.photos').fill('The tank from the alley'); await sleep(150)
     pn = await panel(p); const badN = await p.locator('textarea.pcm.bad').count(); const wh2 = await secHead(p, 'water_tank')
     ok(hadPanel && pn === null && badN === 0 && (await p.locator('#fmsg').innerHTML()) === '', `${name}: [new] V3h at 0 the panel goes and no box is red`, { pn, badN })
-    ok(!!wh2 && wh2.sc === 'Done' && wh2.cls === 'done', `${name}: [guard] V3g every Water tank photo explained: "Done"`, wh2)
+    ok(!!wh2 && wh2.sc === 'Done' && /\bdone\b/.test(wh2.cls), `${name}: [guard] V3g every Water tank photo explained: "Done"`, wh2)
     // "Submit anyway" once every photo is explained; the notes carry every photo
     await p.locator('#send').click(); await sleep(300)
     const go = p.locator('.cf .go', { hasText: 'Submit anyway' }); const cfShown = await go.count()
