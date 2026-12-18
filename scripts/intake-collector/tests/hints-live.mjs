@@ -30,7 +30,7 @@ let pass = 0, fail = 0
 const ok = (c, name, v) => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'} ${name}${c || v === undefined ? '' : ' :: ' + String(JSON.stringify(v)).replaceAll(TOKEN, '<token>').slice(0, 400)}`) }
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
 try {
-  ok(made.v === '8', 'a new form carries question list version 8', made.v)
+  ok(Number(made.v) >= 8, 'a new form carries question list version 8 or later (9 since 2026-12-18: the measurement boxes)', made.v)
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true })
   const page = await ctx.newPage()
   const errors = []; page.on('pageerror', (e) => errors.push(String(e)))

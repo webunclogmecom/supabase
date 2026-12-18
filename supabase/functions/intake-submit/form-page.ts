@@ -89,6 +89,7 @@ header h1{margin:8px 0 0;font-size:22px;line-height:1.25;font-weight:800;color:v
 header p{margin:4px 0 0;font-size:15px;color:var(--mut);overflow-wrap:anywhere}
 .intro{margin:18px 2px 0;font-size:15px;color:var(--ink2)}
 .card,.q{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:10px}
+@media (min-width:600px){.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:12px}.pair>.q{display:flex;flex-direction:column}.pair>.q>.step{margin-top:auto}}
 .card.part{border-left:4px solid #f14714;padding:12px 14px;font-size:15px;line-height:1.45}
 .part b{display:block;font-weight:700}
 .part span{color:var(--ink2)}
@@ -115,6 +116,12 @@ input::placeholder,textarea::placeholder{color:#a1a1aa}
 .step button{min-height:54px;border:1.5px solid var(--line2);border-radius:12px;background:#fff;font-size:26px;font-weight:600;line-height:1;display:grid;place-items:center}
 .step button:disabled,.step button[aria-disabled=true]{opacity:.35;cursor:default}
 .step input{text-align:center;font-size:20px;font-weight:700}
+.dims{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:420px}
+.dim{display:block;min-width:0;font-size:13px;font-weight:600;color:var(--mut)}
+.dl{display:block;margin-bottom:6px}
+.db{position:relative;display:block}
+.db input{padding-left:10px;padding-right:30px}
+.du{position:absolute;right:10px;top:50%;transform:translateY(-50%);font-size:14px;font-weight:400;color:var(--mut);pointer-events:none}
 .act{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:54px;padding:12px 16px;border:1.5px solid transparent;border-radius:12px;background:var(--bg);font-size:16px;font-weight:700}
 .act svg{color:var(--or)}
 .pin{margin-top:10px;font-size:14px;color:var(--mut)}
@@ -255,6 +262,11 @@ textarea{min-height:84px}
 .step{grid-template-columns:40px minmax(0,1fr) 40px;max-width:200px}
 .step button{min-height:40px;font-size:20px;font-weight:400}
 .step input{font-size:16px;font-weight:600}
+.dims{max-width:330px}
+.dim{font-size:12px;font-weight:400}
+.dl{margin-bottom:4px}
+.db input{padding-left:10px;padding-right:28px}
+.du{font-size:13px}
 .act{width:fit-content;min-height:38px;padding:8px 14px;gap:8px;font-size:14px;font-weight:600}
 .act svg{width:18px;height:18px}
 .act.cam{display:none}
@@ -482,7 +494,14 @@ function render(){
     var sec=el('section','sec'), hd=el('div','sech');
     hd.appendChild(el('h2','',s.title));
     var sc=el('span'); sc.setAttribute('data-sc',String(s.id||s.title)); hd.appendChild(sc); sec.appendChild(hd);
-    qs.forEach(function(q){ rendered++; sec.appendChild(field(q)) });
+    // Two count questions in a row sit side by side from 600 px up (Fred, 2026-12-18, on the grease trap counts: "put them
+    // side to side"). On a phone the pair is a plain block, so they stay stacked: two steppers do not fit in 360 px.
+    var isCount=function(q){ return q.type==='number'&&(typeof q.max!=='number'||q.max<=100) };
+    for(var qi=0;qi<qs.length;qi++){
+      rendered++;
+      if(isCount(qs[qi])&&qi+1<qs.length&&isCount(qs[qi+1])){ var pr=el('div','pair'); pr.appendChild(field(qs[qi])); rendered++; qi++; pr.appendChild(field(qs[qi])); sec.appendChild(pr) }
+      else sec.appendChild(field(qs[qi]));
+    }
     m.appendChild(sec);
   });
   if(!rendered) m.innerHTML='<div class="big"><h2>Nothing to collect</h2><p>This form has no questions on it. Tell the office.</p></div>';
@@ -653,6 +672,16 @@ function toggle(q,value,text,cls,cur){
 function hint(w){ if(!w||!HHMM.test(w.open||'')||!HHMM.test(w.close||'')) return ''; return w.open===w.close?'Any time':(w.close<w.open?'Overnight, closes '+hrs12(w.close)+' the next day':'') }
 function hrs12(t){var h=Number(t.slice(0,2)),mi=t.slice(3);return (h%12||12)+':'+mi+' '+(h<12?'AM':'PM')}
 
+// The numbers of a stored "48 x 24 x 36 in" (or of an older draft typed like 23"x17"x16"), one per box; '' for an empty box.
+function dimParts(v,n){
+  var out=[],i; for(i=0;i<n;i++) out.push('');
+  if(typeof v!=='string') return out;
+  var m=v.trim().replace(/\s*(in|inch|inches)\.?\s*$/i,'').split(/\s*[x×*]\s*/i);
+  if(m.length!==n) return out;
+  for(i=0;i<n;i++){ var p=m[i].replace(/\s*("|in|inch|inches|”|″)\.?\s*$/i,''); if(p==='?') p=''; else if(!/^\d+(\.\d+)?$/.test(p)) return out.map(function(){return ''}); out[i]=p }
+  return out;
+}
+
 function field(q){
   var d=el('div','q'), id='f'+(++NID); d.setAttribute('data-q',q.key);
   var lab=el('label'); lab.id=id+'l'; lab.textContent=qname(q);
@@ -700,6 +729,27 @@ function field(q){
       n.onchange=function(){ typed(q.key,n.value===''?'':Number(n.value)) };
       d.appendChild(n);
     }
+  } else if(t==='text'&&Array.isArray(q.dims)&&q.dims.length){
+    // One answer typed in several number boxes (Fred, 2026-12-18: "3 fields of L x W x H ... inches"). It is stored as ONE
+    // line, "48 x 24 x 36 in" (a box left empty is "?"), so the server, the office's pages and the size lookup read it as
+    // the typed text it replaces. An older draft typed as free text fills the boxes only when it reads as exactly that
+    // many numbers with x between them; otherwise it stays as typed until the person fills a box.
+    var un=typeof q.unit==='string'?q.unit:'', dn=q.dims.length, parts=dimParts(v,dn);
+    var dw=el('div','dims'); dw.setAttribute('role','group'); dw.setAttribute('aria-labelledby',lab.id);
+    q.dims.forEach(function(name,i){
+      var c=el('label','dim'); c.appendChild(el('span','dl',String(name)));
+      var bx=el('span','db'), xi=el('input'); xi.type='text'; xi.inputMode='decimal'; xi.autocomplete='off'; xi.maxLength=6; xi.setAttribute('enterkeyhint','next'); xi.setAttribute('data-f',q.key+':d'+i); xi.value=parts[i];
+      xi.oninput=function(){
+        var raw=xi.value.replace(',','.').replace(/[^0-9.]/g,''), dot=raw.indexOf('.'); if(dot>=0) raw=raw.slice(0,dot+1)+raw.slice(dot+1).replace(/\./g,'');
+        if(raw!==xi.value) xi.value=raw;
+        parts[i]=raw.replace(/\.$/,'');
+        var some=parts.some(function(p){return p!==''});
+        if(some) A[q.key]=parts.map(function(p){return p===''?'?':p}).join(' x ')+(un?' '+un:''); else delete A[q.key];
+        save(); counts();
+      };
+      bx.appendChild(xi); if(un) bx.appendChild(el('span','du',un)); c.appendChild(bx); dw.appendChild(c);
+    });
+    d.appendChild(dw);
   } else if(t==='text'&&q.single_line){
     var x1=el('input'); x1.type='text'; x1.autocomplete='off'; x1.setAttribute('enterkeyhint','next'); x1.id=id; lab.htmlFor=id; x1.setAttribute('data-f',q.key); x1.value=(v==null?'':v); if(typeof q.max_chars==='number') x1.maxLength=q.max_chars;
     x1.oninput=function(){A[q.key]=x1.value;save();counts()}; x1.onblur=function(){typed(q.key,x1.value)}; d.appendChild(x1);
