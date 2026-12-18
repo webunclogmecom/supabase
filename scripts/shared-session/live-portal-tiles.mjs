@@ -1,3 +1,7 @@
+// Home redraw (2026-12-18, Fred: "I don't like the home page"): the office's and the admins' Home name what is open and what
+// waits (ops.portal_home_lists, answered here), the office has a side column (today, week, review), the admins the year's
+// graph beside five numbers; no greeting, no "Needs you", and no apps outside the portal there ("this is what i meant,
+// remove it"): only a driver's Home keeps them, and a person with no app keeps the greeting.
 // Home by role (2026-11-16, Trello #210): the tiles left Home. Each person now sees the Home of their group (data-home: field,
 // office or admin), its parts (data-home-part) by what they can open, and the apps outside the portal; the app blocks get in
 // through the menu. The bell and the Home's "Needs you" read one list of ten rows; portal_home and portal_my_work are answered
@@ -112,8 +116,12 @@ function cannedHome(c) {
     trucks: [{ name: 'Moises', color: '#1E40AF', visits: 6, done: 0, left: 6, first_at: new Date(Date.now() + 3 * 36e5).toISOString(), crew: [{ name: 'Canned Driver', color: '#0EA5E9' }] }],
     week: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ date: plusDays(i), visits: 7 - i })),
   })
+  if (can(c, 'admin_review')) out.review = { fresh: 2, week: 5, photos_week: 1, done_last: { date: plusDays(-1), n: 4 } }
   if (c.group === 'admin') out.business = {
-    ...(can(c, 'client_app') ? { invoices: { count: 10, total: 1000, prev_count: 8, prev_total: 900 }, past_due: { amount: 500, clients: 2, top: [{ id: 450, code: '000-ZZ', amount: 300 }] } } : {}),
+    ...(can(c, 'client_app') ? { invoices: { count: 10, total: 1000, prev_count: 8, prev_total: 900 }, past_due: { amount: 500, clients: 2, top: [{ id: 450, code: '000-ZZ', amount: 300 }] },
+      months: Array.from({ length: 12 }, (_, i) => ({ month: new Date(Date.UTC(+DAY.slice(0, 4), +DAY.slice(5, 7) - 12 + i, 15)).toISOString().slice(0, 7), invoiced: 1000 + i * 100, collected: 900 + i * 100 })),
+      collected: { total: 800, prev_total: 700 }, over_90: 100, quotes: { waiting: 3, total: 600, recent: 1 } } : {}),
+    ...(can(c, 'visit_calendar') ? { planned: { next: 400, done: 500 } } : {}),
     ...(can(c, 'admin_review') ? { pumped: { gallons: 1200, prev_gallons: 1000, trucks: [{ name: 'Moises', visits: 5, measured: 5 }, { name: 'Cloggy', visits: 3, measured: 0 }] } } : {}),
   }
   return out
@@ -128,11 +136,11 @@ const kindOf = (c) => c.kind ?? (c.group === 'field' ? 'field' : c.group === 'ad
 // The parts of the Home a person sees, worked out here from their settings, not from the app's code.
 function partsFor(c) {
   if (kindOf(c) === 'field') return ['next', 'stops', 'truck', 'forms', 'week', 'outside']
-  const p = []
-  if (c.group === 'admin' && opensAny(c)) p.push('business', ...(can(c, 'client_app') ? ['invoices', 'past-due'] : []), ...(can(c, 'admin_review') ? ['pumped'] : []), ...(can(c, 'visit_calendar') ? ['team'] : []))
-  if (opensAny(c)) p.push('needs')
-  if (can(c, 'visit_calendar')) p.push('today', 'week')
-  return [...p, 'outside']
+  if (!opensAny(c)) return [] // the greeting and how to get an app, nothing else
+  // An admin: the graph (the Client App's months) beside the numbers, then the two lists.
+  if (c.group === 'admin') return ['business', ...(can(c, 'client_app') ? ['year'] : []), 'numbers', 'now', 'waiting']
+  // The office: the two lists, then the side column by what they can open.
+  return ['now', 'waiting', ...(can(c, 'visit_calendar') ? ['today', 'week'] : []), ...(can(c, 'admin_review') ? ['review'] : [])]
 }
 
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
@@ -197,6 +205,11 @@ async function signedIn(c, w, h, goto = PORTAL) {
       // (requests left the bell in round B, unopened emails on 2026-11-18: Fred, "The bell doesn't need a notification for
       // unopened emails"). c.waiting gives another one.
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(c.waiting ?? { call_first: 1, requests_open: 3, time_on_site: 6, photos_unsorted: 8, city_emails: 0, stamp_sheets: 0, unopened_emails: 9 }) })
+    }
+    if (/rpc\/portal_home_lists/.test(u)) {
+      seen.listsAsked = true
+      if (!opensAny(c)) return r.fulfill(REFUSED)
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ date: DAY, night: false, now: [], waiting: can(c, 'visit_calendar') ? [{ kind: 'request', id: 1, client_id: 450, code: '000-ZZ', call: false, age: 3 }] : [] }) })
     }
     if (/rpc\/portal_home/.test(u)) {
       seen.homeAsked = true
@@ -396,7 +409,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
         // The Home of their group, with the parts their settings open, and money for an admin only (Fred: no money for the office).
         if (got.home !== kindOf(c)) fails.push(`the ${got.home} Home`)
         if (JSON.stringify(got.parts) !== JSON.stringify(partsFor(c))) fails.push(`parts ${got.parts.join('|')}`)
-        if (got.money !== partsFor(c).includes('invoices')) fails.push(got.money ? 'money on a Home that is not an admin\'s' : 'no money on the admin\'s Home')
+        if (got.money !== (kindOf(c) === 'admin' && (can(c, 'client_app') || can(c, 'visit_calendar')))) fails.push(got.money ? 'money on a Home that is not an admin\'s' : 'no money on the admin\'s Home')
         // A driver's Home reads only their own day; an office or admin Home reads portal_home only when the database lets them.
         if (kindOf(c) === 'field') {
           if (!seen.mineAsked) fails.push('the driver Home did not read portal_my_work')
@@ -404,9 +417,12 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
           if (seen.mineOffDoor) fails.push('portal_my_work asked outside its door (POST, schema ops)')
         } else if (Boolean(seen.homeAsked) !== opensAny(c)) fails.push(seen.homeAsked ? 'asked portal_home, which the database refuses a person with no app open' : 'portal_home was not read')
         // The apps outside the portal, each in a new tab to its own host.
-        if (JSON.stringify(got.outside.map(([n]) => n)) !== JSON.stringify(c.out)) fails.push(`outside ${got.outside.map(([n]) => n).join('|')}`)
+        if (kindOf(c) !== 'field' && Boolean(seen.listsAsked) !== opensAny(c)) fails.push(seen.listsAsked ? 'asked portal_home_lists with no app open' : 'portal_home_lists was not read')
+        // Only a driver's Home shows the apps outside (Fred, 2026-12-18: off the office's and the admins' Home).
+        if (JSON.stringify(got.outside.map(([n]) => n)) !== JSON.stringify(kindOf(c) === 'field' ? c.out : [])) fails.push(`outside ${got.outside.map(([n]) => n).join('|')}`)
         for (const [name, target, href] of got.outside) if (target !== '_blank' || !/^https:/.test(href)) fails.push(`${name} opens "${target} ${href}" in the same tab`)
-        if (c.hello ? !got.h1.includes(c.hello) : got.h1.includes(',')) fails.push(`greeting "${got.h1}"`)
+        // A greeting only for a driver and for a person with no app: the office's first line counts the lists, the admins' says Home.
+        if (kindOf(c) === 'field' || !opensAny(c) ? (c.hello ? !got.h1.includes(c.hello) : got.h1.includes(',')) : /^(Good |Happy )/.test(got.h1) || !got.h1.trim()) fails.push(`greeting "${got.h1}"`)
         if (/\bfailed|undefined|null\b/i.test(got.h1)) fails.push(`greeting "${got.h1}"`)
         if (Boolean(/Need another app\?/.test(got.text)) !== c.card) fails.push('Need another app card')
         if (w >= 768 && !got.text.includes(c.role)) fails.push(`role ${c.role} missing`)
