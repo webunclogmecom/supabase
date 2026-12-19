@@ -181,6 +181,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - Link survey photos in `photo_links` as `property_intake`, NEVER as `property` or `client`: either one publishes them on the client's page.
 - Never copy `property_intakes.token` into a path, a caption, a log or a column staff can read: whoever holds it can answer in the person's place. The link is shown again only through `client.get_intake_link`.
 - A grease trap's measurements are ONE answer per trap, kept as one line (`48 x 24 x 36 in`) under `capacity_measure`; the form's three boxes come from the question's `dims`. Never one key per box: the size lookup reads that one text.
+- A grease trap's photo keeps its trap from the form to the driver: `grease_trap.photos` is trap 1's own since question list 11 (before, every trap's: read `list`), a page holds `content.traps` and `photos[].trap`, and edge fn `driver-page` picks a photo's fields BY NAME: a new one is added there too. Both Page Builders change that part within the same hour.
 - A survey question with `needs` (a grease trap's `size_how`) is answered by ONE of the questions it names: `public.fn_intake_missing` and `needOk` in `form-page.ts` read it, change both. Raise the list's `version` with every change of questions: a page drawn from another version is told to reload.
 
 ### [Tanks and Samsara](../../UnclogMe/Supabase/docs/rules/tanks-samsara.md)
