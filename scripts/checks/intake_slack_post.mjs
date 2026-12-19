@@ -221,4 +221,19 @@ for (const skip of ['already_claimed', 'test_client', 'not_found']) {
   const t = (await run(late([f(1, '112-YA', ['Ana'])], { test: true }), { body: { ...body, post_test: true } })).posts[0];
   assert.ok(t.text.includes('[TEST] ') && text(t).startsWith('[TEST] ') && !t.blocks[0].text.text.includes('TEST'));
 }
+// Jobber refused a visit's change until we stopped (Fred, 2026-12-19): tags Fred alone, links the visit, never Jobber's raw answer
+{
+  const refused = (o = {}) => ({ kind: 'jobber_refused', ref_id: 9001, test: false, client_code: '901-MSB', client_name: 'Main <Street> Burger', visit_date: '2026-12-23', start_at: '2026-12-23T14:00:00+00:00',
+    truck: 'Moises', why: 'busy', tries: 4, approvers: [{ email: 'serena@unclogme.com', name: 'Serena Natali' }], ...o });
+  const body = { kind: 'jobber_refused', id: 9001 };
+  const r = await run(refused(), { body }), p = r.posts[0];
+  assert.strictEqual(r.posts.length, 1); assert.strictEqual(p.channel, 'C0BJYHQKZM1'); assert.strictEqual(p.username, 'Visit Calendar');
+  assert.strictEqual(p.blocks[0].text.text, '⚠️ A change did not reach Jobber');
+  assert.strictEqual(p.blocks[1].text.text, '⚠️ <@U0AN9B9MVHN> *<https://ops.unclogme.app/calendar?visit=9001&date=2026-12-23|901-MSB Main &lt;Street&gt; Burger>*: the last change to this visit is on our Calendar, not in Jobber. We tried 4 times and stopped.\n*Visit:* Wed, Dec 23, 9:00 AM ET, Moises\n*Why:* Jobber was busy with the same job every time.\n*What to do:* Open the visit and press Retry sync.');
+  assert.ok(!/<@/.test(p.text)); assert.deepStrictEqual(allText(p).match(/<@\w+>/g), ['<@U0AN9B9MVHN>']);
+  const t = (await run(refused({ test: true }), { body })).posts[0]; assert.ok(!/<@/.test(allText(t)) && /\[TEST\] /.test(t.text));
+  for (const why of ['gone', 'duplicate', 'data', 'other', 'a new word']) { const q = allText((await run(refused({ why, start_at: null, truck: null, tries: 0 }), { body })).posts[0]); assert.match(q, /\*Why:\* [A-Z]/); assert.match(q, /Wed, Dec 23, any time, no truck yet/); assert.match(q, /We stopped trying\./); assert.ok(!/undefined|null|—/.test(q)); }
+  assert.strictEqual((await run({ skip: 'test_client' }, { body })).posts.length, 0);
+}
+
 console.log('intake_slack_post: all checks passed');

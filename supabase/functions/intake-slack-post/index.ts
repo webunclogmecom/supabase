@@ -33,8 +33,13 @@
 // the Slack notifications". Its timer late-forms-post is gone (migration 2026-12-11_0153); the code below stays unused (kind forms_late), and so does the line a form
 // that came in after the page went live had on its own post. The Late filter in Forms and "New answers" in the Page Builder list say it instead.
 //
+// THE FIFTH MESSAGE (Fred, 2026-12-19: "send a notification on the Ops Portal notification bell and in the Slack apps notifications tagging
+// me") is the Visit Calendar's: Jobber refused a visit's change until the automatic retry stopped (triggers zz_slack_jobber_refused and
+// zz_slack_jobber_refused_new on public.visit_sync_flags). ref_id is the VISIT; it may post again when the visit is refused again later.
+// Tags Fred only. The reason is our own word (`why`), never Jobber's raw answer. The bell counts the same list (jobber_refused).
+//
 // AUTH: verify_jwt=true PLUS an in-handler service_role gate.
-// Body: { kind: "form_back"|"version_waiting"|"portal_stopped"|"forms_late", id: number, dry_run?: boolean, post_test?: boolean }
+// Body: { kind: "form_back"|"version_waiting"|"portal_stopped"|"forms_late"|"jobber_refused", id: number, dry_run?: boolean, post_test?: boolean }
 //   dry_run returns the message and writes nothing. post_test lets a test client's event post once, marked [TEST]; only a
 //   holder of the server key can ask for it, and it cannot mark a real client's event as a test (the database decides).
 //   Without post_test a test client's event posts nothing, so the collector's live test scripts stay out of the channel.
@@ -47,6 +52,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const CHANNEL = "C0BJYHQKZM1"; // #apps-notifications
 const PLANNER = "https://planner.unclogme.app";
+const CALENDAR = "https://ops.unclogme.app/calendar";
 // Never on a test; never the person who made the version, who cannot approve their own.
 // Slack ids by staff email (looked up in Slack 2026-11-17). A new approver gets a line here; until then they are named.
 const SLACK_IDS: Record<string, string> = {
@@ -60,7 +66,7 @@ const SLACK_IDS: Record<string, string> = {
 const FALLBACK = [{ name: "Diego", email: "contact@unclogme.com" }, { name: "Serena Natali", email: "serena@unclogme.com" }];
 
 type Facts = {
-  kind: "form_back" | "version_waiting" | "portal_stopped" | "forms_late"; ref_id: number; test: boolean;
+  kind: "form_back" | "version_waiting" | "portal_stopped" | "forms_late" | "jobber_refused"; ref_id: number; test: boolean;
   client_code: string | null; client_name: string | null; address: string | null; city: string | null;
   who: string | null;
   approvers?: { email: string; name: string }[];
@@ -76,6 +82,8 @@ type Facts = {
   property_id?: number; version?: number; restored_from?: number | null; live_version?: number | null;
   // portal_stopped
   stopped_at?: string; codes?: string[];
+  // jobber_refused
+  visit_date?: string; start_at?: string | null; truck?: string | null; why?: string; tries?: number;
 };
 
 const json = (p: unknown, status = 200) =>
@@ -97,6 +105,15 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 // a date with no time stays that date; a moment is told in ET
 const day = (d: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(`${d}T12:00:00Z`));
 
+// Why Jobber did not take it, and what to do, by our own word for it (public.fn_jobber_refused_visits).
+const REFUSED: Record<string, [string, string]> = {
+  busy: ["Jobber was busy with the same job every time.", "Open the visit and press Retry sync."],
+  gone: ["Jobber says it no longer has this visit.", "Look for the visit in Jobber, then open it here and press Retry sync."],
+  duplicate: ["It looks like a second copy of another visit that day.", "Check Jobber first, then open the visit here."],
+  data: ["Something on the visit has to be corrected first.", "Open the visit: the yellow box says what."],
+  other: ["Jobber did not give a clear reason.", "Open the visit and press Retry sync."],
+};
+
 function buildPost(f: Facts): { header: string; message: string; text: string } {
   const tag = f.test ? "[TEST] " : "";
   if (f.kind === "portal_stopped") {
@@ -107,6 +124,19 @@ function buildPost(f: Facts): { header: string; message: string; text: string } 
       header: "🔒 Field Portal: too many wrong codes",
       message: `🔒 ${tag}*Someone tried ${codes.length} wrong client codes today*: the Field Portal stopped answering that connection until tomorrow.\n*Time:* ${f.stopped_at ? `${at.format(new Date(f.stopped_at))} ET` : "not recorded"}\n*Codes tried:* ${codes.slice(0, 5).join(", ") || "not recorded"}${more}\nNothing to do, unless a client calls because their portal does not open. Then tell Fred.`,
       text: `🔒 ${tag}Field Portal: someone tried ${codes.length} wrong client codes and was stopped until tomorrow`,
+    };
+  }
+  if (f.kind === "jobber_refused") {
+    const name = `${clean(f.client_code, "no code")} ${clean(f.client_name, "no name")}`;
+    const when = f.start_at
+      ? `${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(f.start_at))} ET`
+      : `${day(f.visit_date!)}, any time`;
+    const [why, todo] = REFUSED[f.why ?? "other"] ?? REFUSED.other;
+    const tried = Number(f.tries) > 1 ? `We tried ${f.tries} times and stopped.` : "We stopped trying.";
+    return {
+      header: "⚠️ A change did not reach Jobber",
+      message: `⚠️ ${tag}${f.test ? "" : `<@${SLACK_IDS["fred@ayache.com"]}> `}*<${CALENDAR}?visit=${f.ref_id}&date=${f.visit_date}|${name}>*: the last change to this visit is on our Calendar, not in Jobber. ${tried}\n*Visit:* ${when}, ${clean(f.truck, "no truck yet")}\n*Why:* ${why}\n*What to do:* ${todo}`,
+      text: `⚠️ ${tag}A change did not reach Jobber: ${name}, visit of ${day(f.visit_date!)}`,
     };
   }
   if (f.kind === "forms_late") {
@@ -189,7 +219,7 @@ Deno.serve(async (req) => {
   if (bearerRole(req) !== "service_role") return json({ error: "service_role only" }, 403);
   const body = (await req.json().catch(() => null)) ?? {};
   const kind = body.kind, id = Number(body.id);
-  if (!["form_back", "version_waiting", "portal_stopped", "forms_late"].includes(kind) || !Number.isSafeInteger(id) || id <= 0) {
+  if (!["form_back", "version_waiting", "portal_stopped", "forms_late", "jobber_refused"].includes(kind) || !Number.isSafeInteger(id) || id <= 0) {
     return json({ error: "kind and id required" }, 400);
   }
   const dryRun = body.dry_run === true;
@@ -207,7 +237,7 @@ Deno.serve(async (req) => {
   if (!token) error = "SLACK_BOT_TOKEN is not set";
   else {
     try {
-      const as = kind === "portal_stopped" ? await slackIdentity(token, "Field Portal", "field-portal") : await slackIdentity(token, "Picture Planner", "picture-planner");
+      const as = kind === "portal_stopped" ? await slackIdentity(token, "Field Portal", "field-portal") : kind === "jobber_refused" ? await slackIdentity(token, "Visit Calendar", "visit-calendar") : await slackIdentity(token, "Picture Planner", "picture-planner");
       const r = await fetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: { "Content-Type": "application/json; charset=utf-8", Authorization: `Bearer ${token}` },
