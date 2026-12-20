@@ -615,7 +615,13 @@ async function keep(body: { pdf_base64?: string }, token: string) {
   }
   if (pdf.length > MAX_PDF_BYTES) throw new Refused(413, "That PDF is over 15 MB, so nothing was kept.");
   if (String.fromCharCode(...pdf.subarray(0, 4)) !== "%PDF") throw new Refused(422, "That file is not a PDF, so nothing was kept.");
-  const r = await readBytes(pdf, await parsePermit(pdf));
+  let r: Awaited<ReturnType<typeof readBytes>>;
+  try {
+    r = await readBytes(pdf, await parsePermit(pdf));
+  } catch (e) {   // a broken PDF, or the picture reader did not answer
+    console.error(`keep: ${(e as Error).message}`);
+    throw new Refused(422, "We could not open that PDF, so nothing was kept. Try it again, or save another copy of it.");
+  }
   const number = r.read ? r.fields.gdo_number : null;
   if (!r.read || !number) {
     throw new Refused(422, "We could not find a grease permit (GDO) in that PDF, so nothing was kept. Check it is the operating permit, not a letter or an inspection.");
@@ -641,7 +647,7 @@ async function keep(body: { pdf_base64?: string }, token: string) {
     body: JSON.stringify({ gdo_number: number, file: `copy:${name}`, permit_expiration: until, added_by: callerId(token) }),
   });
   if (!w.ok) throw new Error(`keep: row ${w.status} ${(await w.text()).slice(0, 200)}`);
-  return { ok: true, number, until };
+  return { ok: true, number, until, file: `copy:${name}` };
 }
 
 // ---------------------------------------------------------------------------------------------------- serve

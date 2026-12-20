@@ -11,7 +11,7 @@ const FILE = 'https://stecmrerportal.blob.core.windows.net/dermdocuments/abcdef0
 const STUB = {
   'access-check': 'export async function checkAppAction() { return null }',
   'gdo-permit-read': 'export async function parsePermit() { return { isDermPermit: PRINTED.n != null, fields: { gdo_number: PRINTED.n, issued_to: "TEST LLC", permit_expiration: PRINTED.until }, missing: [] } }\nexport async function flattenPdf() { return "" }\nexport const trapOf = () => "IGT, 750 gallons"',
-  'gdo-permit-scan': 'export async function readScan() { return { ok: false, why: "stub" } }\nexport const scanFields = () => ({})',
+  'gdo-permit-scan': 'export async function readScan() { if (PRINTED.boom) throw new Error("Invalid PDF"); return { ok: false, why: "stub" } }\nexport const scanFields = () => ({})',
 }
 const read = (f) => STUB[f] ?? fs.readFileSync(new URL(`_shared/${f}.ts`, FN), 'utf8')
 const plain = (ts) => ts.replace(/^export (?=(async )?function )/gm, '').replace('constructor(public status: number, message: string) { super(message); }', 'status: number; constructor(status: number, message: string) { super(message); this.status = status; }')
@@ -93,7 +93,7 @@ const ts = fs.readFileSync(new URL('gdo-lookup/index.ts', FN), 'utf8'), Q = { ac
   ok('a dropped permit is kept: never over a file, its row once', r.s === 200 && r.b.number === 'GDO-015232' && r.b.until === '2027-12-31' && /^GDO-015232-2027-12-31-[0-9a-f]{12}\.pdf$/.test(a.put) && a.upsert === 'false' && b.row.file === 'copy:' + a.put && /ignore-duplicates/.test(b.prefer), [r, f.kept])
   ok('the row says which permit and until when', b.row.gdo_number === 'GDO-015232' && b.row.permit_expiration === '2027-12-31', b)
   f.kept.length = 0
-  for (const [what, set, body] of [['not a PDF', {}, btoa('hello there')], ['nothing sent', {}, ''], ['not a grease permit', { n: null }, pdf], ['no end date', { until: null }, pdf]]) {
+  for (const [what, set, body] of [['not a PDF', {}, btoa('hello there')], ['nothing sent', {}, ''], ['not a grease permit', { n: null }, pdf], ['no end date', { until: null }, pdf], ['a PDF nobody can open', { n: null, boom: true }, pdf]]) {
     const was = { ...f.PRINTED }; Object.assign(f.PRINTED, set); r = await f.call({ action: 'keep', pdf_base64: body }); Object.assign(f.PRINTED, was)
     ok(`${what}: refused in words, nothing kept`, r.s === 422 && r.b.error === 'refused' && /nothing was kept/.test(r.b.message) && !f.kept.length, [r, f.kept])
   }
