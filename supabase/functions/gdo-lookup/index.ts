@@ -1,7 +1,7 @@
 // gdo-lookup: the Ops Portal's GDO lookup (Trello #242, ebj6IVxa). Fred, 2026-11-24: "go with D1 and all recommended,
 // build it". Picks and defaults: Building Apps/Ops Portal/docs/00-fred-picks-2026-11-24-gdo-lookup.md.
 //
-// One POST, four actions. Staff only: verify_jwt = true (pinned in config.toml) and hr.check_app_action as the caller.
+// One POST, five actions. Staff only: verify_jwt = true (pinned in config.toml) and hr.check_app_action as the caller.
 //   search {q?, site_id?}  Miami-Dade's public permit list (the county's document index), grouped one entry per permit,
 //                          with which of our clients' records hold each number. With site_id and no q: every permit on
 //                          the site's county parcels and on the parcels of the permits already on the site (Part 5 of
@@ -23,6 +23,13 @@
 // and `url` is our own saved copy (our_copy: true) or "". Without that flag the answer is county_down, as before, so a screen
 // that cannot show such a permit never gets one. The county is asked first every time: its own search comes back by itself.
 //
+//   keep {pdf_base64}      a permit PDF a person took from the county's own page (Fred, 2026-12-20: "Go with B"): read, and
+//                          kept in the private bucket gdo-permit-copies with a row in public.gdo_permit_copies, so the next
+//                          person who looks that permit up has it at once. The PDF says which permit it is.     gdo_lookup_keep
+//
+// copies: true (with open_list) = each permit comes with the newest PDF we can show, ended or not: our client's own file, a
+// kept one, or the county's own file address the Slack bot had saved. file_until says when that PDF ends.
+//
 // 🛑 Never returns a permit page as text: page 1 carries the contact's name and mailing address and the county's
 // temporary password for its reporting site. Only the fields below leave this function.
 // 🛑 Files are fetched only from the county's own store (FILE_RE) or, to read and show, our own permit bucket (OUR_RE); anything
@@ -31,8 +38,8 @@
 // index (GDO-11423); our numbers have 6 since #227 (GDO-011423). Models and keys: docs/reference/anthropic-api-usage.md.
 
 import { checkAppAction } from "../_shared/access-check.ts";
-import { countyLink, CountyDown, openList } from "../_shared/county-open-list.ts";
-import { flattenPdf, parsePermit } from "../_shared/gdo-permit-read.ts";
+import { countyAddressLink, countyLink, CountyDown, openList } from "../_shared/county-open-list.ts";
+import { flattenPdf, parsePermit, trapOf } from "../_shared/gdo-permit-read.ts";
 import { readScan, scanFields } from "../_shared/gdo-permit-scan.ts";   // moved there 2026-11-24 (#227)
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -41,6 +48,9 @@ const COUNTY = "https://api-ecmrer.miamidade.gov/derm/documents";
 const FILE_RE = /^https:\/\/stecmrerportal\.blob\.core\.windows\.net\/dermdocuments\/[0-9a-f]{6,64}\.pdf$/i;
 const OUR_FILES = `${SUPABASE_URL}/storage/v1/object/public/gdo-permits/`;
 const OUR_RE = /^gdo\/GDO-\d{4,6}[A-Za-z0-9-]*\.pdf$/;
+// A kept copy, by name only: the bucket is private (a permit page prints a contact and a password), so it has no address.
+const COPIES = "gdo-permit-copies";
+const COPY_RE = /^copy:(GDO-\d{6}-\d{4}-\d{2}-\d{2}-[0-9a-f]{12}\.pdf)$/;
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 const ALLOW_HEADERS_FALLBACK = "authorization, x-client-info, apikey, content-type, x-app-source";
 
@@ -144,8 +154,12 @@ const addrOf = (x: CountyRow) =>
 type Permit = {
   number: string; county_number: string; index_name: string; address: string; unit: string; zip: string; city: string;
   folio: string; newest_doc: string; first_doc: string; docs: number; url: string; via: string[];
-  current?: boolean; county_link?: string; our_copy?: boolean;   // an answer from the open list only
-  ours: { gdo_id: number; client_id: number | null; client_code: string | null; property_id: number | null; status: string | null }[];
+  current?: boolean; county_link?: string; address_link?: string | null; our_copy?: boolean;   // an answer from the open list only
+  file_until?: string;   // copies: true only: the end date of the PDF in url
+  ours: {
+    gdo_id: number; client_id: number | null; client_code: string | null; property_id: number | null; status: string | null;
+    until?: string | null; has_file?: boolean;   // copies: true only: what our record holds today
+  }[];
 };
 
 /** One entry per permit: its newest permit document, and how many it has. */
@@ -169,6 +183,7 @@ function group(rows: { row: CountyRow; via: string }[]): Permit[] {
     if (open) {   // one row per permit, no documents
       Object.assign(g, {
         index_name: clean(x.facilityName), address: addrOf(x), folio: clean(x.folio), current: x.current, county_link: countyLink(k),
+        address_link: countyAddressLink(addrOf(x)),
       });
       continue;
     }
@@ -282,7 +297,7 @@ async function sitePermitNumbers(siteId: number): Promise<string[]> {
   return [...new Set(g.map((x) => x.gdo_number).filter((n) => /^GDO-\d+$/.test(n)))];
 }
 
-async function ours(perms: Permit[], open: boolean) {
+async function ours(perms: Permit[], open: boolean, withCopies: boolean) {
   if (!perms.length) return;
   const nums = [...new Set(perms.map((p) => p.number))];
   // Exact GDO-nnnnnn numbers only, so a placeholder (client.gdos.is_placeholder, not a public.gdos column) never matches.
@@ -324,14 +339,36 @@ async function ours(perms: Permit[], open: boolean) {
   const copies = new Map(rows
     .filter((r) => r.status === "ACTIVE" && OUR_RE.test(r.permit_document_path ?? "") && (r.permit_expiration ?? "") >= today)
     .map((r) => [r.gdo_number, OUR_FILES + r.permit_document_path]));
+  if (!withCopies) {
+    for (const p of perms) {
+      p.url = copies.get(p.number) ?? "";
+      p.our_copy = !!p.url;
+    }
+    return;
+  }
+  // The newest PDF wins, whoever holds it. One that has ended is shown too, with its date: it still says how often to clean.
+  const best = new Map<string, { file: string; until: string }>();
+  const offer = (n: string, file: string, until: string | null) => {
+    if (until && until > (best.get(n)?.until ?? "")) best.set(n, { file, until });
+  };
+  for (const r of rows) if (r.status === "ACTIVE" && OUR_RE.test(r.permit_document_path ?? "")) offer(r.gdo_number, OUR_FILES + r.permit_document_path, r.permit_expiration);
+  for (let i = 0; i < nums.length; i += 80) {
+    for (const c of await rest<{ gdo_number: string; file: string; permit_expiration: string }[]>(
+      `gdo_permit_copies?select=gdo_number,file,permit_expiration&gdo_number=in.${inList(nums.slice(i, i + 80))}`,
+    )) offer(c.gdo_number, c.file, c.permit_expiration);
+  }
+  const held = new Map(rows.map((r) => [r.id, r]));
   for (const p of perms) {
-    p.url = copies.get(p.number) ?? "";
-    p.our_copy = !!p.url;
+    const b = best.get(p.number);
+    p.url = b?.file ?? "";
+    p.our_copy = !!b && !FILE_RE.test(b.file);
+    if (b) p.file_until = b.until;
+    p.ours = p.ours.map((o) => ({ ...o, until: held.get(o.gdo_id)?.permit_expiration ?? null, has_file: !!held.get(o.gdo_id)?.permit_document_path }));
   }
 }
 
 type Place = { name?: unknown; address?: unknown; house?: unknown; zip?: unknown };
-type Search = { q?: string; site_id?: number; places?: Place[]; places_ok?: boolean; open_list?: boolean };
+type Search = { q?: string; site_id?: number; places?: Place[]; places_ok?: boolean; open_list?: boolean; copies?: boolean };
 
 /** The county first, every time; its open list only when the county does not answer and the caller can show such an answer. */
 async function search(body: Search) {
@@ -440,7 +477,7 @@ async function searchIn(county: Source, body: Search) {
   }
 
   const permits = group(ctx.rows);
-  await ours(permits, county.open);
+  await ours(permits, county.open, body.copies === true);
   return {
     source: county.open ? "open_list" : "county",
     read_as: readAs,
@@ -457,10 +494,15 @@ async function searchIn(county: Source, body: Search) {
 const isOurs = (url: string) => url.startsWith(OUR_FILES) && OUR_RE.test(url.slice(OUR_FILES.length));
 
 async function fetchCountyPdf(url: string, oursToo = false): Promise<Uint8Array> {
-  if (!FILE_RE.test(url) && !(oursToo && isOurs(url))) throw new Refused(400, "That is not a file from the county's permit list.");
+  const copy = oursToo ? COPY_RE.exec(url)?.[1] : undefined;
+  if (!copy && !FILE_RE.test(url) && !(oursToo && isOurs(url))) throw new Refused(400, "That is not a file from the county's permit list.");
   let r: Response;
   try {
-    r = await fetch(url, { signal: AbortSignal.timeout(30_000) });
+    r = copy
+      ? await fetch(`${SUPABASE_URL}/storage/v1/object/${COPIES}/${copy}`, {
+        headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY }, signal: AbortSignal.timeout(30_000),
+      })
+      : await fetch(url, { signal: AbortSignal.timeout(30_000) });
   } catch (e) {
     throw new CountyDown(`file: ${(e as Error).message}`);
   }
@@ -490,26 +532,32 @@ async function read(body: { url?: string; number?: string }) {
   if (isOurs(String(body.url)) && body.number && printed && digitsOf(String(printed)) !== digitsOf(body.number)) {
     return { read: false, source: "text", why: "other_permit" };
   }
+  return await readBytes(pdf, parsed);
+}
+
+async function readBytes(pdf: Uint8Array, parsed: Awaited<ReturnType<typeof parsePermit>>) {
   if (parsed.isDermPermit && parsed.fields.gdo_number) {
     const f = parsed.fields;
-    const holder = fullName(clean(f.issued_to), await flattenPdf(pdf));
+    const flat = await flattenPdf(pdf);
+    const holder = fullName(clean(f.issued_to), flat);
     return {
-      read: true, source: "text",
+      read: true as const, source: "text",
       fields: {
         gdo_number: f.gdo_number, issued_to: holder || null, facility_location: f.facility_location ?? null,
         permit_effective: f.permit_effective ?? null, permit_expiration: f.permit_expiration ?? null,
         max_frequency_days: f.max_frequency_days ?? null, capacity_gpm: f.capacity_gpm ?? null,
+        trap: trapOf(flat),
       },
       missing: parsed.missing,
     };
   }
   const s = await readScan(pdf);
   if (!s.ok || s.out.is_permit !== true) {
-    return { read: false, source: "scan", why: s.ok ? "not_a_permit" : s.why };
+    return { read: false as const, source: "scan", why: s.ok ? "not_a_permit" : s.why };
   }
   const fields = scanFields(s.out);
   const missing = Object.entries(fields).filter(([k, v]) => v == null && k !== "capacity_gpm").map(([k]) => k);
-  return { read: true, source: "scan", fields, missing, model: s.model };
+  return { read: true as const, source: "scan", fields, missing, model: s.model };
 }
 
 // ---------------------------------------------------------------------------------------------------- take
@@ -546,20 +594,71 @@ async function take(body: { url?: string; number?: string }) {
   return { ok: true, permit_document_path: path, gdo_number: n };
 }
 
+// ---------------------------------------------------------------------------------------------------- keep
+/** Who sent it: the gateway has already checked the token. */
+function callerId(token: string): string | null {
+  try {
+    const sub = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).sub;
+    return typeof sub === "string" && /^[0-9a-f-]{36}$/i.test(sub) ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+async function keep(body: { pdf_base64?: string }, token: string) {
+  let pdf: Uint8Array;
+  try {
+    const bin = atob(String(body.pdf_base64 ?? ""));
+    pdf = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  } catch {
+    throw new Refused(400, "The file did not come through. Drop it again.");
+  }
+  if (pdf.length > MAX_PDF_BYTES) throw new Refused(413, "That PDF is over 15 MB, so nothing was kept.");
+  if (String.fromCharCode(...pdf.subarray(0, 4)) !== "%PDF") throw new Refused(422, "That file is not a PDF, so nothing was kept.");
+  const r = await readBytes(pdf, await parsePermit(pdf));
+  const number = r.read ? r.fields.gdo_number : null;
+  if (!r.read || !number) {
+    throw new Refused(422, "We could not find a grease permit (GDO) in that PDF, so nothing was kept. Check it is the operating permit, not a letter or an inspection.");
+  }
+  const until = r.fields.permit_expiration;
+  if (!until) throw new Refused(422, `That is permit ${number}, but we could not read when it ends, so nothing was kept.`);
+  // Named by its content: the same file dropped twice is the same copy, and no copy is ever replaced.
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", pdf))].slice(0, 6).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const name = `${number}-${until}-${hash}.pdf`;
+  const s = await fetch(`${SUPABASE_URL}/storage/v1/object/${COPIES}/${name}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, "Content-Type": "application/pdf", "x-upsert": "false" },
+    body: new Blob([pdf], { type: "application/pdf" }),
+  });
+  const said = s.ok ? "" : await s.text();
+  if (!s.ok && !/duplicate|already exists/i.test(said)) throw new Error(`keep: ${name} -> ${s.status} ${said.slice(0, 160)}`);
+  const w = await fetch(`${SUPABASE_URL}/rest/v1/gdo_permit_copies?on_conflict=file`, {
+    method: "POST",
+    headers: {
+      apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json", "Content-Profile": "public",
+      Prefer: "resolution=ignore-duplicates,return=minimal",
+    },
+    body: JSON.stringify({ gdo_number: number, file: `copy:${name}`, permit_expiration: until, added_by: callerId(token) }),
+  });
+  if (!w.ok) throw new Error(`keep: row ${w.status} ${(await w.text()).slice(0, 200)}`);
+  return { ok: true, number, until };
+}
+
 // ---------------------------------------------------------------------------------------------------- serve
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
   if (req.method !== "POST") return json(req, { error: "method_not_allowed" }, 405);
   const body = await req.json().catch(() => ({})) as Record<string, unknown>;
   const action = String(body.action ?? "");
-  if (!["search", "read", "file", "take"].includes(action)) return json(req, { error: "bad_action" }, 400);
+  if (!["search", "read", "file", "take", "keep"].includes(action)) return json(req, { error: "bad_action" }, 400);
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const denied = await checkAppAction(token, action === "take" ? "gdo_lookup_take" : "gdo_lookup");
+  const denied = await checkAppAction(token, action === "take" ? "gdo_lookup_take" : action === "keep" ? "gdo_lookup_keep" : "gdo_lookup");
   if (denied) return json(req, { error: "no_access", message: denied.message }, denied.status);
   try {
     if (action === "search") return json(req, await search(body as Parameters<typeof search>[0]));
     if (action === "read") return json(req, await read(body as { url?: string; number?: string }));
     if (action === "take") return json(req, await take(body as { url?: string; number?: string }));
+    if (action === "keep") return json(req, await keep(body as { pdf_base64?: string }, token));
     const pdf = await fetchCountyPdf(String(body.url ?? ""), true);
     return new Response(pdf, {
       headers: {

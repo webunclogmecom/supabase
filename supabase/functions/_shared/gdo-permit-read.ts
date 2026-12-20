@@ -160,3 +160,14 @@ export async function parsePermit(pdf: Uint8Array): Promise<Parsed> {
     chars: flat.length,
   }
 }
+
+/** The trap as the permit prints it: "IGT, 3 x 1,000 gallons", "MGRU, 35 GPM". Null when the table is not there to read. */
+export function trapOf(flat: string): string | null {
+  const code = /GDO[-\s]*\d+[^()]{0,20}\(([A-Z]{2,6})\)/.exec(flat)?.[1];
+  const t = /(?:HYDROMECHANICAL|GRAVITY)\s+SYSTEM:?\s*QTY\s+Capacity\s*\((GPM|Gallons?)\)\s*((?:\d{1,2}\s+\d[\d,]*\s+)+)/i.exec(flat);
+  if (!t) return null;
+  const unit = /gpm/i.test(t[1]) ? "GPM" : "gallons";
+  const sizes = [...t[2].matchAll(/(\d{1,2})\s+(\d[\d,]*)/g)].filter((m) => Number(m[1]) > 0 && Number(m[2].replace(/,/g, "")) >= 10)
+    .map((m) => `${Number(m[1]) > 1 ? `${Number(m[1])} x ` : ""}${Number(m[2].replace(/,/g, "")).toLocaleString("en-US")} ${unit}`);
+  return sizes.length ? [code, sizes.join(" + ")].filter(Boolean).join(", ") : null;
+}

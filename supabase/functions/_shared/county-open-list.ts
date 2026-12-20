@@ -154,3 +154,13 @@ export function openList() {
 /** The county's own search for one permit, which a person opens in a normal browser. */
 export const countyLink = (countyNumber: string) =>
   `https://ecmrer.miamidade.gov/document-search?caseNumber=${encodeURIComponent(countyNumber)}&documentType=OPERATING%20PERMIT`;
+
+/** The county's own search for every permit at an address ("2885 NW 36 ST"): its number search misses some older permits
+ *  (the Slack bot's rule, gdo_bot/county_open_data.py derm_address_link). Null when there is no house number or street. */
+export function countyAddressLink(address: string): string | null {
+  const m = /^\s*(\d+)(?:-\w+)?\s+(.+)$/.exec(address), k = streetKey(m?.[2] ?? "");
+  if (!m || !k.name) return null;
+  const q = [`houseNumber=${m[1]}`, `streetName=${encodeURIComponent(k.name)}`];
+  if (k.dirs && !k.dirs.includes(" ")) q.push(`streetDirection=${k.dirs}`);
+  return `https://ecmrer.miamidade.gov/document-search?${q.join("&")}&documentType=OPERATING%20PERMIT`;
+}
