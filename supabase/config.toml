@@ -994,3 +994,9 @@ verify_jwt = true
 # its location in Jobber. Called by pg_cron (fn_request_jobber_sync) with the server key only: isSecretKeyCaller needs verify_jwt = true.
 [functions.site-file-link-to-jobber]
 verify_jwt = true
+
+# warranty-end-reminder: daily 11 AM Eastern Slack post of the Warranty of Drainage jobs that end within 30 days (Trello #290,
+# 2026-12-21). Called by pg_cron (fn_request_warranty_end_reminder) with the vault service key; the handler requires
+# role=service_role, only trustworthy behind verify_jwt.
+[functions.warranty-end-reminder]
+verify_jwt = true
