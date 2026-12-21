@@ -19,6 +19,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { badSecrets, exitOnBadSecrets } = require('../lib/secret-env');
 
 const E = process.env;
 const REF = (E.SUPABASE_URL || '').match(/https:\/\/([a-z0-9]+)\.supabase\.co/)?.[1] || E.SUPABASE_PROJECT_ID;
@@ -278,6 +279,8 @@ if (process.argv.includes('--selftest')) {
   assert.deepEqual(problems(bad).map((x) => x.k), ['mem', 'conns']);
   const good = { health: [{ name: 'db', healthy: true }], memTotal: 4e9, memAvail: 2.8e9, swapUsed: 20480, conns: 13, pgUp: 1 };
   assert.deepEqual(problems(good), []);
+  // a key pasted on two lines stops the run by NAME (2026-12-20: its fetch error printed half the key into the log)
+  assert.deepEqual(badSecrets({ SUPABASE_PAT: 'sbp_a\nb', SLACK_BOT_TOKEN: 'xoxb-ok', SUPABASE_URL: 'a b', RAILWAY_X_KEY: 'a b' }), ['SUPABASE_PAT']);
   // Dec 11 to 12: 70 MB left in swap after a peak, more than half the memory free: 45 posts for nothing. Swap counts only when memory is short too.
   assert.deepEqual(problems({ ...good, memAvail: 2.2e9, swapUsed: 70e6 }), []);
   assert.deepEqual(problems({ ...good, memAvail: 1.0e9, swapUsed: 70e6 }).map((x) => x.k), ['swap']);
@@ -314,5 +317,6 @@ if (process.argv.includes('--selftest')) {
 } else if (process.argv.includes('--digest')) { // node db_watchdog.js --digest YYYY-MM-DD: print that day's lines, write nothing
   digestLines(process.argv[process.argv.indexOf('--digest') + 1]).then((d) => console.log(JSON.stringify(d, null, 1)), (e) => { console.error(e); process.exit(1); });
 } else {
+  exitOnBadSecrets(); // a key on two lines would print itself in a fetch error
   main().catch((e) => { console.error(e); process.exit(1); });
 }

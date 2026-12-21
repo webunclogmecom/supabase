@@ -24,6 +24,7 @@ if (cmd.some(a => a === '--dry-run' || a.startsWith('--dry-run='))) {
   console.error('run_logged.js: refusing --dry-run (it would write a sync_log row); run the script directly');
   process.exit(2);
 }
+require('../lib/secret-env').exitOnBadSecrets(); // a key on two lines would print itself in a fetch error
 const limitMin = Number(process.env.RUN_TIMEOUT_MIN) || 30;
 const started = new Date();
 let tail = '', timedOut = false, partial = '', summary = null;

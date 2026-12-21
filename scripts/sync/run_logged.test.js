@@ -34,6 +34,11 @@ const server = http.createServer((req, res) => {
   assert.ok(Date.now() - t0 < 10000, 'hung child was not killed');
   assert.strictEqual(spawnSync(process.execPath, [path.join(__dirname, 'run_logged.js')], { env }).status, 2);
   assert.strictEqual(spawnSync(process.execPath, [path.join(__dirname, 'run_logged.js'), 't_dry', okJs, '--dry-run'], { env }).status, 2, '--dry-run must be refused');
+  // a key pasted on two lines (2026-12-20): stop before anything runs, name the variable, never print the value
+  const broken = spawnSync(process.execPath, [path.join(__dirname, 'run_logged.js'), 't_badkey', okJs], { env: { ...env, SAMSARA_API_TOKEN: 'tok_FIRSTPART\nSECONDPART' }, encoding: 'utf8' });
+  assert.strictEqual(broken.status, 78, 'a key with a line break must stop the run');
+  assert.match(broken.stderr, /SAMSARA_API_TOKEN/, 'the message must name the variable');
+  assert.ok(!/FIRSTPART|SECONDPART/.test(broken.stderr + broken.stdout), 'the message must never print the value');
   const sum = await run(['t_sum', sumJs]);
   assert.strictEqual(sum.code, 0);
   assert.match(sum.out, /work/, 'child stdout is not passed through');
@@ -52,6 +57,7 @@ const server = http.createServer((req, res) => {
   assert.deepStrictEqual([by.t_outage_rw.details.host, by.t_outage_gh.details.host], ['railway', 'github']);
   assert.strictEqual(rows.length, 8, 'a refused --dry-run must write no row');
   assert.ok(!rows.some(r => r.sync_source === 't_dry'), 'a refused --dry-run must write no row');
+  assert.ok(!rows.some(r => r.sync_source === 't_badkey'), 'a run stopped for a broken key must write no row');
   assert.strictEqual(by.t_ok.status, 'success');
   assert.strictEqual(by.t_ok.error_details, null);
   assert.ok(!('summary' in by.t_ok.details) && !('rows_inserted' in by.t_ok), 'no summary must leave the row shape unchanged');
@@ -65,6 +71,6 @@ const server = http.createServer((req, res) => {
   assert.strictEqual(by.t_sum.rows_inserted, 42);
   assert.strictEqual(by.t_bad.status, 'success', 'a malformed summary must not fail the run');
   assert.ok(!('summary' in by.t_bad.details) && !('rows_inserted' in by.t_bad), 'a malformed summary must be ignored');
-  console.log('run_logged: 27 checks passed');
+  console.log('run_logged: 31 checks passed');
   server.close();
 });
