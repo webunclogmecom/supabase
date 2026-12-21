@@ -1,51 +1,55 @@
 {
-  "projectId": "0488911d-3f3d-414b-8783-89234f808513",
   "environment": "production",
-  "services": {
-    "samsara-gps": {
-      "startCommand": "node scripts/sync/run_logged.js railway_samsara_gps scripts/sync/cron_samsara_locations_history.js",
-      "cronSchedule": "*/5 * * * *",
-      "watchPatterns": [
-        "scripts/sync/**",
-        "scripts/lib/**",
-        "package.json",
-        "package-lock.json"
-      ],
-      "restartPolicyType": "NEVER",
-      "builder": "RAILPACK"
-    },
-    "samsara-readings": {
-      "startCommand": "node scripts/sync/run_logged.js railway_samsara_readings scripts/sync/cron_samsara_tank_readings.js",
-      "cronSchedule": "*/5 * * * *",
-      "watchPatterns": [
-        "scripts/sync/**",
-        "scripts/lib/**",
-        "package.json",
-        "package-lock.json"
-      ],
-      "restartPolicyType": "NEVER",
-      "builder": "RAILPACK"
-    },
-    "note-photo": {
-      "startCommand": "node scripts/sync/run_logged.js railway_note_photo scripts/sync/sync_jobber_note_photos.js --execute --enable-remove --days=auto",
-      "cronSchedule": "5 * * * *",
-      "watchPatterns": [
-        "scripts/sync/**",
-        "scripts/lib/**",
-        "package.json",
-        "package-lock.json"
-      ],
-      "restartPolicyType": "NEVER",
-      "builder": "RAILPACK"
-    },
-    "db-watchdog": {
-      "startCommand": "node scripts/watchdog/db_watchdog.js",
-      "cronSchedule": "*/5 * * * *",
-      "watchPatterns": [
-        "scripts/watchdog/**"
-      ],
-      "restartPolicyType": "NEVER",
-      "builder": "RAILPACK"
+  "projects": {
+    "UnclogMe · Data Sync": {
+      "id": "0488911d-3f3d-414b-8783-89234f808513",
+      "services": {
+        "samsara-gps": {
+          "startCommand": "node scripts/sync/run_logged.js railway_samsara_gps scripts/sync/cron_samsara_locations_history.js",
+          "cronSchedule": "*/5 * * * *",
+          "watchPatterns": [
+            "scripts/sync/**",
+            "scripts/lib/**",
+            "package.json",
+            "package-lock.json"
+          ],
+          "restartPolicyType": "NEVER",
+          "builder": "RAILPACK"
+        },
+        "samsara-readings": {
+          "startCommand": "node scripts/sync/run_logged.js railway_samsara_readings scripts/sync/cron_samsara_tank_readings.js",
+          "cronSchedule": "*/5 * * * *",
+          "watchPatterns": [
+            "scripts/sync/**",
+            "scripts/lib/**",
+            "package.json",
+            "package-lock.json"
+          ],
+          "restartPolicyType": "NEVER",
+          "builder": "RAILPACK"
+        },
+        "note-photo": {
+          "startCommand": "node scripts/sync/run_logged.js railway_note_photo scripts/sync/sync_jobber_note_photos.js --execute --enable-remove --days=auto",
+          "cronSchedule": "5 * * * *",
+          "watchPatterns": [
+            "scripts/sync/**",
+            "scripts/lib/**",
+            "package.json",
+            "package-lock.json"
+          ],
+          "restartPolicyType": "NEVER",
+          "builder": "RAILPACK"
+        },
+        "db-watchdog": {
+          "startCommand": "node scripts/watchdog/db_watchdog.js",
+          "cronSchedule": "*/5 * * * *",
+          "watchPatterns": [
+            "scripts/watchdog/**"
+          ],
+          "restartPolicyType": "NEVER",
+          "builder": "RAILPACK"
+        }
+      }
     }
   }
 }

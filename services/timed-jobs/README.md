@@ -10,6 +10,8 @@ Railway **cron service per schedule**. Decision log: `docs/audits/2026-10-07_tim
 - **Every service** deploys from `webunclogmecom/supabase`, branch `main`, repo root. Its settings (start
   command, cron in UTC, watch paths, restart policy NEVER, builder) live in **`services.json`** here and are
   pushed with **`node services/timed-jobs/apply.js`** (shows drift, exit 1) / **`--apply`** (writes it).
+  Since 2026-12-20 the file holds one block per Railway project (`projects` > name > `id` + `services`), so a
+  job can live in another project (the Railway restructure: the watchdog moves to its own project).
   Change the file, then apply; never edit those settings in the dashboard, or the next apply reverts them.
   ⚠ Not `railway.json`: Railway deprecated it (refused for new services, unread after 2026-12-01), and its
   replacement `.railway/railway.ts` cannot express cron, watch paths or restart policy yet (2026-10-07).

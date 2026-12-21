@@ -106,7 +106,8 @@ async function pgCron() {
 
 function railway() {
   const cfg = JSON.parse(readFileSync(join(ROOT, 'services', 'timed-jobs', 'services.json'), 'utf8'));
-  return Object.entries(cfg.services).sort().map(([name, s]) => {
+  const services = Object.values(cfg.projects).flatMap(p => Object.entries(p.services)); // every Railway project
+  return services.sort().map(([name, s]) => {
     const m = s.startCommand.match(/run_logged\.js\s+(\S+)\s+(.+)$/);
     return {
       runtime: 'Railway', name, cron: s.cronSchedule,
