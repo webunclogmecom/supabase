@@ -1,6 +1,7 @@
-// Halloween look + the light/dark switch + the Thanksgiving look. Source of truth: Supabase/scripts/theme-switch/halloween.ts
-// (byte-identical in the eight staff apps; Building Apps/docs/halloween/README.md "Light / dark switch";
-// Building Apps/docs/thanksgiving/README.md). Check: node --experimental-strip-types scripts/theme-switch/halloween.test.mjs
+// Halloween look + the light/dark switch + the Thanksgiving look + the Christmas look. Source of truth:
+// Supabase/scripts/theme-switch/halloween.ts (byte-identical in the eight staff apps; Building Apps/docs/halloween/README.md
+// "Light / dark switch"; Building Apps/docs/thanksgiving/README.md; Building Apps/docs/christmas/README.md).
+// Check: node --experimental-strip-types scripts/theme-switch/halloween.test.mjs
 // Until HALLOWEEN_UNTIL: "dark" = Dark Halloween, "light" = White Halloween.
 // After it: "dark" = plain Dark (app-assets/theme/), "light" = the app's normal look.
 // The choice is per app (this site's localStorage). First visit: dark until the cutoff, light after.
@@ -20,6 +21,18 @@ export const isHalloween = () => Date.now() < HALLOWEEN_UNTIL;
 const THANKSGIVING_FROM = Date.UTC(2026, 10, 22, 23, 0, 0);
 const THANKSGIVING_UNTIL = Date.UTC(2026, 10, 28, 5, 0, 0);
 export const isThanksgiving = (now: number = Date.now()) => now >= THANKSGIVING_FROM && now < THANKSGIVING_UNTIL;
+
+// Christmas "Bright classic" look (Building Apps/docs/christmas/README.md, Trello #292). On in an old staff app from the
+// day it carries this file (Fred, 2026-12-20: "go ahead and build it") to Saturday 2027-01-02 00:00 ET (his pick D2: it
+// stays through New Year's Day; ET is UTC-5 in December and January). From Saturday 2026-12-26 00:00 ET the words say
+// "Happy holidays" (data-xm-words). It rides on top of light or dark and changes neither. Not in the Ops Portal (his
+// pick W1): startThanksgiving, the portal's call, does not start it.
+const CHRISTMAS_FROM = Date.UTC(2026, 11, 20, 5, 0, 0);
+const CHRISTMAS_DAY_OVER = Date.UTC(2026, 11, 26, 5, 0, 0);
+const CHRISTMAS_UNTIL = Date.UTC(2027, 0, 2, 5, 0, 0);
+export const isChristmas = (now: number = Date.now()) => now >= CHRISTMAS_FROM && now < CHRISTMAS_UNTIL;
+export const christmasWords = (now: number = Date.now()): "christmas" | "holidays" =>
+  now < CHRISTMAS_DAY_OVER ? "christmas" : "holidays";
 
 export function getThemeMode(): ThemeMode {
   try {
@@ -60,6 +73,7 @@ function apply(mode: ThemeMode) {
     addSheet("theme-dark-app", ASSETS + "theme/dark-" + currentApp + ".css");
   }
   applyThanksgiving();
+  applyChristmas();
 }
 
 // ---- Thanksgiving: the class, two stylesheets, and the title-row helper -------------------------------------------
@@ -201,11 +215,44 @@ function watchThanksgivingEdge() {
   }, next - now + 1000);
 }
 
+// ---- Christmas: the class, two attributes and two stylesheets -------------------------------------------------------
+// Everything a person sees comes from the stylesheets (app-assets/christmas/), the hello included: this code only
+// writes a class and attributes, so an empty stylesheet switches the look off with no build.
+function applyChristmas() {
+  const html = document.documentElement;
+  // the Planner's Site file is a customer page: the look never loads there
+  const on = isChristmas() && !(currentApp === "planner" && /^\/driver(\/|$)/.test(location.pathname));
+  html.classList.toggle("christmas", on);
+  if (on) {
+    html.setAttribute("data-xm-app", currentApp);
+    html.setAttribute("data-xm-words", christmasWords());
+    addSheet("xm-css", ASSETS + "christmas/christmas.css");
+    addSheet("xm-css-app", ASSETS + "christmas/christmas-" + currentApp + ".css");
+  } else {
+    html.removeAttribute("data-xm-app");
+    html.removeAttribute("data-xm-words");
+    document.getElementById("xm-css")?.remove();
+    document.getElementById("xm-css-app")?.remove();
+  }
+}
+
+// A tab left open over the change of words or the end changes at that moment, without a reload.
+function watchChristmasEdge() {
+  const now = Date.now();
+  const next = [CHRISTMAS_FROM, CHRISTMAS_DAY_OVER, CHRISTMAS_UNTIL].find((t) => t > now) ?? 0;
+  if (!next || next - now > 2000000000) return; // a browser timer cannot wait longer than about 24 days
+  window.setTimeout(() => {
+    applyChristmas();
+    watchChristmasEdge();
+  }, next - now + 1000);
+}
+
 export function startHalloween(app: string) {
   if (typeof document === "undefined") return;
   currentApp = app;
   apply(getThemeMode());
   watchThanksgivingEdge();
+  watchChristmasEdge();
 }
 
 // For an app with its own light / dark switch (the Ops Portal): the Thanksgiving look alone. It never reads or sets
