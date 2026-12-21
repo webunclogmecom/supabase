@@ -39,7 +39,12 @@
           ],
           "restartPolicyType": "NEVER",
           "builder": "RAILPACK"
-        },
+        }
+      }
+    },
+    "UnclogMe · Monitoring": {
+      "id": "11d33b1f-591e-48d9-8215-39d4a72ffff8",
+      "services": {
         "db-watchdog": {
           "startCommand": "node scripts/watchdog/db_watchdog.js",
           "cronSchedule": "*/5 * * * *",
