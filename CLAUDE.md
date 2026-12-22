@@ -122,6 +122,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - The Invoice tick on a contact (`client_communication_prefs`) is only our record: Jobber sends to the address used last time, so the office types the new one on the next invoice.
 - Who gets the DERM service report = the `service_report` rows there, read through `client.fn_derm_recipients` (never `fn_derm_recipient`: it drops all but the first). Editing such a contact's email moves the report at once. Write through `client.save_contact_settings`.
 - The star on a Jobber client never chooses who gets invoices: never write it for that. Moving it can redirect the DERM service report: `webhook-jobber` copies the starred address into `client_contacts.email`.
+- Warranty reminder (#290): one list, `public.fn_warranty_billing_items_for`; take a job out only through `client.set_warranty_reminder` or `client.set_warranty_reminder_from_slack`, never by hand, never by closing the job early.
 
 ### [Permits](../../UnclogMe/Supabase/docs/rules/permits.md)
 - `public.gdos` holds every kind of permit: a DERM reader filters `permit_type = 'GDO'` and compares numbers by digits. County or BSI Online: ask `public.fn_client_files_with_bsi(client)`, never the city. BSI filings are made by hand.
