@@ -4,7 +4,7 @@
 // Fred, 2026-12-22, for Diego: a visit placed after midnight in the Calendar's ALL HOURS view keeps its own day and time in Jobber; one
 // placed in NIGHT SHIFT is in the route of the evening before; an evening visit is in the route whatever the view ("Keep the route"); a
 // stop with no truck yet is in the line of the night's only truck ("Join the night's truck").
-// Cases 25 to 53: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615; 50 to 53: _1800).
+// Cases 25 to 60: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615; 50 to 53: _1800; 54 to 60: _1915).
 // Fixtures: visits and tasks of test client 112-YA on Sat 2027-02-13, all rolled back (P0099), no send leaves. Exit 0 pass, 1 fail, 2 unknown.
 import { readFileSync } from 'node:fs'
 
@@ -62,6 +62,15 @@ const night3 = `a := pg_temp.mk(${at(0, '22:00')}, 1, '${N}'); b := pg_temp.mk($
     PERFORM pg_temp.sent(a, ${at(0, '22:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '22:15')}, 1); PERFORM pg_temp.sent(c, ${at(0, '22:30')}, 1); UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b, c);`
 const adopt = (id, start, end, was) => `PERFORM pg_temp.vw(NULL); PERFORM public.adopt_visit_schedule_from_jobber_as('fred@ayache.com', ${id}, ((${start}) AT TIME ZONE 'America/New_York')::date, ${start}, ${end}, ((${was}) AT TIME ZONE 'America/New_York')::date, ${was}, true); PERFORM set_config('app.adopt_by_person', '', true);`
 const rec = (id) => `(SELECT to_char(x.sent_start_at AT TIME ZONE 'America/New_York', 'HH24:MI') || ' ' || coalesce(x.chain_vehicle_id::text, '-') FROM sync.jobber_schedule_sent x WHERE x.entity_type = 'visit' AND x.entity_id = ${id})`
+// Jobber was seen holding another time for a visit, so many seconds after our last send; the half-hour run that lists one moved there
+const seen = (id, start, secs) => `INSERT INTO sync.jobber_visit_schedule_observed (visit_id, start_at, value_first_seen_at, last_seen_at, last_source, last_outcome, last_attempt_at)
+      SELECT ${id}, ${start}, x.sent_at + interval '${secs} seconds', x.sent_at + interval '${secs} seconds', 'webhook', 'hit', x.sent_at + interval '${secs} seconds' FROM sync.jobber_schedule_sent x WHERE x.entity_type = 'visit' AND x.entity_id = ${id}
+      ON CONFLICT (visit_id) DO UPDATE SET start_at = EXCLUDED.start_at, value_first_seen_at = EXCLUDED.value_first_seen_at, last_seen_at = EXCLUDED.last_seen_at;`
+const listed = (id, start, place) => `INSERT INTO public.sync_log (sync_source, started_at, finished_at, status, details) VALUES ('jobber_visit_drift', now() + interval '1 minute', now() + interval '1 minute', 'success',
+      jsonb_build_object('surfaced_visits', jsonb_build_array(jsonb_build_object('id', ${id}, 'reason', 'jobber_night_moved', 'jobber_all_day', false, 'jobber_date', ((${start}) AT TIME ZONE 'America/New_York')::date, 'jobber_start_at', ${start}, 'place_start_at', ${place}))));`
+const card = (id) => `(SELECT h.detail FROM ops.v_calendar_push_health h WHERE h.visit_id = ${id} AND h.reason = 'jobber_night_moved')`
+const states = (ids) => `(SELECT jsonb_agg(x.sync_state ORDER BY x.id) FROM public.visits x WHERE x.id IN (${ids}))`
+const earlier = `PERFORM pg_temp.vw('${N}'); UPDATE public.visits SET start_at = ${at(0, '21:00')}, end_at = ${at(0, '21:30')} WHERE id = a;`   // the first stop goes an hour earlier: every place changes
 // what save-calendar-visit does: ask the place "as if", record what Jobber got, save in one call with its own fields verified
 const three = `a := pg_temp.mk(${at(0, '20:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '19:00')}, 2, '${N}');
     PERFORM pg_temp.sent(a, ${at(0, '20:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '20:15')}, 1); PERFORM pg_temp.sent(c, ${at(0, '19:00')}, 2); UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b, c);`
@@ -212,6 +221,24 @@ const more = [
     a := pg_temp.mk(${at(0, '10:00')}, 1, '${H}'); PERFORM pg_temp.sent(a, ${at(0, '10:00')}, NULL); UPDATE public.visits SET sync_state = 'confirmed' WHERE id = a;
     ${adopt('a', at(0, '11:00'), at(0, '11:30'), at(0, '10:00'))} ${adopt('a', at(0, '11:00'), at(0, '11:30'), at(0, '11:00'))}
     s := s || jsonb_build_array(${st('a')}, ${rec('a')}, (SELECT sync_state FROM public.visits WHERE id = a)); w := jsonb_build_array(${day(0)} || ' 11:00 ${H}', '11:00 -', 'confirmed');`],
+  // ---- a person moves a night visit in Jobber right after our own send (2026-12-22_1915) -----------------------------------------
+  ['54 moved in Jobber 40 seconds after our send: a change of its neighbour leaves it there', `${night3} ${seen('b', at(1, '01:00'), 40)} ${earlier}
+    s := ${states('b, c')}; w := '["confirmed", "pending"]';`],
+  ['55 seen 1 second after our send (the echo of our own write): it is sent like the others', `${night3} ${seen('b', at(0, '23:00'), 1)} ${earlier}
+    s := ${states('b, c')}; w := '["pending", "pending"]';`],
+  ['56 its own send is still under way: Jobber already shows the new time, and that is no move by a person', `${night3} ${seen('b', at(0, '22:45'), 180)}
+    UPDATE public.visits SET start_at = ${at(0, '21:00')}, end_at = ${at(0, '21:30')} WHERE id = a; UPDATE public.visits SET sync_state = CASE WHEN id = b THEN 'pending' ELSE 'confirmed' END WHERE id IN (a, b, c); PERFORM set_config('app.night_asked', '', true);
+    s := to_jsonb(ops.request_night_chain_push(${D}, 1, ARRAY[a])); w := '2';`],
+  ['57 the morning list does not name the visit a person moved 40 seconds after our send', `${night3} UPDATE sync.jobber_schedule_sent SET sent_start_at = ${at(0, '22:45')}, sent_end_at = ${at(0, '23:00')} WHERE entity_type = 'visit' AND entity_id IN (b, c); ${seen('b', at(1, '01:00'), 40)}
+    s := (SELECT coalesce(jsonb_agg((e ->> 'visit_id')::bigint = c), '[]') FROM jsonb_array_elements(public.fn_night_chain_stale_items(now() + interval '2 hours')) e WHERE (e ->> 'visit_id')::bigint IN (b, c)); w := '[true]';`],
+  ['58 a finished visit of another truck that was never sent in a route is no second truck', `
+    a := pg_temp.mk(${at(0, '20:30')}, 1, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, NULL, '${N}'); c := pg_temp.mk(${at(0, '19:00')}, 2, '${N}');
+    UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '20 minutes' WHERE id = c; s := s || to_jsonb(pg_temp.place(b)); w := '["20:45"]';`],
+  ['59 moved in Jobber to the very time the Calendar has: it has its card, and the sentence says what the buttons do', `${night3} ${listed('b', at(1, '01:00'), at(0, '22:15'))}
+    s := to_jsonb(replace(${card('b')}, to_char(${D} + 1, 'FMDy FMMon FMDD'), 'NEXT')); w := to_jsonb('Moved in Jobber to 1:00 AM, NEXT, the time it has in the Calendar (Jobber''s night route had it at 10:15 PM). Use Jobber''s schedule keeps it at that time, out of the night''s route. Keep Calendar''s schedule puts it back in the night''s route.'::text);`],
+  ['60 moved in Jobber to another evening time: the sentence says the route is lined up again, and a new send ends the card', `${night3} ${listed('b', at(0, '20:00'), at(0, '22:15'))}
+    s := jsonb_build_array(${card('b')} LIKE '%In the Calendar: 1:00 AM%takes that time in the Calendar, and Jobber lines up the night''s route again%');
+    UPDATE sync.jobber_schedule_sent SET sent_at = now() + interval '2 minutes' WHERE entity_type = 'visit' AND entity_id = b; s := s || jsonb_build_array(${card('b')}); w := '[true, null]';`],
   ['24 no re-pack failed during the run', `s := to_jsonb(${sends}); w := to_jsonb(0);`],
 ]
 const sql = `BEGIN;${pre}

@@ -57,8 +57,9 @@ BEGIN
   VALUES ('visit', v_id, 'jobber', encode(convert_to('gid://Jobber/Visit/925800' || v_id, 'UTF8'), 'base64'), 'night_repack_check');
   RETURN v_id;
 END $f$;
--- the route as Jobber would hold it after every push landed: each place recorded as sent
+-- the route as Jobber would hold it after every push landed: each place recorded as sent, each visit confirmed
 CREATE FUNCTION pg_temp.nrc_sync(p_sd date, p_vh bigint) RETURNS void LANGUAGE sql AS $f$
+  UPDATE public.visits v SET sync_state = 'confirmed' FROM ops.fn_night_chain(p_sd, p_vh, NULL) c WHERE c.kind = 'visit' AND v.id = c.item_id;
   SELECT public.fn_record_schedule_sent(CASE c.kind WHEN 'start' THEN 'calendar_day_marker' ELSE 'visit' END, c.item_id,
                                         c.slot_start, c.slot_end, false, coalesce(p_vh, 0))
     FROM ops.fn_night_chain(p_sd, p_vh, NULL) c WHERE c.item_id IS NOT NULL;

@@ -298,8 +298,14 @@ Deno.serve(async (req) => {
 
   // ---- the visit ----------------------------------------------------------
   const { data: visit } = await db.from("visits")
-    .select("id, client_id, job_id, visit_date, start_at, end_at, title, notes, deleted_at").eq("id", visitId).maybeSingle();
+    .select("id, client_id, job_id, visit_date, start_at, end_at, title, notes, visit_status, deleted_at").eq("id", visitId).maybeSingle();
   if (!visit || visit.deleted_at) return fail("not_found", "This visit no longer exists.");
+  // 2026-12-22: the database refuses to move a finished visit to another day. Said here, before Jobber is touched: until then Jobber was
+  // moved first and the two were out of step.
+  const finished = visit.visit_status !== "scheduled" && status !== "scheduled";
+  if (finished && "visit_date" in patch && patch.visit_date !== visit.visit_date) {
+    return fail("bad_request", `This visit is ${visit.visit_status}, so it can't move to another day. Set it back to Scheduled first. Nothing was saved.`, { applied: [] });
+  }
 
   // ---- LOCAL-ONLY FAST PATH: never contacts Jobber ------------------------
   // ⚠ writeClient HERE TOO. Caught by @Building Apps reading the source: my first version used the
@@ -462,7 +468,11 @@ Deno.serve(async (req) => {
       }
       const input: any = { startAt: etLocal(sendStart!) };
       if (sendEnd) input.endAt = etLocal(sendEnd);
-      await push("schedule", () => gql(token, M_EDIT_SCHED, { id: gid, input }), (d) => d?.visitEditSchedule);
+      // 2026-12-22: a finished night visit keeps the time Jobber has, as in jobber-push-visit (#255 P12). Correcting its time here sent the
+      // real time and gave up its place in the night's route, so the stops still to do moved in Jobber while the crew was on the road.
+      const kept = finished ? await db.rpc("fn_visit_guarded", { p_visit_id: visitId }) : null;
+      if (kept?.error) throw { code: "bad_request", group: "schedule", why: `the night guard could not be read (${kept.error.message})` };
+      if (kept?.data !== true) await push("schedule", () => gql(token, M_EDIT_SCHED, { id: gid, input }), (d) => d?.visitEditSchedule);
     }
     const attrs: Record<string, unknown> = {};
     if (pushable.includes("title") && target.title) attrs.title = target.title;
@@ -583,7 +593,7 @@ Deno.serve(async (req) => {
   const { error: werr } = await writeClient(actorEmail, view)
     .rpc("save_calendar_visit_drawer", { p_visit_id: visitId, p_patch: patch, p_status: status, p_own_fields_verified: true });
   if (werr) {
-    return fail("db_write_failed",
+    return fail("db_write_failed", !applied.length ? `Couldn't save: ${werr.message}` :
       `Jobber was updated but saving here failed: ${werr.message}. The two are now out of step — check the visit in Jobber.`,
       { applied, failed: "db" });
   }
