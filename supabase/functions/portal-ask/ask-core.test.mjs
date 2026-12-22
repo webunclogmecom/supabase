@@ -62,6 +62,8 @@ test('a place becomes our own address and our own words', () => {
   assert.deepEqual(go('visit', null, '55'), { to: '/calendar', search: { visit: 55, date: '2026-11-18' }, label: 'Blue Cafe, visit of Thu, Nov 19, 2026' }) // opens on its night, says the day it was done
   assert.deepEqual(go('visit_page', null, '55').to, '/visits/55')
   assert.deepEqual(go('client_sites', '123-BLU'), { to: '/clients/7', search: { tab: 'sites' }, label: 'Blue Cafe, Sites' })
+  const llc = { ...F, clients: [{ id: 9, code: '125-LLC', name: '(BLUE ONE LLC) Blue Bar (Beach)', site: null }] }
+  assert.equal(linksOf([{ place: 'client_sites', client: '125-LLC', item: null }], llc)[0].label, 'Blue Bar (Beach), Sites')
   assert.deepEqual(go('client_jobs', '8').to, '/clients/8') // no code: by its number
   assert.deepEqual(go('site_file', '123-BLU').to, '/planner/property/70'); assert.deepEqual(go('site_file', '8'), { to: '/planner', search: { q: 'Two Sites' }, label: 'Two Sites, Site file' })
   assert.deepEqual(go('invoice', '123-BLU', '3778').search, { tab: 'billing', invoice: 902 }); assert.deepEqual(go('invoice', null, '3778').to, '/clients/9')

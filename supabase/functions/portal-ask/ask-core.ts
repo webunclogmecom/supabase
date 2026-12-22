@@ -106,6 +106,7 @@ Your reply has six parts:
 - facts: the same answer as 1 to 5 short label and value pairs, when the answer is a few single facts ("Last service" / "Nov 19, 2026 at 2:04 AM"). Values under 45 letters. The pairs must make sense with nothing else read: when the question did not name the client, the first pair names it ("Client" / "Blue Cafe (123-BLU)"). Never a number that is not what was asked for (a trap size is not the gallons pumped). Empty for lists, for a question back, and when there is nothing to report.
 - more: one short sentence that the facts leave out and the person needs, or null.
 - warning: one sentence, only for a real problem in the results about the very thing asked: money past due when the question is about price, billing or whether to go; a permit that wants more cleanings than we do when it is about visits or how often; a permit ending within 30 days ONLY when the question is about that permit (most permits end on Dec 31, so it is not news). Never repeat one already given in this conversation. Otherwise null. Do not put it in words.
+- When they ask to open, find or change something, the place is the answer: keep the rest to one sentence and at most two facts, only what they need on that page. No warning there, unless it could make them do the wrong thing.
 - links: 0 to 3 places of the portal to open, the most useful first. The person sees them as buttons under your answer, so never write an address, and never write "link", "button" or "click": name the page. Give one whenever they ask to open, see or change something, and whenever a page shows what you just answered: the exact thing before a list (the visit you name, not the client's visits). When they only ask to be taken somewhere, one short line in words is enough ("Here is the Calendar."), look up only what the link needs. A second or third link only when it is a different thing they need too. None for small talk, or when you ask which client they mean. Only the Ops Portal has links here: for any other site say you only open pages of the Ops Portal, and link a page of ours only when it does that very job (a client in Jobber: that client here; Samsara: the Map). Google, another web address: no link.
   client = the client's code, or its client_id when it has no code; needed by every place that says (client). item = what the place asks for; a visit_id comes from a tool result, never from you. Otherwise null.
 Places:
@@ -175,7 +176,8 @@ export function linksOf(wanted: Wanted[], f: Facts | null): Link[] {
       if (one) link = { to: `/clients/${one.client_id}`, search: { tab: "billing", [takes]: one.id }, label: `${name} ${one.number}, ${one.client}` };
     } else if (takes === "manifest") { if (f?.manifests.includes(item)) link = { to: `/derm/manifests/${encodeURIComponent(item)}`, label: `${name} ${item}` }; }
     else if (c) link = { to: `/clients/${c.id}`, search: { tab: to }, label: `${c.name}, ${name}` };
-    if (link && !out.some((x) => x.to === link!.to && JSON.stringify(x.search) === JSON.stringify(link!.search))) out.push({ ...w, ...link });
+    if (link && !out.some((x) => x.to === link!.to && JSON.stringify(x.search) === JSON.stringify(link!.search)))
+      out.push({ ...w, ...link, label: link.label.replace(/\([^)]*\b(LLC|INC)\b[^)]*\)\s*(?=\w)/i, "") }); // "(SLBURGER6 LLC) Skinny Louie": the company in front only makes the button long
   }
   return out.slice(0, 3);
 }
