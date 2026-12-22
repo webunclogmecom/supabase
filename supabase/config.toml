@@ -1000,3 +1000,9 @@ verify_jwt = true
 # role=service_role, only trustworthy behind verify_jwt.
 [functions.warranty-end-reminder]
 verify_jwt = true
+
+# slack-interactions: Slack's Interactivity Request URL for the shared bot "UnclogMe Apps" (Trello #290, 2026-12-21: the warranty
+# post's "Not renewing" button). Slack sends no JWT, so verify_jwt MUST be false; every request is checked against Slack's
+# signature (SLACK_SIGNING_SECRET) and a 5-minute timestamp in the handler, and refused without it.
+[functions.slack-interactions]
+verify_jwt = false
