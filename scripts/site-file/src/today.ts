@@ -1,6 +1,6 @@
 // Today's access hours on the Site file drivers open (Trello #259 part 2, D3, Fred 2026-12-14), from the same seven rows
 // as the week (driverHoursRows), so the words stay the same. "Today" is the phone's date in Eastern time, never a visit's:
-// the page is per location. A window that started last night and runs past midnight is open this morning too (001-VIN:
+// the page is per location. A window that started last night and runs past midnight is open this morning too (901-SB:
 // Thursday 11:30 PM to Friday 9:00 AM), so a day with no hours of its own can still be open.
 import { driverHoursRows } from "@/lib/format";
 
