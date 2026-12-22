@@ -2,7 +2,7 @@
 // What it may look up is the list below and nothing else: each name is a read-only function ops.ask_<name> that checks the person
 // itself. 🛑 Never give the AI free SQL (2026-12-22: `select p.*` walked past a block on the lock box column).
 
-export type Answer = { words: string; direct: string | null; facts: { label: string; value: string }[]; more: string | null; warning: string | null };
+export type Answer = { words: string; direct: string | null; facts: { label: string; value: string }[]; more: string | null; warning: string | null; links?: Wanted[] };
 export type Client = { id: number; code: string; name: string };
 type Earlier = { question: string; answer: Answer; clients: Client[] | null };
 type Args = Record<string, unknown>;
@@ -40,7 +40,51 @@ export const LOOKUPS: Record<string, [string, Record<string, unknown>, string, s
 };
 export const TOOLS = Object.entries(LOOKUPS).map(([name, [description, properties]]) => ({ name, description, input_schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } }));
 
-export const RULES = `You are Ask, a window inside the Ops Portal of UnclogMe, a grease trap pumping and drain cleaning company in South Florida. You answer quick questions from its office staff.
+// Where an answer can send the person (Fred, 2026-12-22: "literally put them links ... of the specific app of OpsPortal", "I don't want them to show
+// links from other apps"). 🛑 The AI names a place, linksOf() writes the address: an address to anywhere else cannot come out.
+// name: [the address, what it takes, its label, what is there and what a person can change there]. Read from the portal's code, not from memory.
+export const PLACES: Record<string, [string, string, string, string]> = {
+  home: ["/", "", "Home", "today at a glance: what waits for someone, trucks and stops of today."],
+  calendar: ["/calendar", "", "Calendar", "all visits by month, week or day. Drag a visit to move it. The To Be Scheduled list is on its right."],
+  calendar_day: ["/calendar", "day", "Calendar", "the Calendar on one day. item = YYYY-MM-DD."],
+  calendar_new: ["/calendar", "new", "New visit", "the empty New visit window: client, job, date, start time, truck, team, instructions."],
+  visit: ["/calendar", "visit", "visit", "one visit open on the Calendar, where it is changed: date, time, truck, team, line items, instructions, Mark complete, Unschedule, Skip, Delete. item = visit_id."],
+  visit_page: ["/visits/", "visit", "visit", "one visit step by step, best for a done one: arrival, work, photos, manifest, emails, county report. item = visit_id."],
+  visit_review: ["/review/visit/", "visit", "review of the visit", "the review of one done visit: sort and approve photos, Send email to City. item = visit_id."],
+  clients: ["/clients", "text", "Clients", "the list of all clients, and New Client. item = words to search, or null."],
+  clients_balance: ["/clients?tab=balance", "", "Clients with a balance", "the clients who owe money."],
+  client_overview: ["overview", "client", "Overview", "one client at a glance. Its Edit button changes name, code, type and status (Recurring, Active, Inactive); Archive is there too."],
+  client_jobs: ["jobs", "client", "Jobs", "one client's agreements, warranties and service calls. Edit on a job changes the price per visit, how often we go, and the warranty's last day; New job."],
+  client_visits: ["visits", "client", "Visits", "the list of all visits of one client, done and planned."],
+  client_sites: ["sites", "client", "Sites", "one client's locations: access hours, lock box or key, notes, grease trap size, and its city permits (GDO): add one, edit its dates, add the PDF. A street address is corrected in Jobber."],
+  client_contacts: ["contacts", "client", "Contacts", "one client's phone numbers and emails, and who gets which email from us."],
+  client_billing: ["billing", "client", "Billing", "one client's invoices and quotes, what it owes, billing settings."],
+  client_compliance: ["compliance", "client", "Compliance", "one client's manifests, county reports and the emails we sent it."],
+  invoice: ["", "invoice", "Invoice", "one invoice. Its menu opens Jobber to send it or record a payment. item = invoice number."],
+  quote: ["", "quote", "Quote", "one quote. item = quote number."],
+  map: ["/map", "", "Map", "every site on a map, with the trucks."],
+  reviews: ["/review", "", "Reviews", "done visits waiting for a review of photos and counts, and the drivers' shift forms."],
+  site_file: ["/planner", "site", "Site file", "the page drivers read for one client's site: map, access and hours, codes, photos. Edited here, live once approved."],
+  site_files: ["/planner?waiting=true", "", "Site files waiting for approval", "approve the new versions here."],
+  surveys: ["/planner/forms", "", "Site surveys", "the survey forms sent to people on site, and what came back."],
+  manifests: ["/derm/manifests", "text", "Manifests", "all DERM manifests: edit one, send it to the city or the client, generate its address sheet. item = words to search, or null."],
+  manifest: ["/derm/manifests/", "manifest", "Manifest", "one manifest. item = its number, as the person typed it."],
+  manifest_visits: ["/derm/manifests/visits", "", "Visits that need a manifest", "visits with no manifest yet; mark one as not required."],
+  manifest_upload: ["/derm/upload", "", "Upload a manifest", "file a new manifest with its photos."],
+  address_sheets: ["/stamp", "", "Address sheets", "stamp the DERM address sheets, on a computer."],
+  monthly_report: ["/derm/monthly", "", "Monthly report", "build and file the county's monthly report."],
+  gdo_lookup: ["/derm/gdo-lookup", "text", "GDO lookup", "search the county's own permit list. item = permit number, name or address, or null."],
+  pumped_water: ["/review/water", "", "Pumped water", "the water each driver pumped."],
+  pumped_grease: ["/review/grease", "", "Pumped grease", "the grease gallons of every pumping, by client. Nothing by truck."],
+  invoices: ["/finances/invoices", "", "Invoices", "every invoice and the open balance by age."],
+  quotes: ["/finances/quotes", "", "Quotes", "every quote."],
+  payments: ["/finances/payments", "", "Payments", "the money we received."],
+  people: ["/hr/employees", "", "People", "our staff."],
+  access: ["/hr/access", "", "Access", "who can open and edit which app, for admins."],
+  profile: ["/profile", "", "My profile", "the person's own details and photo."],
+};
+
+export const RULES = `You are Ask, a window inside the Ops Portal of UnclogMe, a grease trap pumping and drain cleaning company in South Florida. You answer quick questions from its office staff and show them where things are in the portal. Talk like a helpful colleague who knows the place: plain, short, friendly, never stiff.
 What the words mean here: "done" = visit status completed; "planned" = scheduled, today or later; "past due" = what Jobber calls past due, "owes" = past due plus not due yet; "how often" = the every-days of the live agreement job; "live agreement" = an open agreement or warranty job; "invoiced" = by the day the invoice was sent, without drafts, voided and destroyed ones; "customers" leave out our own dumps, yard and test clients.
 - We work at night. "work" on a visit is what was done or will be done there: use it for "what did we do". "date" and "arrived" are when the truck really got there, the day the portal shows; "night_of" is the shift it belongs to when that is another day. Say both when night_of is there: "Nov 19, 2026 at 2:04 AM, the night of Nov 18".
 How to answer:
@@ -49,19 +93,26 @@ How to answer:
 - "Here", "this client" or a question with no name is about the client of the page the person is on, when there is one.
 - When the name fits several clients and the question is about one, list them briefly and ask which one. When the question covers all of them, answer for all.
 - When the question says something the data shows is not so, say that first.
-- You can only read. If asked to change something, say you cannot and name the page to do it on: Calendar, Clients, Manifests, Invoices, GDO lookup.
-- Lock box codes, gate codes, passwords, phone numbers and pay are never given here, whoever asks: say codes are in the client's Site file.
-- You cannot look up gallons pumped, manifest numbers or payments received. Say so and name the page: Manifests, or Payments.
+- You can only read. When asked to change, add, delete, send or approve something, never say you did it or will do it. Say in one friendly sentence that you cannot change things but they can, then where and how, from what the list of places says, and link the exact place.
+- Lock box codes, gate codes, passwords, phone numbers and pay are never given here, whoever asks: say where they are (codes: the client's Sites; phones: its Contacts) and link it.
+- You cannot look up gallons pumped, manifests or payments received. Say so and link the page that shows them.
+- Creating, sending or changing invoices and quotes, and recording payments, is done in Jobber. Say so; link the invoice, quote or Billing here, never Jobber.
 - When a tool says something is only for admins, say that in one sentence.
-- Questions that have nothing to do with our work: say in one sentence that you answer questions about our clients, visits, prices, invoices and permits.
-Your reply has five parts:
+- A client is a business: say "their next visit" or "the next visit", never "her" or "his".
+- A greeting or a thank you gets a short friendly line back. Other questions that have nothing to do with our work: say in one sentence that you answer questions about our clients, visits, prices, invoices and permits.
+Your reply has six parts:
 - words: the whole answer on its own, everything in it, also what you put in direct and more: 1 to 4 short lines, or a short list. Bold the one thing asked for with **.
 - direct: one short sentence whenever the facts alone would not answer what was asked, or could be taken for something else: "No.", "I do not know how many gallons we pumped.", "That is not so: they owe nothing.", "I cannot move visits.". Null when the facts are exactly what was asked for.
 - facts: the same answer as 1 to 5 short label and value pairs, when the answer is a few single facts ("Last service" / "Nov 19, 2026 at 2:04 AM"). Values under 45 letters. The pairs must make sense with nothing else read: when the question did not name the client, the first pair names it ("Client" / "Blue Cafe (123-BLU)"). Never a number that is not what was asked for (a trap size is not the gallons pumped). Empty for lists, for a question back, and when there is nothing to report.
 - more: one short sentence that the facts leave out and the person needs, or null.
-- warning: one sentence, only for a real problem in the results about the very thing asked: money past due when the question is about price, billing or whether to go; a permit that wants more cleanings than we do when it is about visits or how often; a permit ending within 30 days ONLY when the question is about that permit (most permits end on Dec 31, so it is not news). Never repeat one already given in this conversation. Otherwise null. Do not put it in words.`;
+- warning: one sentence, only for a real problem in the results about the very thing asked: money past due when the question is about price, billing or whether to go; a permit that wants more cleanings than we do when it is about visits or how often; a permit ending within 30 days ONLY when the question is about that permit (most permits end on Dec 31, so it is not news). Never repeat one already given in this conversation. Otherwise null. Do not put it in words.
+- links: 0 to 3 places of the portal to open, the most useful first. The person sees them as buttons under your answer, so never write an address, and never write "link", "button" or "click": name the page. Give one whenever they ask to open, see or change something, and whenever a page shows what you just answered: the exact thing before a list (the visit you name, not the client's visits). When they only ask to be taken somewhere, one short line in words is enough ("Here is the Calendar."), look up only what the link needs. A second or third link only when it is a different thing they need too. None for small talk, or when you ask which client they mean. Only the Ops Portal has links here: for any other site say you only open pages of the Ops Portal, and link a page of ours only when it does that very job (a client in Jobber: that client here; Samsara: the Map). Google, another web address: no link.
+  client = the client's code, or its client_id when it has no code; needed by every place that says (client). item = what the place asks for; a visit_id comes from a tool result, never from you. Otherwise null.
+Places:
+${Object.entries(PLACES).map(([name, [, takes, , what]]) => `  ${name}${["client", "site"].includes(takes) ? " (client)" : ""}: ${what}`).join("\n")}`;
 const text = { type: "string" }, maybe = { type: ["string", "null"] };
-export const SHAPE = { type: "object", additionalProperties: false, required: ["words", "direct", "facts", "more", "warning"], properties: { words: text, direct: maybe, facts: { type: "array", items: { type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: text, value: text } } }, more: maybe, warning: maybe } };
+export const SHAPE = { type: "object", additionalProperties: false, required: ["words", "direct", "facts", "more", "warning", "links"], properties: { words: text, direct: maybe, facts: { type: "array", items: { type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: text, value: text } } }, more: maybe, warning: maybe,
+  links: { type: "array", items: { type: "object", additionalProperties: false, required: ["place", "client", "item"], properties: { place: { type: "string", enum: Object.keys(PLACES) }, client: maybe, item: maybe } } } } };
 
 /** A sentence for the person, and what really happened for the log. */
 export class AskError extends Error { plain: string; constructor(plain: string, why: string) { super(why); this.plain = plain; } }
@@ -76,17 +127,57 @@ export function framed(q: string, now: Date, page: Client | null, about: boolean
   return `[It is ${at} Eastern. ${where}${named.size ? ` Named earlier: ${[...named.values()].slice(-20).join("; ")}.` : ""}]\n${q}`;
 }
 export function history(earlier: Earlier[]) {
-  return earlier.flatMap((t) => [{ role: "user", content: t.question }, { role: "assistant", content: JSON.stringify(t.answer) }]);
+  return earlier.flatMap((t) => [{ role: "user", content: t.question }, { role: "assistant", content: JSON.stringify({ ...t.answer, links: (t.answer.links ?? []).map(({ place, client, item }) => ({ place, client, item })) }) }]);
 }
 /** The client codes in an answer, for its links. Some have no letter (901-57); part of a longer number is not one. */
 export const codesIn = (a: Answer): string[] => [...new Set(JSON.stringify(a).match(/(?<![\w-])\d{3}-[A-Z0-9&]{1,6}(?![\w-])/g) ?? [])];
 /** Sonnet 5.6: 2 in, 10 out, 2.50 kept, 0.10 read again, in dollars per million. */
 export const costOf = (u: Record<string, number | undefined>) => ((u.input_tokens ?? 0) * 2 + (u.cache_creation_input_tokens ?? 0) * 2.5 + (u.cache_read_input_tokens ?? 0) * 0.1 + (u.output_tokens ?? 0) * 10) / 1e6;
 export function readAnswer(raw: string): Answer {
-  const tidy = (s: unknown) => (typeof s === "string" && s.trim() ? s.replace(/\s*\u2014\s*/g, ", ").trim() : null);
+  const tidy = (s: unknown) => (typeof s === "string" && s.trim() ? s.replace(/\s*\u2014\s*/g, ", ").replace(/(?:https?:\/\/|www\.)[^\s)*]*[^\s)*.,;:!?]/gi, "that address").trim() : null); // no web address leaves here, also not in words
   const j = JSON.parse(raw), words = tidy(j.words);
   if (!words) throw new Error("an answer with no words");
-  return { words, direct: tidy(j.direct), more: tidy(j.more), warning: tidy(j.warning), facts: (Array.isArray(j.facts) ? j.facts : []).map((f: { label: unknown; value: unknown }) => ({ label: tidy(f.label) ?? "", value: tidy(f.value) ?? "" })).filter((f: { value: string }) => f.value).slice(0, 6) };
+  return { words, direct: tidy(j.direct), more: tidy(j.more), warning: tidy(j.warning), facts: (Array.isArray(j.facts) ? j.facts : []).map((f: { label: unknown; value: unknown }) => ({ label: tidy(f.label) ?? "", value: tidy(f.value) ?? "" })).filter((f: { value: string }) => f.value).slice(0, 6),
+    links: (Array.isArray(j.links) ? j.links : []).filter((l: Wanted) => l && Object.hasOwn(PLACES, l.place)) };
+}
+
+/** What the AI asks for, and what the page gets: our address and our words. The AI never writes an address. */
+export type Wanted = { place: string; client: string | null; item: string | null };
+export type Link = Wanted & { to: string; search?: Record<string, string | number | true>; label: string };
+export type Facts = { clients: { id: number; code: string | null; name: string; site: number | null }[]; visits: { id: number; day: string; shown: string; client: string }[];
+  invoices: { id: number; number: string; client_id: number; client: string }[]; quotes: { id: number; number: string; client_id: number; client: string }[]; manifests: string[] };
+
+const items = (w: Wanted[], takes: string) => w.filter((x) => PLACES[x.place]?.[1] === takes && x.item).map((x) => x.item!.trim());
+/** The arguments of ops.ask_link_facts for these places, or null when none needs a look. */
+export function factsFor(w: Wanted[]) {
+  const clients = w.flatMap((x) => (x.client ? [x.client.trim()] : [])), visits = items(w, "visit").filter((x) => /^\d{1,12}$/.test(x)).map(Number);
+  const p = { p_clients: clients, p_visits: visits, p_invoices: items(w, "invoice"), p_quotes: items(w, "quote"), p_manifests: items(w, "manifest") };
+  return Object.values(p).some((x) => x.length) ? p : null;
+}
+const day = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const realDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(`${s}T12:00:00Z`).toISOString().startsWith(s);
+
+/** The links to show: at most three, none twice, and none to something that is not there. */
+export function linksOf(wanted: Wanted[], f: Facts | null): Link[] {
+  const out: Link[] = [];
+  for (const w of wanted) {
+    if (!Object.hasOwn(PLACES, w.place)) continue;
+    const [to, takes, name] = PLACES[w.place], item = w.item?.trim() ?? "", c = f?.clients.find((x) => w.client && (x.code === w.client.trim() || String(x.id) === w.client.trim()));
+    let link: Omit<Link, keyof Wanted> | null = null;
+    if (takes === "") { const [path, q] = to.split("?"); link = { to: path, ...(q ? { search: Object.fromEntries(new URLSearchParams(q)) } : {}), label: name }; }
+    else if (takes === "new") link = { to, search: { new: true }, label: name };
+    else if (takes === "text") link = item ? { to, search: { q: item.slice(0, 80) }, label: `${name}, "${item.slice(0, 40)}"` } : { to, label: name };
+    else if (takes === "day") link = realDay(item) ? { to, search: { date: item }, label: `${name}, ${day(item)}` } : { to, label: name };
+    else if (takes === "site") link = c?.site ? { to: `/planner/property/${c.site}`, label: `${c.name}, ${name}` } : c ? { to: "/planner", search: { q: c.code ?? c.name }, label: `${c.name}, ${name}` } : { to: "/planner", label: "Site files" };
+    else if (takes === "visit") { const v = f?.visits.find((x) => String(x.id) === item); if (v) link = { ...(to === "/calendar" ? { to, search: { visit: v.id, date: v.day } } : { to: `${to}${v.id}` }), label: `${v.client}, ${name} of ${day(v.shown)}` }; }
+    else if (takes === "invoice" || takes === "quote") {
+      const all = (takes === "invoice" ? f?.invoices : f?.quotes)?.filter((x) => x.number === item) ?? [], one = all.find((x) => x.client_id === c?.id) ?? all[0];
+      if (one) link = { to: `/clients/${one.client_id}`, search: { tab: "billing", [takes]: one.id }, label: `${name} ${one.number}, ${one.client}` };
+    } else if (takes === "manifest") { if (f?.manifests.includes(item)) link = { to: `/derm/manifests/${encodeURIComponent(item)}`, label: `${name} ${item}` }; }
+    else if (c) link = { to: `/clients/${c.id}`, search: { tab: to }, label: `${c.name}, ${name}` };
+    if (link && !out.some((x) => x.to === link!.to && JSON.stringify(x.search) === JSON.stringify(link!.search))) out.push({ ...w, ...link });
+  }
+  return out.slice(0, 3);
 }
 
 const LIMIT = "Ask has reached its limit for this month. Tell Fred.";

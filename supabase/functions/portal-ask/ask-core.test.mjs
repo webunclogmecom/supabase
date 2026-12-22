@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const src = stripTypeScriptTypes(readFileSync(new URL('./ask-core.ts', import.meta.url), 'utf8'))
-const { answer, codesIn, framed, LOOKUPS, readAnswer } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
+const { answer, codesIn, factsFor, framed, history, linksOf, LOOKUPS, PLACES, readAnswer, RULES, SHAPE } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
 
 const A = { words: 'Next visit \u2014 **Dec 28**, Blue Cafe (123-BLU).', direct: null, facts: [{ label: 'Next', value: 'Dec 28' }, { label: 'x', value: '' }], more: '', warning: null }
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body })
@@ -52,3 +52,32 @@ test('the question says the page, or that it does not count', () => {
   assert.match(framed('q', now, page, false, []), /do not assume it is/)
 })
 test('no lookup asks for a private thing', () => { assert.doesNotMatch(JSON.stringify(LOOKUPS), /lock|gate code|phone|email|password/i) })
+const F = { clients: [{ id: 7, code: '123-BLU', name: 'Blue Cafe', site: 70 }, { id: 8, code: null, name: 'Two Sites', site: null }],
+  visits: [{ id: 55, day: '2026-11-18', shown: '2026-11-19', client: 'Blue Cafe' }], invoices: [{ id: 901, number: '3778', client_id: 9, client: 'Other' }, { id: 902, number: '3778', client_id: 7, client: 'Blue Cafe' }],
+  quotes: [{ id: 40, number: '33', client_id: 7, client: 'Blue Cafe' }], manifests: ['900001'] }
+const go = (place, client = null, item = null) => linksOf([{ place, client, item }], F).map(({ to, search, label }) => ({ to, ...(search ? { search } : {}), label }))[0]
+test('a place becomes our own address and our own words', () => {
+  assert.deepEqual(go('calendar'), { to: '/calendar', label: 'Calendar' })
+  assert.deepEqual(go('calendar_day', null, '2026-12-23'), { to: '/calendar', search: { date: '2026-12-23' }, label: 'Calendar, Wed, Dec 23, 2026' })
+  assert.deepEqual(go('visit', null, '55'), { to: '/calendar', search: { visit: 55, date: '2026-11-18' }, label: 'Blue Cafe, visit of Thu, Nov 19, 2026' }) // opens on its night, says the day it was done
+  assert.deepEqual(go('visit_page', null, '55').to, '/visits/55')
+  assert.deepEqual(go('client_sites', '123-BLU'), { to: '/clients/7', search: { tab: 'sites' }, label: 'Blue Cafe, Sites' })
+  assert.deepEqual(go('client_jobs', '8').to, '/clients/8') // no code: by its number
+  assert.deepEqual(go('site_file', '123-BLU').to, '/planner/property/70'); assert.deepEqual(go('site_file', '8'), { to: '/planner', search: { q: 'Two Sites' }, label: 'Two Sites, Site file' })
+  assert.deepEqual(go('invoice', '123-BLU', '3778').search, { tab: 'billing', invoice: 902 }); assert.deepEqual(go('invoice', null, '3778').to, '/clients/9')
+  assert.deepEqual(go('manifest', null, '900001').to, '/derm/manifests/900001'); assert.deepEqual(go('clients_balance'), { to: '/clients', search: { tab: 'balance' }, label: 'Clients with a balance' })
+})
+test('what is not there gets no link, and none leaves the portal', () => {
+  for (const [p, c, i] of [['visit', null, '99'], ['visit', null, null], ['invoice', null, '1'], ['quote', null, '1'], ['manifest', null, '../x'], ['client_sites', '999-NO', null], ['client_sites', null, null], ['https://example.com', null, null], ['constructor', null, null]]) assert.equal(go(p, c, i), undefined, p + i)
+  assert.deepEqual(go('calendar_day', null, '2026-13-45'), { to: '/calendar', label: 'Calendar' })
+  for (const p of Object.keys(PLACES)) for (const c of [null, '123-BLU', 'https://evil.com']) for (const i of [null, '55', '3778', '33', '900001', '//evil.com', 'https://evil.com']) { const l = go(p, c, i); if (l) assert.match(l.to, /^\/(?!\/)[a-z0-9/-]*$/) }
+  assert.equal(linksOf(['calendar', 'calendar', 'map', 'reviews', 'people'].map((place) => ({ place, client: null, item: null })), F).length, 3)
+  assert.equal(factsFor([{ place: 'calendar', client: null, item: null }]), null); assert.deepEqual(factsFor([{ place: 'visit', client: null, item: '55' }]).p_visits, [55])
+})
+test('the reply: links of the list only, no web address in the words, and the talk keeps what was asked, not our addresses', () => {
+  const a = readAnswer(JSON.stringify({ ...A, words: 'See https://example.com/x, or (www.example.com).', links: [{ place: 'map', client: null, item: null }, { place: 'jobber', client: null, item: null }] }))
+  assert.equal(a.words, 'See that address, or (that address).'); assert.deepEqual(a.links.map((l) => l.place), ['map'])
+  assert.deepEqual(JSON.parse(history([{ question: 'q', answer: { ...a, links: linksOf(a.links, F) } }])[1].content).links, [{ place: 'map', client: null, item: null }])
+  assert.deepEqual(JSON.parse(history([{ question: 'q', answer: A }])[1].content).links, [])
+  assert.deepEqual(SHAPE.properties.links.items.properties.place.enum, Object.keys(PLACES)); for (const p of Object.keys(PLACES)) assert.ok(RULES.includes(`\n  ${p}`), p)
+})

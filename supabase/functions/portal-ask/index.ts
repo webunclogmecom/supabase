@@ -7,9 +7,10 @@
 //
 // 🛑 Every lookup runs with the PERSON's own sign-in (ops.ask_*, which checks them), never the server key. The server key does one
 //    thing: ops.ask_finish writes the answer and its cost, which the person must not be able to write.
+// 🛑 Its links open the Ops Portal and nothing else (Fred, 2026-12-22, voice note): the AI names a place of PLACES, linksOf() writes the address.
 // 🛑 It reads only. The key is its own, PORTAL_ASK_ANTHROPIC_KEY (work account, $30 a month), never the apps' ANTHROPIC_API_KEY.
 
-import { answer, AskError, codesIn, framed, type Answer, type Client, type Tally } from "./ask-core.ts";
+import { answer, AskError, codesIn, factsFor, framed, linksOf, type Answer, type Client, type Facts, type Tally } from "./ask-core.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL") ?? "", ANON = Deno.env.get("SUPABASE_ANON_KEY") ?? "", SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const KEY = Deno.env.get("PORTAL_ASK_ANTHROPIC_KEY") ?? "";
@@ -61,6 +62,8 @@ Deno.serve(async (req) => {
       const a = await answer({ key: KEY, question: framed(body.q as string, new Date(), start.page, body.about !== false, start.earlier), earlier: start.earlier, tally, signal,
         look: (name, args) => rpc(`ask_${name}`, without(args), token, ANON, signal), step: (step) => say({ step }) });
       const codes = codesIn(a), clients = codes.length ? await rpc<Client[]>("ask_codes", { p_codes: codes }, token, ANON).catch(() => []) : [];
+      const need = factsFor(a.links ?? []), facts = need ? await rpc<Facts>("ask_link_facts", need, token, ANON).catch(() => null) : null;
+      a.links = linksOf(a.links ?? [], facts);
       await finish("answered", a, clients, null);
       say({ answer: a, clients, sources: tally.sources, id: start.id });
     } catch (e) {
