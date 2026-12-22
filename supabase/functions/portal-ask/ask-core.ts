@@ -78,7 +78,7 @@ export function framed(q: string, now: Date, page: Client | null, about: boolean
 export function history(earlier: Earlier[]) {
   return earlier.flatMap((t) => [{ role: "user", content: t.question }, { role: "assistant", content: JSON.stringify(t.answer) }]);
 }
-/** The client codes in an answer, for its links. Some have no letter (142-57); part of a longer number is not one. */
+/** The client codes in an answer, for its links. Some have no letter (901-57); part of a longer number is not one. */
 export const codesIn = (a: Answer): string[] => [...new Set(JSON.stringify(a).match(/(?<![\w-])\d{3}-[A-Z0-9&]{1,6}(?![\w-])/g) ?? [])];
 /** Sonnet 5.6: 2 in, 10 out, 2.50 kept, 0.10 read again, in dollars per million. */
 export const costOf = (u: Record<string, number | undefined>) => ((u.input_tokens ?? 0) * 2 + (u.cache_creation_input_tokens ?? 0) * 2.5 + (u.cache_read_input_tokens ?? 0) * 0.1 + (u.output_tokens ?? 0) * 10) / 1e6;

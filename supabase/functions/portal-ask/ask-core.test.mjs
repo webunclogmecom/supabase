@@ -22,7 +22,7 @@ test('an answer: no long dash, empty parts are null, codes found', () => {
   assert.equal(a.words, 'Next visit, **Dec 28**, Blue Cafe (123-BLU).')
   assert.equal(a.more, null); assert.equal(a.facts.length, 1)
   assert.deepEqual(codesIn(a), ['123-BLU'])
-  assert.deepEqual(codesIn({ ...a, words: '131-M&U, 142-57. And 305-555-0100' }), ['131-M&U', '142-57'])
+  assert.deepEqual(codesIn({ ...a, words: '900-A&B, 901-57. And 305-555-0100' }), ['900-A&B', '901-57'])
 })
 test('it looks up, counts what it cost, and names where it looked', async () => {
   const r = run([reply(wants('find_clients', { text: 'blue' })), reply(said)])
