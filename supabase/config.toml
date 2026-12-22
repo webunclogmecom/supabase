@@ -1006,3 +1006,8 @@ verify_jwt = true
 # signature (SLACK_SIGNING_SECRET) and a 5-minute timestamp in the handler, and refused without it.
 [functions.slack-interactions]
 verify_jwt = false
+
+# portal-ask: the Ask window of the Ops Portal (2026-12-22, Fred: "i want a chat box, in the ops portal"). Staff only: verify_jwt = true
+# AND ops.ask_start + every lookup check the caller themselves (Admin or Office). Its own key: PORTAL_ASK_ANTHROPIC_KEY.
+[functions.portal-ask]
+verify_jwt = true

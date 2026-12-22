@@ -1,0 +1,54 @@
+// The check for ask-core.ts. Run: node --test supabase/functions/portal-ask/ask-core.test.mjs (Node 22.13+, no network, no key).
+// Same loader as hr-sign-in/plan.test.mjs: strip the types, import from a data: URL (this repo is "commonjs").
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+const src = stripTypeScriptTypes(readFileSync(new URL('./ask-core.ts', import.meta.url), 'utf8'))
+const { answer, codesIn, framed, LOOKUPS, readAnswer } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
+
+const A = { words: 'Next visit \u2014 **Dec 28**, Blue Cafe (123-BLU).', direct: null, facts: [{ label: 'Next', value: 'Dec 28' }, { label: 'x', value: '' }], more: '', warning: null }
+const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body })
+const said = { stop_reason: 'end_turn', usage: { input_tokens: 1000, output_tokens: 100 }, content: [{ type: 'text', text: JSON.stringify(A) }] }
+const wants = (name, input) => ({ stop_reason: 'tool_use', usage: { input_tokens: 1000, output_tokens: 100 }, content: [{ type: 'tool_use', id: 't1', name, input }] })
+function run(replies, look = async () => ({ rows: [] })) {
+  const sent = [], steps = [], tally = { cost: 0, lookups: 0, sources: [] }
+  const fetcher = async (_u, o) => { sent.push(JSON.parse(o.body)); return replies.shift() }
+  return { sent, steps, tally, done: answer({ key: 'k', question: 'q', earlier: [], tally, signal: new AbortController().signal, look, step: (s) => steps.push(s), fetcher, pause: 1 }) }
+}
+
+test('an answer: no long dash, empty parts are null, codes found', () => {
+  const a = readAnswer(JSON.stringify(A))
+  assert.equal(a.words, 'Next visit, **Dec 28**, Blue Cafe (123-BLU).')
+  assert.equal(a.more, null); assert.equal(a.facts.length, 1)
+  assert.deepEqual(codesIn(a), ['123-BLU'])
+  assert.deepEqual(codesIn({ ...a, words: '131-M&U, 142-57. And 305-555-0100' }), ['131-M&U', '142-57'])
+})
+test('it looks up, counts what it cost, and names where it looked', async () => {
+  const r = run([reply(wants('find_clients', { text: 'blue' })), reply(said)])
+  await r.done
+  assert.deepEqual(r.steps, ['Looking for "blue"']); assert.deepEqual(r.tally.sources, ['Clients'])
+  assert.equal(r.tally.lookups, 1); assert.equal(r.tally.cost.toFixed(4), '0.0060')
+})
+test('a tool that is not on the list never runs', async () => {
+  let ran = 0
+  const r = run([reply(wants('run_sql', { q: 'select 1' })), reply(said)], async () => { ran++ })
+  await r.done
+  assert.equal(ran, 0); assert.equal(r.sent[1].messages.at(-1).content[0].is_error, true)
+})
+test('a refused lookup is told to the AI, in the words of the refusal', async () => {
+  const r = run([reply(wants('invoiced', {})), reply(said)], async () => { throw new Error('Company totals are only for admins.') })
+  await r.done
+  assert.equal(r.sent[1].messages.at(-1).content[0].content, 'Company totals are only for admins.')
+})
+test('busy once is tried again, twice is a plain sentence; the limit says so at once', async () => {
+  await run([reply({}, 529), reply(said)]).done
+  await assert.rejects(run([reply({}, 529), reply({}, 529)]).done, (e) => /Try again in a minute/.test(e.plain))
+  await assert.rejects(run([reply({ error: { message: 'You have reached your specified API usage limits.' } }, 400)]).done, (e) => /limit for this month/.test(e.plain))
+})
+test('the question says the page, or that it does not count', () => {
+  const page = { id: 7, code: '123-BLU', name: 'Blue Cafe' }, now = new Date('2026-12-22T18:00:00Z')
+  assert.match(framed('q', now, page, true, []), /December 22, 2026.*1:00.PM Eastern.*client_id 7/s)
+  assert.match(framed('q', now, page, false, []), /do not assume it is/)
+})
+test('no lookup asks for a private thing', () => { assert.doesNotMatch(JSON.stringify(LOOKUPS), /lock|gate code|phone|email|password/i) })
