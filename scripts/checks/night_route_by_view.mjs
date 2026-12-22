@@ -4,7 +4,7 @@
 // Fred, 2026-12-22, for Diego: a visit placed after midnight in the Calendar's ALL HOURS view keeps its own day and time in Jobber; one
 // placed in NIGHT SHIFT is in the route of the evening before; an evening visit is in the route whatever the view ("Keep the route"); a
 // stop with no truck yet is in the line of the night's only truck ("Join the night's truck").
-// Cases 25 to 49: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615).
+// Cases 25 to 53: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615; 50 to 53: _1800).
 // Fixtures: visits and tasks of test client 112-YA on Sat 2027-02-13, all rolled back (P0099), no send leaves. Exit 0 pass, 1 fail, 2 unknown.
 import { readFileSync } from 'node:fs'
 
@@ -57,6 +57,11 @@ const state = (id) => `jsonb_build_array(pg_temp.place(${id}), (SELECT to_char(x
 const only = `UPDATE public.visits SET deleted_at = now() WHERE job_id = 766 AND deleted_at IS NULL AND visit_status = 'scheduled'; UPDATE public.jobs SET frequency_days = 7 WHERE id = 766;`
 const later = (o) => `INSERT INTO public.visits (client_id, job_id, property_id, visit_date, title, visit_status, source) VALUES (381, 766, 162, ${D} + ${o}, '[TEST] later', 'scheduled', 'supabase_cron');`
 const rip = (d, from, to) => `SELECT coalesce(jsonb_agg(jsonb_build_array(z.old_date, z.new_date)) FILTER (WHERE z.visit_id <> a AND z.old_date <> z.new_date), '[]') INTO s FROM public.ripple_reschedule_visit(a, ${d}, ${from}, ${to}, true) z;`
+// a night of 10 PM, 1 AM and 1:30 AM (Night shift) as Jobber has it; the button "Use Jobber's schedule"; the sent record of a visit
+const night3 = `a := pg_temp.mk(${at(0, '22:00')}, 1, '${N}'); b := pg_temp.mk(${at(1, '01:00')}, 1, '${N}'); c := pg_temp.mk(${at(1, '01:30')}, 1, '${N}');
+    PERFORM pg_temp.sent(a, ${at(0, '22:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '22:15')}, 1); PERFORM pg_temp.sent(c, ${at(0, '22:30')}, 1); UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b, c);`
+const adopt = (id, start, end, was) => `PERFORM pg_temp.vw(NULL); PERFORM public.adopt_visit_schedule_from_jobber_as('fred@ayache.com', ${id}, ((${start}) AT TIME ZONE 'America/New_York')::date, ${start}, ${end}, ((${was}) AT TIME ZONE 'America/New_York')::date, ${was}, true); PERFORM set_config('app.adopt_by_person', '', true);`
+const rec = (id) => `(SELECT to_char(x.sent_start_at AT TIME ZONE 'America/New_York', 'HH24:MI') || ' ' || coalesce(x.chain_vehicle_id::text, '-') FROM sync.jobber_schedule_sent x WHERE x.entity_type = 'visit' AND x.entity_id = ${id})`
 // what save-calendar-visit does: ask the place "as if", record what Jobber got, save in one call with its own fields verified
 const three = `a := pg_temp.mk(${at(0, '20:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '19:00')}, 2, '${N}');
     PERFORM pg_temp.sent(a, ${at(0, '20:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '20:15')}, 1); PERFORM pg_temp.sent(c, ${at(0, '19:00')}, 2); UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b, c);`
@@ -189,6 +194,24 @@ const more = [
   ['49 a page that names no view is told to reload before a drag past midnight, one that does is not', `
     a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); PERFORM pg_temp.vw(NULL); s := s || jsonb_build_array(ops.fn_visit_edit_clash(a, jsonb_build_object('start_at', ${at(1, '02:30')})) -> 'reason', ops.fn_visit_edit_clash(a, jsonb_build_object('start_at', ${at(0, '22:30')})) -> 'refuse');
     PERFORM pg_temp.vw('${N}'); s := s || jsonb_build_array(ops.fn_visit_edit_clash(a, jsonb_build_object('start_at', ${at(1, '02:30')})) -> 'refuse'); w := '["old_page", false, false]';`],
+  // ---- "Use Jobber's schedule" on a night visit (2026-12-22_1800) ---------------------------------------------------------------
+  ['50 the button Use Jobber schedule, to 3 AM: out of the route, no warning about it later, and once finished it holds no place', `${night3}
+    ${adopt('b', at(1, '03:00'), at(1, '03:30'), at(1, '01:00'))}
+    s := s || jsonb_build_array(pg_temp.place(b), ${rec('b')}, pg_temp.place(c), (SELECT count(*) FROM jsonb_array_elements(public.fn_night_chain_stale_items(now() + interval '2 hours')) e WHERE (e ->> 'visit_id')::bigint = b));
+    UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '20 minutes' WHERE id = b;
+    s := s || jsonb_build_array(pg_temp.place(c)); w := '["own", "03:00 -", "22:15", 0, "22:15"]';`],
+  ['51 a person gave it in Jobber its own 1 AM: the button takes it out of the route and the next stop moves up', `${night3}
+    ${adopt('b', at(1, '01:00'), at(1, '01:30'), at(1, '01:00'))}
+    s := s || jsonb_build_array(pg_temp.place(b), ${rec('b')}, (SELECT placed_in FROM public.visits WHERE id = b), pg_temp.place(c), (SELECT sync_state FROM public.visits WHERE id = c)); w := '["own", "01:00 -", "${H}", "22:15", "pending"]';`],
+  ['52 the button on an evening visit: the time of Jobber in the Calendar, its place in the route is sent', `
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '22:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '23:00')}, 1, '${N}');
+    PERFORM pg_temp.sent(a, ${at(0, '21:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '21:15')}, 1); PERFORM pg_temp.sent(c, ${at(0, '21:30')}, 1); UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b, c);
+    ${adopt('b', at(0, '23:30'), at(1, '00:00'), at(0, '22:00'))}
+    s := s || jsonb_build_array(pg_temp.place(b), (SELECT sync_state FROM public.visits WHERE id = b), pg_temp.place(c), public.fn_schedule_is_our_stale_send(b, ${D}, ${at(0, '23:30')}, ${at(1, '00:00')}, false)); w := '["21:30", "pending", "21:15", true]';`],
+  ['53 the same press twice, and a day visit: nothing is sent, the record says what Jobber has', `
+    a := pg_temp.mk(${at(0, '10:00')}, 1, '${H}'); PERFORM pg_temp.sent(a, ${at(0, '10:00')}, NULL); UPDATE public.visits SET sync_state = 'confirmed' WHERE id = a;
+    ${adopt('a', at(0, '11:00'), at(0, '11:30'), at(0, '10:00'))} ${adopt('a', at(0, '11:00'), at(0, '11:30'), at(0, '11:00'))}
+    s := s || jsonb_build_array(${st('a')}, ${rec('a')}, (SELECT sync_state FROM public.visits WHERE id = a)); w := jsonb_build_array(${day(0)} || ' 11:00 ${H}', '11:00 -', 'confirmed');`],
   ['24 no re-pack failed during the run', `s := to_jsonb(${sends}); w := to_jsonb(0);`],
 ]
 const sql = `BEGIN;${pre}

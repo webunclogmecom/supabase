@@ -34,7 +34,10 @@ const visitPushes = `ARRAY(SELECT (convert_from(q.body, 'UTF8')::jsonb ->> 'visi
 const ours = (key) => `(SELECT (e ->> '${key}')::bigint FROM jsonb_array_elements(j -> 'groups') e
                        WHERE (e ->> 'shift_date')::date = nd AND (e ->> 'vehicle_id')::bigint = T)`
 
-const sql = `${pre}
+// 2026-12-22: one frozen moment (other people's requests land in the same queue), and the kill switch counts only its own stops
+// (since the route is on, it puts tonight's real visits back too).
+const sql = `BEGIN ISOLATION LEVEL REPEATABLE READ;
+${pre}
 CREATE FUNCTION pg_temp.nsw_mk(p_start timestamptz, p_vehicle bigint) RETURNS bigint LANGUAGE plpgsql AS $f$
 DECLARE v_id bigint;
 BEGIN
@@ -87,6 +90,14 @@ ${kase('W2 a second real run once Jobber holds the route asks nothing', `
     SELECT coalesce(max(id), 0) INTO q0 FROM net.http_request_queue;
     j := ops.night_chain_sweep(false);
     s := ARRAY[coalesce(${ours('asked')}, 0), cardinality(${visitPushes})::bigint]; w := ARRAY[0, 0];`)}
+${kase('W6 nothing to send but a record names another truck: the real run corrects the record without a send (2026-12-22_1800)', `
+    UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';${abc}
+    PERFORM pg_temp.nsw_sync(nd, T);
+    UPDATE sync.jobber_schedule_sent SET chain_vehicle_id = 3 WHERE entity_type = 'visit' AND entity_id = b;
+    SELECT coalesce(max(id), 0) INTO q0 FROM net.http_request_queue;
+    j := ops.night_chain_sweep(false);
+    s := ARRAY[(SELECT x.chain_vehicle_id FROM sync.jobber_schedule_sent x WHERE x.entity_type = 'visit' AND x.entity_id = b),
+               (SELECT count(*) FROM unnest(${visitPushes}) x WHERE x IN (a, b, c))]; w := ARRAY[T, 0];`)}
 ${kase('W3 the kill switch (mode off): A, B and C, sent at their 15-minute route places, are put back to their real time and length', `
     UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';${abc}
     PERFORM pg_temp.nsw_sync(nd, T);
@@ -95,7 +106,7 @@ ${kase('W3 the kill switch (mode off): A, B and C, sent at their 15-minute route
     j := ops.night_chain_sweep(true);
     s := ARRAY[${ours('would')}, cardinality(${visitPushes})::bigint];
     j := ops.night_chain_sweep(false);
-    s := s || ${ours('asked')} || ${visitPushes}; w := ARRAY[3, 0, 3, a, b, c];`)}
+    s := s || ${ours('asked')} || ARRAY(SELECT x FROM unnest(${visitPushes}) x WHERE x IN (a, b, c)); w := ARRAY[3, 0, 3, a, b, c];`)}
 ${kase('W4 the kill switch also sends a night Start whose task sits at a route place back to its real minute (the M9 door, one marker push)', `
     UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';${abc}
     mk := (ops.save_day_marker('create', NULL, NULL, '{}'::jsonb,
@@ -108,7 +119,7 @@ ${kase('W4 the kill switch also sends a night Start whose task sits at a route p
     j := ops.night_chain_sweep(false);
     s := ARRAY[(SELECT count(*) FROM jsonb_array_elements(j -> 'groups') e, jsonb_array_elements(e -> 'items') i
                  WHERE (e ->> 'shift_date')::date = nd AND i ->> 'kind' = 'start' AND (i ->> 'id')::bigint = mk),
-               (SELECT count(*) FROM net.http_request_queue q WHERE q.id > q0 AND q.url NOT LIKE '%/jobber-push-visit')];
+               (SELECT count(*) FROM net.http_request_queue q WHERE q.id > q0 AND convert_from(q.body, 'UTF8')::jsonb ->> 'marker_id' = mk::text)];
     w := ARRAY[1, 1];`)}
 ${kase('W5 the dry run on the live data writes nothing and stays within tonight on', `
     SELECT coalesce(max(id), 0) INTO q0 FROM net.http_request_queue;
