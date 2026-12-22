@@ -4,7 +4,7 @@
 // Fred, 2026-12-22, for Diego: a visit placed after midnight in the Calendar's ALL HOURS view keeps its own day and time in Jobber; one
 // placed in NIGHT SHIFT is in the route of the evening before; an evening visit is in the route whatever the view ("Keep the route"); a
 // stop with no truck yet is in the line of the night's only truck ("Join the night's truck").
-// Cases 25 to 60: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615; 50 to 53: _1800; 54 to 60: _1915).
+// Cases 25 to 63: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615; 50 to 53: _1800; 54 to 60: _1915; 61 to 63: _2000).
 // Fixtures: visits and tasks of test client 112-YA on Sat 2027-02-13, all rolled back (P0099), no send leaves. Exit 0 pass, 1 fail, 2 unknown.
 import { readFileSync } from 'node:fs'
 
@@ -70,6 +70,8 @@ const listed = (id, start, place) => `INSERT INTO public.sync_log (sync_source, 
       jsonb_build_object('surfaced_visits', jsonb_build_array(jsonb_build_object('id', ${id}, 'reason', 'jobber_night_moved', 'jobber_all_day', false, 'jobber_date', ((${start}) AT TIME ZONE 'America/New_York')::date, 'jobber_start_at', ${start}, 'place_start_at', ${place}))));`
 const card = (id) => `(SELECT h.detail FROM ops.v_calendar_push_health h WHERE h.visit_id = ${id} AND h.reason = 'jobber_night_moved')`
 const states = (ids) => `(SELECT jsonb_agg(x.sync_state ORDER BY x.id) FROM public.visits x WHERE x.id IN (${ids}))`
+// what the line "In Jobber" of a night visit says: the time, and whether a person moved it there
+const slot = (id) => `(SELECT to_char((e ->> 'slot_start')::timestamptz AT TIME ZONE 'America/New_York', 'MM-DD HH24:MI') || ' ' || coalesce(e ->> 'moved', 'no key') FROM jsonb_array_elements(ops.night_route_slots(${D}, ${D})) e WHERE (e ->> 'visit_id')::bigint = ${id})`
 const earlier = `PERFORM pg_temp.vw('${N}'); UPDATE public.visits SET start_at = ${at(0, '21:00')}, end_at = ${at(0, '21:30')} WHERE id = a;`   // the first stop goes an hour earlier: every place changes
 // what save-calendar-visit does: ask the place "as if", record what Jobber got, save in one call with its own fields verified
 const three = `a := pg_temp.mk(${at(0, '20:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '19:00')}, 2, '${N}');
@@ -239,6 +241,14 @@ const more = [
   ['60 moved in Jobber to another evening time: the sentence says the route is lined up again, and a new send ends the card', `${night3} ${listed('b', at(0, '20:00'), at(0, '22:15'))}
     s := jsonb_build_array(${card('b')} LIKE '%In the Calendar: 1:00 AM%takes that time in the Calendar, and Jobber lines up the night''s route again%');
     UPDATE sync.jobber_schedule_sent SET sent_at = now() + interval '2 minutes' WHERE entity_type = 'visit' AND entity_id = b; s := s || jsonb_build_array(${card('b')}); w := '[true, null]';`],
+  ['61 the line In Jobber of a visit a person moved there says the time Jobber has, and the others keep what was sent', `${night3} ${seen('b', at(1, '01:00'), 40)}
+    s := jsonb_build_array(${slot('a')}, ${slot('b')}, ${slot('c')}); w := jsonb_build_array(${day(0)} || ' 22:00 false', ${day(1)} || ' 01:00 true', ${day(0)} || ' 22:30 false');`],
+  ['62 an older time seen before our last send says nothing: the line keeps what was sent', `${night3} ${seen('b', at(0, '23:30'), -30)}
+    s := jsonb_build_array(${slot('b')}); w := jsonb_build_array(${day(0)} || ' 22:15 false');`],
+  ['63 a visit with its own time (All hours, 4 AM) moved in Jobber: the line says the time Jobber has', `
+    a := pg_temp.mk(${at(1, '04:00')}, 1, '${H}'); PERFORM pg_temp.sent(a, ${at(1, '04:00')}, NULL); UPDATE public.visits SET sync_state = 'confirmed' WHERE id = a;
+    s := jsonb_build_array(${slot('a')}); ${seen('a', at(1, '05:00'), 90)} s := s || jsonb_build_array(${slot('a')});
+    w := jsonb_build_array(${day(1)} || ' 04:00 false', ${day(1)} || ' 05:00 true');`],
   ['24 no re-pack failed during the run', `s := to_jsonb(${sends}); w := to_jsonb(0);`],
 ]
 const sql = `BEGIN;${pre}
