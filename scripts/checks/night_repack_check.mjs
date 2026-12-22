@@ -1,6 +1,6 @@
 // night_repack_check.mjs - Trello #255 step 6: the route follows every change (2026-12-01_2200_night_chain_repack.sql).
 // One request, rolled back by its last statement (P0099 carries the results); each case in its own savepoint. The pushes a step
-// asks are read from pg_net's queue INSIDE the transaction, so nothing is ever sent. Fixtures: 112-YA visits on Sat 2026-12-19
+// asks are read from pg_net's queue INSIDE the transaction, so nothing is ever sent. Fixtures: 112-YA visits on Sat 2027-02-13
 // at night on Goliath (truck 4, inactive) and truck 3 (no work that night), linked with made-up Jobber ids; the switches set
 // inside the run only.
 //   node --env-file=.env scripts/checks/night_repack_check.mjs                  (from Supabase/)
@@ -67,7 +67,7 @@ $f$;
 DO $fx$
 DECLARE
   r jsonb := '[]';
-  nd date := '2026-12-19';
+  nd date := '2027-02-13';
   T bigint := 4;
   T2 bigint := 3;
   a bigint; b bigint; c bigint; mk bigint; q0 bigint; tok uuid; j jsonb;
@@ -76,7 +76,7 @@ BEGIN
   PERFORM set_config('request.headers', '{"x-app-source":"night-repack-check"}', true);
   IF EXISTS (SELECT 1 FROM public.visits v WHERE v.deleted_at IS NULL AND v.vehicle_id IN (T, T2) AND v.visit_date BETWEEN nd AND nd + 1)
      OR EXISTS (SELECT 1 FROM ops.calendar_day_markers m WHERE m.vehicle_id IN (T, T2) AND m.marker_date BETWEEN nd AND nd + 1) THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 3 or 4 has work on 2026-12-19 or 20"}';
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 3 or 4 has work on 2027-02-13 or 20"}';
   END IF;
 ${kase('R1 switch off: moving a night visit asks no other push', `
     PERFORM set_config('app.suppress_jobber_push', 'on', true);

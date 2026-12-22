@@ -12,7 +12,7 @@
 //   removed the same day: nothing posts any more, and it already failed on real Dec 7 events counted into its night.
 // Exit 0 = all pass, 1 = a case failed, 2 = UNKNOWN. One request, rolled back by its last statement (P0099 carries the
 // results); each case in its own savepoint. Fixtures: test client 112-YA (job 766, property 162), push held back, a made-up
-// Jobber link, Sat 2026-12-19 on David (truck 3); the run refuses if a real NIGHT visit is on that night.
+// Jobber link, Sat 2027-02-13 on David (truck 3); the run refuses if a real NIGHT visit is on that night.
 import { readFileSync } from 'node:fs'
 import { docPath } from '../lib/docs-root.js'
 import { resolve } from 'node:path'
@@ -64,7 +64,7 @@ END $f$;
 DO $fx$
 DECLARE
   r jsonb := '[]';
-  nd date := '2026-12-19';
+  nd date := '2027-02-13';
   T bigint := 3;
   a bigint; b bigint;
   s integer[]; w integer[]; note text;
@@ -74,7 +74,7 @@ BEGIN
   -- the cases are per visit; only C1 builds a route, so only a real NIGHT visit on that night would disturb them
   IF EXISTS (SELECT 1 FROM public.visits v, LATERAL public.fn_visit_shift(v.visit_date, v.start_at, v.end_at) sh
              WHERE v.deleted_at IS NULL AND v.visit_date BETWEEN nd - 1 AND nd + 2 AND sh.is_night AND sh.shift_date IN (nd, nd + 1)) THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"a real visit is on the nights of 2026-12-19 or 2026-12-20"}';
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"a real visit is on the nights of 2027-02-13 or 2027-02-14"}';
   END IF;
   UPDATE public.app_config SET value = 'off' WHERE key = 'night_chain_mode';
   UPDATE public.app_config SET value = '' WHERE key IN ('night_chain_from', 'night_guard_from');
@@ -167,7 +167,7 @@ ${kase('V3 #275: a guarded visit a person moved (jobber_night_moved) is on the c
     s := ARRAY[(SELECT count(*)::integer FROM ops.v_calendar_push_health h WHERE h.visit_id = a AND h.issue = 'drift_surfaced'),
                (SELECT count(*)::integer FROM ops.v_calendar_push_health h WHERE h.visit_id = b AND h.issue = 'drift_surfaced'),
                (SELECT count(*)::integer FROM ops.v_calendar_push_health h WHERE h.visit_id = a
-                  AND h.detail LIKE 'Moved in Jobber to 8:15 PM, Sat Dec 19. In the Calendar: 9:00 PM, Sat Dec 19. Use Jobber''s schedule%')];
+                  AND h.detail LIKE 'Moved in Jobber to 8:15 PM, Sat Feb 13. In the Calendar: 9:00 PM, Sat Feb 13. Use Jobber''s schedule%')];
     UPDATE public.visits SET start_at = ${at('nd', '20:15')}, end_at = ${at('nd', '20:45')} WHERE id = a;
     PERFORM public.fn_record_schedule_sent('visit', b, ${at('nd', '22:00')}, ${at('nd', '22:30')}, false, T);
     UPDATE sync.jobber_schedule_sent SET sent_at = now() + interval '2 seconds' WHERE entity_type = 'visit' AND entity_id = b;

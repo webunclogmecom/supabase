@@ -1,7 +1,7 @@
 // night_sweep_check.mjs - Trello #255 step 7: ops.night_chain_sweep, the go-live sweep and the kill switch
 // (docs/migrations/2026-12-02_1400_night_chain_sweep.sql). One request, rolled back by its last statement (P0099 carries the
 // results); each case in its own savepoint; the pushes are read from pg_net's queue inside the transaction, so nothing is sent.
-// Fixtures: 112-YA visits on Sat 2026-12-19 night on Goliath (truck 4, inactive), with a made-up Jobber link and a sent record
+// Fixtures: 112-YA visits on Sat 2027-02-13 night on Goliath (truck 4, inactive), with a made-up Jobber link and a sent record
 // at their real time (as every night visit is today).
 //   node --env-file=.env scripts/checks/night_sweep_check.mjs                   (from Supabase/)
 //   ... --with docs/migrations/<file>.sql   run a migration first, in the same rolled-back request
@@ -58,7 +58,7 @@ $f$;
 DO $fx$
 DECLARE
   r jsonb := '[]';
-  nd date := '2026-12-19';
+  nd date := '2027-02-13';
   T bigint := 4;
   a bigint; b bigint; c bigint; mk bigint; q0 bigint; j jsonb; n0 bigint;
   s bigint[]; w bigint[]; note text;
@@ -67,7 +67,7 @@ BEGIN
   PERFORM set_config('request.headers', '{"x-app-source":"night-sweep-check"}', true);
   IF EXISTS (SELECT 1 FROM public.visits v WHERE v.deleted_at IS NULL AND v.vehicle_id = T AND v.visit_date BETWEEN nd AND nd + 1)
      OR EXISTS (SELECT 1 FROM ops.calendar_day_markers m WHERE m.vehicle_id = T AND m.marker_date BETWEEN nd AND nd + 1) THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 4 has work on 2026-12-19 or 20"}';
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 4 has work on 2027-02-13 or 20"}';
   END IF;
 ${kase('W1 go-live (test mode): the dry run lists A, B and C (A keeps 9:00 but its 30 minutes become 15), writes nothing; the real run asks exactly those, schedule only', `
     UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';${abc}

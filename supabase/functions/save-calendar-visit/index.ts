@@ -232,13 +232,16 @@ function bearerClaims(req: Request): Record<string, unknown> | null {
 // signature the gateway already verified (verify_jwt = true), but PostgREST accepts the header from
 // anyone who can set one, so it is an attribution HINT only. Access control stays on the role check
 // above and on the RPC's own grants.
-function writeClient(actorEmail: string | null) {
+// view: the Calendar view the save came from (all_hours / night_shift). A database trigger records it on the visit (placed_in), and it
+// decides whether a visit after midnight is in the night route (2026-12-22_1500_night_route_by_view.sql).
+function writeClient(actorEmail: string | null, view: string | null) {
   return createClient(
     Deno.env.get("SUPABASE_URL")!,
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     { global: { headers: {
       "x-app-source": "visit-calendar",
       ...(actorEmail ? { "x-actor-name": actorEmail } : {}),
+      ...(view ? { "x-calendar-view": view } : {}),
     } } },
   );
 }
@@ -262,6 +265,8 @@ Deno.serve(async (req) => {
   // Access phase 5 (2026-10-21_0900): Edit in the Visit Calendar, as the caller (the server key always passes).
   const denied = await checkAppAction((req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, ''), 'save_calendar_visit')
   if (denied) return fail('no_access', denied.message)
+
+  const view = ["all_hours", "night_shift"].find((v) => v === req.headers.get("x-calendar-view")) ?? null;
 
   let body: any;
   try { body = await req.json(); } catch { return fail("bad_request", "Malformed request."); }
@@ -305,7 +310,7 @@ Deno.serve(async (req) => {
   // history while schedule edits were correctly named, which is the worst shape for a bug like this:
   // attribution that works often enough to look finished.
   if (!pushable.length) {
-    const { error } = await writeClient(actorEmail)
+    const { error } = await writeClient(actorEmail, view)
       .rpc("save_calendar_visit_drawer", { p_visit_id: visitId, p_patch: patch, p_status: status, p_own_fields_verified: false });
     if (error) return fail("db_write_failed", `Couldn't save: ${error.message}`);
     return done({ code: "local_only", message: "Saved.", applied: [] });
@@ -445,7 +450,7 @@ Deno.serve(async (req) => {
       // be read, a night time stops the save (nothing sent), a day time goes on as before.
       sendStart = startIso; sendEnd = target.end_at ?? null;
       const { data: slotRows, error: slotErr } = await db.rpc("fn_visit_jobber_slot", {
-        p_visit_id: visitId, p_as_if: { visit: { id: visitId, start_at: startIso } },
+        p_visit_id: visitId, p_as_if: { visit: { id: visitId, start_at: startIso, placed_in: view } },
       });
       if (slotErr) {
         const hour = Number(etLocal(startIso).time.slice(0, 2));
@@ -575,7 +580,7 @@ Deno.serve(async (req) => {
   // Since 2026-11-17 (#198) this is save_calendar_visit_drawer with p_own_fields_verified: true, which switches off only
   // the echo push of this visit's own confirmed fields (as edit_calendar_visit_verified did) and also applies the date
   // move's later visits and the status in the same transaction; those still go to Jobber by their triggers.
-  const { error: werr } = await writeClient(actorEmail)
+  const { error: werr } = await writeClient(actorEmail, view)
     .rpc("save_calendar_visit_drawer", { p_visit_id: visitId, p_patch: patch, p_status: status, p_own_fields_verified: true });
   if (werr) {
     return fail("db_write_failed",

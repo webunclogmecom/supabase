@@ -1,7 +1,7 @@
 // night_start_follow_check.mjs - Trello #255, 2026-12-02 (Fred, after his clicks: the night Start "didn't" follow its first
 // visit): the Start healer (#245) judges and heals a NIGHT Start against its night's first visit, with no block
 // (docs/migrations/2026-12-02_1300_night_start_follows_route_own_time.sql). One request, rolled back by its last statement
-// (P0099 carries the results); each case in its own savepoint. Fixtures: 112-YA visits on Sat 2026-12-19 night on Goliath
+// (P0099 carries the results); each case in its own savepoint. Fixtures: 112-YA visits on Sat 2027-02-13 night on Goliath
 // (truck 4, inactive), made with the Jobber send held back and a made-up Jobber link; Starts saved through the real commit step
 // with a made-up task.
 //   node --env-file=.env scripts/checks/night_start_follow_check.mjs                  (from Supabase/)
@@ -58,7 +58,7 @@ END $f$;
 DO $fx$
 DECLARE
   r jsonb := '[]';
-  nd date := '2026-12-19';
+  nd date := '2027-02-13';
   T bigint := 4;
   a bigint; b bigint; mk bigint; j jsonb; g record; n integer; bad integer;
   s text[]; w text[]; note text;
@@ -67,7 +67,7 @@ BEGIN
   PERFORM set_config('request.headers', '{"x-app-source":"night-start-follow-check"}', true);
   IF EXISTS (SELECT 1 FROM public.visits v WHERE v.deleted_at IS NULL AND v.vehicle_id = T AND v.visit_date BETWEEN nd AND nd + 1)
      OR EXISTS (SELECT 1 FROM ops.calendar_day_markers m WHERE m.vehicle_id = T AND m.marker_date BETWEEN nd AND nd + 1) THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 4 has work on 2026-12-19 or 20"}';
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 4 has work on 2027-02-13 or 20"}';
   END IF;
   IF NOT public.fn_start_recheck_enabled() OR NOT public.fn_start_heal_enabled() THEN
     RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"the Start judge or healer is switched off"}';

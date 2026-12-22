@@ -1,6 +1,6 @@
 // night_start_check.mjs - Trello #255 step 5: the night Start in the database (S8, the after-midnight first visit, added 12-01 evening) (2026-12-01_2000_night_start.sql), with the
 // switch night_start_mode set to 'test' inside the run. One request, rolled back by its last statement (P0099 carries the
-// results); each case in its own savepoint. Fixtures: a 112-YA visit on Sat 2026-12-19 9:20 PM on Goliath (truck 4, inactive,
+// results); each case in its own savepoint. Fixtures: a 112-YA visit on Sat 2027-02-13 9:20 PM on Goliath (truck 4, inactive,
 // so no real visit shares its day), made with the Jobber send held back and a made-up Jobber link.
 //   node --env-file=.env scripts/checks/night_start_check.mjs                   (from Supabase/)
 //   ... --with docs/migrations/<file>.sql   run a migration first, in the same rolled-back request
@@ -58,7 +58,7 @@ END $f$;
 DO $fx$
 DECLARE
   r jsonb := '[]';
-  nd date := '2026-12-19';
+  nd date := '2027-02-13';
   T bigint := 4;
   a bigint; b bigint; mk bigint; j jsonb; g record;
   s integer[]; w integer[]; note text;
@@ -67,7 +67,7 @@ BEGIN
   PERFORM set_config('request.headers', '{"x-app-source":"night-start-check"}', true);
   IF EXISTS (SELECT 1 FROM public.visits v WHERE v.deleted_at IS NULL AND v.vehicle_id = T AND v.visit_date BETWEEN nd AND nd + 1)
      OR EXISTS (SELECT 1 FROM ops.calendar_day_markers m WHERE m.vehicle_id = T AND m.marker_date BETWEEN nd AND nd + 1) THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 4 has work on 2026-12-19 or 20"}';
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"truck 4 has work on 2027-02-13 or 20"}';
   END IF;
   UPDATE public.app_config SET value = 'test' WHERE key = 'night_start_mode';
 ${kase('S1 a 112-YA night visit 9:20 PM, drive 20: a night Start at 9:00 PM (no block), from its night first visit', `

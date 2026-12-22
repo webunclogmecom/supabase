@@ -8,10 +8,11 @@
 // Everything runs in ONE request whose last step raises P0099 with the results, so the whole run is rolled back; each case
 // also runs in its own savepoint, so no case sees another's fixtures. Fixtures are visits of test client 112-YA (job 766,
 // property 162, the same as the step 2 smoke test), created with the automatic Jobber send held back
-// (app.suppress_jobber_push), given a made-up Jobber link, on Saturday night 2026-12-19 (nd) on David (truck 3), or with no
+// (app.suppress_jobber_push), given a made-up Jobber link, on Saturday night 2027-02-13 (nd) on David (truck 3), or with no
 // truck; the request refuses to run if a real visit sits on that night. The switch is set to 'test' for the run.
 // Places are minutes from 12:00 AM of the shift date: 1180 = 7:40 PM, 1424 = 11:44 PM, 1590 = 2:30 AM the next morning.
 // Pure arithmetic cases (1 to 8, 13, 22 sweep) are also in the migration's own VERIFY; here they run on real visit rows.
+// Since 2026-12-22_1500 a stop after midnight is in the route when placed in the Night shift view, so the fixtures say they were.
 // Not here yet: 20 (a Start placed from its drive time: step 5), 23 to 25 (ripple and day Start: later steps).
 // Since 2026-12-02_1300 (Fred, after his clicks: "Visits at their own time") the stops begin at the first stop's real time and
 // the Start keeps its own minute in front (case 1 changed; 26 to 29 added). On the older body 1, 26, 27, 28 and 29 FAIL.
@@ -60,8 +61,8 @@ CREATE FUNCTION pg_temp.ncs_slot(p_id bigint, p_asif jsonb DEFAULT NULL) RETURNS
   SELECT (extract(epoch FROM ((s.slot_start AT TIME ZONE 'America/New_York') - s.shift_date::timestamp)) / 60)::integer
   FROM public.fn_visit_jobber_slot(p_id, p_asif) s $f$;
 CREATE FUNCTION pg_temp.ncs_start(p_asif jsonb) RETURNS integer LANGUAGE sql AS $f$
-  SELECT (extract(epoch FROM ((z.slot_start AT TIME ZONE 'America/New_York') - date '2026-12-19'::timestamp)) / 60)::integer
-  FROM ops.fn_night_chain(date '2026-12-19', 3, p_asif) z WHERE z.kind = 'start' $f$;
+  SELECT (extract(epoch FROM ((z.slot_start AT TIME ZONE 'America/New_York') - date '2027-02-13'::timestamp)) / 60)::integer
+  FROM ops.fn_night_chain(date '2027-02-13', 3, p_asif) z WHERE z.kind = 'start' $f$;
 CREATE FUNCTION pg_temp.ncs_sent(p_id bigint, p_day date, p_min integer, p_chain bigint) RETURNS void LANGUAGE sql AS $f$
   SELECT public.fn_record_schedule_sent('visit', p_id, (p_day + make_interval(mins => p_min)) AT TIME ZONE 'America/New_York',
     (p_day + make_interval(mins => p_min + 15)) AT TIME ZONE 'America/New_York', false, p_chain) $f$;
@@ -78,8 +79,8 @@ BEGIN
   RETURN v_id;
 END $f$;
 CREATE FUNCTION pg_temp.ncs_tslot(p_id bigint) RETURNS integer LANGUAGE sql AS $f$
-  SELECT (extract(epoch FROM ((z.slot_start AT TIME ZONE 'America/New_York') - date '2026-12-19'::timestamp)) / 60)::integer
-  FROM ops.fn_night_chain(date '2026-12-19', 3, NULL) z WHERE z.kind = 'task' AND z.item_id = p_id $f$;
+  SELECT (extract(epoch FROM ((z.slot_start AT TIME ZONE 'America/New_York') - date '2027-02-13'::timestamp)) / 60)::integer
+  FROM ops.fn_night_chain(date '2027-02-13', 3, NULL) z WHERE z.kind = 'task' AND z.item_id = p_id $f$;
 CREATE FUNCTION pg_temp.ncs_done(p_id bigint, p_day date, p_min integer, p_chain bigint) RETURNS void LANGUAGE sql AS $f$
   UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '25 minutes' WHERE id = p_id;
   SELECT pg_temp.ncs_sent(p_id, p_day, p_min, p_chain) $f$;
@@ -87,7 +88,7 @@ CREATE FUNCTION pg_temp.ncs_done(p_id bigint, p_day date, p_min integer, p_chain
 DO $fx$
 DECLARE
   r jsonb := '[]';
-  nd date := '2026-12-19';
+  nd date := '2027-02-13';
   T bigint := 3;
   a bigint; b bigint; c bigint; d bigint; e bigint; x bigint;
   q jsonb;
@@ -96,10 +97,10 @@ DECLARE
   g record; chains integer; bad integer;
 BEGIN
   PERFORM set_config('app.suppress_jobber_push', 'on', true);
-  PERFORM set_config('request.headers', '{"x-app-source":"night-chain-slots-check"}', true);
+  PERFORM set_config('request.headers', '{"x-app-source":"night-chain-slots-check","x-calendar-view":"night_shift"}', true);
   IF EXISTS (SELECT 1 FROM public.visits v, LATERAL public.fn_visit_shift(v.visit_date, v.start_at, v.end_at) sh
              WHERE v.deleted_at IS NULL AND v.visit_date BETWEEN nd - 1 AND nd + 2 AND sh.is_night AND sh.shift_date IN (nd, nd + 1)) THEN
-    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"a real visit is on the nights of 2026-12-19 or 2026-12-20"}';
+    RAISE EXCEPTION USING ERRCODE = 'P0099', MESSAGE = 'RESULT {"guard":"a real visit is on the nights of 2027-02-13 or 2027-02-14"}';
   END IF;
   UPDATE public.app_config SET value = 'test' WHERE key = 'night_chain_mode';
   UPDATE public.app_config SET value = '' WHERE key IN ('night_chain_from', 'night_guard_from');
@@ -212,11 +213,11 @@ ${kase('12 first stop finished before the Start minute: nothing moves', `
 ${kase('13 A 11:30 PM, B 1:00 AM, C 2:30 AM; A dragged to 12:15 AM; A skipped', `
     a := pg_temp.ncs_mk(${at('nd', '23:30')}, T); b := pg_temp.ncs_mk(${at('nd + 1', '01:00')}, T); c := pg_temp.ncs_mk(${at('nd + 1', '02:30')}, T);
     s := ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_slot(b), pg_temp.ncs_slot(c)];
-    q := jsonb_build_object('visit', jsonb_build_object('id', a, 'start_at', ${at('nd + 1', '00:15')}));
+    q := jsonb_build_object('visit', jsonb_build_object('id', a, 'start_at', ${at('nd + 1', '00:15')}, 'placed_in', 'night_shift'));
     s := s || ARRAY[pg_temp.ncs_slot(a, q), pg_temp.ncs_slot(b, q), pg_temp.ncs_slot(c, q)];
     UPDATE public.visits SET visit_status = 'skipped', skip_reason = 'night chain check' WHERE id = a;
     s := s || ARRAY[pg_temp.ncs_slot(a), pg_temp.ncs_slot(b), pg_temp.ncs_slot(c)];
-    IF (SELECT DISTINCT s2.shift_date FROM public.fn_visit_jobber_slot(c) s2) IS DISTINCT FROM nd THEN note := 'C not on Dec 19'; END IF;
+    IF (SELECT DISTINCT s2.shift_date FROM public.fn_visit_jobber_slot(c) s2) IS DISTINCT FROM nd THEN note := 'C not on Feb 13'; END IF;
     w := ARRAY[1394, 1409, 1424, 1394, 1409, 1424, NULL, 1409, 1424];`)}
 ${kase('14 skipped visit leaves; later stops close up', `
     a := pg_temp.ncs_mk(${at('nd', '20:00')}, T); b := pg_temp.ncs_mk(${at('nd', '20:30')}, T); c := pg_temp.ncs_mk(${at('nd', '21:00')}, T);

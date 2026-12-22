@@ -48,7 +48,7 @@ END $f$;
 DO $fx$
 DECLARE
   r jsonb := '[]';
-  nd date := '2026-12-19';
+  nd date := '2027-02-13';
   T bigint := 4;
   a bigint; b bigint; c bigint; j jsonb; n integer;
   s text[]; w text[]; note text;
