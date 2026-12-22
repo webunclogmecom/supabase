@@ -166,3 +166,22 @@ test('#275: nothing is posted, even with the old post switch on (Fred: "No post,
   await s.run()
   assert.equal(s.calls.slack.length + s.calls.claims.length + s.calls.events.length, 0)
 })
+
+test('2026-12-22: at its route place with another length is no move: no warning, nothing sent', async (t) => {
+  const place = { startAt: '2026-12-20T02:15:00Z', endAt: '2026-12-20T02:30:00Z', allDay: false }
+  const longer = { ...place, endAt: '2026-12-20T03:00:00Z' }
+  const s = fixture(t, { cands: [cand({ start_at: '2026-12-20T06:30:00Z', end_at: '2026-12-20T07:00:00Z', chained: true,
+    expected_start_at: place.startAt, expected_end_at: place.endAt })], jobberPage: [{ id: 'gid-11', ...longer }], jobberById: [longer, longer],
+    guardFacts: facts({ chained: true, expected_start: place.startAt, expected_end: place.endAt, sent_start: place.startAt, sent_end: place.endAt }) })
+  const r = await s.run()
+  assert.equal(r.surfaced_visits.length, 0)
+  assert.equal(s.calls.adopts.length + s.calls.pushes.length, 0)
+})
+
+test('2026-12-22: a visit Jobber has AT 12:00 AM, with a time, is taken with its time, not as Anytime', async (t) => {
+  const at12 = { startAt: '2026-12-20T05:00:00Z', endAt: '2026-12-20T05:30:00Z', allDay: false }
+  const s = fixture(t, { cands: [cand()], jobberPage: [{ id: 'gid-11', ...at12 }] })
+  await s.run()
+  assert.equal(s.calls.adopts.length, 1)
+  assert.equal(s.calls.adopts[0].p_start_at, at12.startAt)
+})

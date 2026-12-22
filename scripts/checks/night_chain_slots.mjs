@@ -158,13 +158,12 @@ ${kase('T5 #271 a done task keeps the place it was sent (9:00 PM) and the visit 
     s := ARRAY[pg_temp.ncs_tslot(x), (pg_temp.ncs_slot(a) > 1260)::integer,
                public.fn_task_jobber_time_is_ours(x, nd, 1260)::integer, public.fn_task_jobber_time_is_ours(x, nd, 1261)::integer];
     w := ARRAY[1260, 1, 1, 0];   -- what was last sent counts as ours`)}
-${kase('T6 #271 a task sent at its place but with no route truck is sent once more; with its truck it is not', `
+${kase('T6 #271 a task sent at its place but with no route truck: its record is given the truck, nothing is sent (2026-12-22_1730)', `
     a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); x := pg_temp.ncs_task(nd, 1290);
     PERFORM pg_temp.ncs_sent(a, nd, 1260, T);
     PERFORM public.fn_record_schedule_sent('calendar_task', x, ${at('nd', '21:15')}, ${at('nd', '21:30')}, false, NULL);
     s := ARRAY[ops.request_night_chain_push(nd, T, '{}', false)];
-    PERFORM public.fn_record_schedule_sent('calendar_task', x, ${at('nd', '21:15')}, ${at('nd', '21:30')}, false, T);
-    s := s || ops.request_night_chain_push(nd, T, '{}', false); w := ARRAY[1, 0];`)}
+    s := s || (SELECT (z.chain_vehicle_id = T)::integer FROM sync.jobber_schedule_sent z WHERE z.entity_type = 'calendar_task' AND z.entity_id = x); w := ARRAY[0, 1];`)}
 ${kase('T8 #271 (1400) a new task is re-packed at commit, once its Jobber link exists; removing it re-packs with no error', `
     a := pg_temp.ncs_mk(${at('nd', '21:00')}, T); e := (SELECT coalesce(max(id), 0) FROM public.sync_log);
     x := pg_temp.ncs_task(nd, 1290);

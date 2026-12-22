@@ -378,6 +378,30 @@ async function findCompletedAt(token: string, gid: string): Promise<{ iso: strin
   return { iso: new Date(lo + 1000).toISOString(), probes };
 }
 
+// One follow of one task: save-calendar-task sends it to Jobber (its visit's time, its night route place or its own time) and reads it back.
+async function followTask(id: number): Promise<{ task_id: number; status: number; ok: boolean; code: string | null; message: string }> {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/save-calendar-task`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ op: "edit", task_id: id, follow: true }),
+  });
+  const j = await res.json().catch(() => ({}));
+  return { task_id: id, status: res.status, ok: res.ok && j?.ok === true, code: j?.code ?? null, message: String(j?.message ?? "") };
+}
+
+// 2026-12-22: the open night tasks with no visit that Jobber does not have at their place now (public.fn_night_tasks_to_send): a person put
+// on a visit, another truck, or a send that failed moves a task's place without touching the task, and nothing asked for it.
+async function followNightTasks(errors: string[]): Promise<number> {
+  const { data, error } = await db.rpc("fn_night_tasks_to_send");
+  if (error) { errors.push(`night tasks to send unreadable: ${error.message}`); return 0; }
+  let n = 0;
+  for (const r of (data ?? []) as { task_id: number }[]) {
+    const o = await followTask(Number(r.task_id));
+    if (o.ok) n++; else errors.push(`follow: night task ${r.task_id}: ${o.code ?? o.status} ${o.message}`.trim());
+  }
+  return n;
+}
+
 // ============================================================================================
 Deno.serve(async (req) => {
   const startedAt = new Date().toISOString();
@@ -409,16 +433,15 @@ Deno.serve(async (req) => {
     const ids = (reqBody.follow_task_ids as unknown[]).filter((x): x is number => Number.isInteger(x) && (x as number) > 0).slice(0, 50);
     const out: { task_id: number; status: number; ok: boolean; code: string | null }[] = [];
     for (const id of ids) {
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/save-calendar-task`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "edit", task_id: id, follow: true }),
-      });
-      const j = await res.json().catch(() => ({}));
-      out.push({ task_id: id, status: res.status, ok: j?.ok === true, code: j?.code ?? null });
-      if (j?.ok !== true) console.error(`[task-poll] follow-now task ${id}: ${j?.code ?? res.status} ${j?.message ?? ""}`);
+      const { message, ...o } = await followTask(id);
+      out.push(o);
+      if (!o.ok) console.error(`[task-poll] follow-now task ${id}: ${o.code ?? o.status} ${message}`);
     }
-    return json({ ok: out.every((o) => o.ok), follow_now: out });
+    // the route can change while these are sent: look once more (2026-12-22)
+    const late: string[] = [];
+    const again = await followNightTasks(late);
+    for (const m of late) console.error(`[task-poll] follow-now ${m}`);
+    return json({ ok: out.every((o) => o.ok) && !late.length, follow_now: out, again });
   }
 
   const details: Record<string, unknown> = {};
@@ -988,16 +1011,12 @@ Deno.serve(async (req) => {
         }
       }
       if (!stale) continue;
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/save-calendar-task`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${SERVICE_KEY}`, apikey: SERVICE_KEY, "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "edit", task_id: o.id, follow: true }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (res.ok && out?.ok) followed++;
-      else errors.push(`follow: task ${o.id}: ${out?.code ?? res.status} ${out?.message ?? ""}`.trim());
+      const out = await followTask(o.id);
+      if (out.ok) followed++;
+      else errors.push(`follow: task ${o.id}: ${out.code ?? out.status} ${out.message}`.trim());
     }
     details.followed = followed;
+    details.night_followed = await followNightTasks(errors);
     // #275: a task read this cycle that no longer differs (or was sent again) loses its warning row.
     const settledIds = [...ours.values()].filter((o) => seen.has(gidByTask.get(o.id) ?? "") && !nightMoved.has(o.id)).map((o) => o.id);
     for (let i = 0; i < settledIds.length; i += 200) {

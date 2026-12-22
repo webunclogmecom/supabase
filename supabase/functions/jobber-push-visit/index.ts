@@ -320,6 +320,19 @@ function isNightStart(visit: any): boolean {
   return h >= 18 || h < 6;
 }
 
+// #255 P10: did a night visit's place change while its schedule was being sent? Since 2026-12-22 also asked when it was sent at its own
+// time (a neighbour dragged there and back puts it in the route again) and after a create: marked confirmed then, it stayed out of its
+// place in Jobber until the half-hour run.
+async function placeMoved(visitId: number, visit: any, sent: Slot | null): Promise<boolean> {
+  if (!sent && !isNightStart(visit)) return false;
+  const { data, error } = await db.rpc("fn_visit_jobber_slot", { p_visit_id: visitId });
+  if (error) return true;
+  const now = (Array.isArray(data) ? data[0] : data) as Slot | undefined;
+  if (!sent) return !!now?.slot_start;
+  return !now?.slot_start || new Date(now.slot_start).getTime() !== new Date(sent.slot_start).getTime()
+    || new Date(now.slot_end).getTime() !== new Date(sent.slot_end).getTime();
+}
+
 // Jobber's read-back against what we sent, at minute precision (P8). "" = equal; a sentence = how it differs;
 // null = Jobber returned no schedule to compare.
 function scheduleDiff(sched: any, jv: any): string | null {
@@ -770,12 +783,8 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     console.log(`[push] updated Jobber visit ${existingGid} [${did.join(",") || "noop"}] (our visit ${visitId})`);
     // P10: confirm only what is true. If the route place moved while this ran (a neighbour was dragged), the visit stays
     // 'pending' and the 3-minute net sends the new place; it is never marked confirmed on a place it no longer has.
-    if (slot && did.includes("schedule:night-route")) {
-      const { data: again } = await db.rpc("fn_visit_jobber_slot", { p_visit_id: visitId });
-      const now = (Array.isArray(again) ? again[0] : again) as Slot | undefined;
-      const moved = !now?.slot_start || new Date(now.slot_start).getTime() !== new Date(slot.slot_start).getTime()
-        || new Date(now.slot_end).getTime() !== new Date(slot.slot_end).getTime();
-      if (moved || unverifiedPlace) return { ok: true, updated: existingGid, did, stillPending: true };
+    if (did.some((d) => d === "schedule:night-route" || d === "schedule") && (unverifiedPlace || await placeMoved(visitId, visit, slot))) {
+      return { ok: true, updated: existingGid, did, stillPending: true };
     }
     return { ok: true, updated: existingGid, did };
    } catch (e) {
@@ -898,7 +907,7 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
   await syncVisitLineItems(token, visit, newGid, false);
   await stripInheritedLineItemsFixedPrice(token, job.gid, newGid);
   console.log(`[push] created Jobber visit ${newGid} on job ${job.gid} (our visit ${visitId})`);
-  if (slot && (!sentOk || cdiff === null)) return { ok: true, created: newGid, stillPending: true };
+  if ((slot && (!sentOk || cdiff === null)) || await placeMoved(visitId, visit, slot)) return { ok: true, created: newGid, stillPending: true };
   return { ok: true, created: newGid };
 }
 

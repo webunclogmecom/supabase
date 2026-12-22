@@ -4,12 +4,13 @@
 // Fred, 2026-12-22, for Diego: a visit placed after midnight in the Calendar's ALL HOURS view keeps its own day and time in Jobber; one
 // placed in NIGHT SHIFT is in the route of the evening before; an evening visit is in the route whatever the view ("Keep the route"); a
 // stop with no truck yet is in the line of the night's only truck ("Join the night's truck").
-// Fixtures: visits and a task of test client 112-YA on Sat 2027-02-13, all rolled back (P0099), no send leaves. Exit 0 pass, 1 fail, 2 unknown.
+// Cases 25 to 49: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615).
+// Fixtures: visits and tasks of test client 112-YA on Sat 2027-02-13, all rolled back (P0099), no send leaves. Exit 0 pass, 1 fail, 2 unknown.
 import { readFileSync } from 'node:fs'
 
 const i = process.argv.indexOf('--with')
 const pre = i > 0 ? readFileSync(process.argv[i + 1], 'utf8').replace(/\r\n/g, '\n').split('\nBEGIN;\n')[1].replace(/\nCOMMIT;\s*$/, '\n') : ''
-const D = "date '2027-02-13'"
+const D = `date '${process.env.NIGHT ?? '2027-02-13'}'`   // NIGHT=2027-02-06 when a live test holds that night
 const N = 'night_shift', H = 'all_hours'
 // a stop: [day offset, time, truck, view]; wanted: its place in Jobber (ET), or 'own' = its own time
 const route = [[0, '21:00', 1, N], [0, '22:00', 1, N], [0, '23:00', 1, N], [1, '00:00:01', 1, N], [1, '01:00', 1, N]]
@@ -47,6 +48,24 @@ const table = ([name, stops, want]) => wrap(name, `
     FOREACH v IN ARRAY ids LOOP s := s || to_jsonb(pg_temp.place(v)); END LOOP;
     w := '${JSON.stringify(want)}';`)
 const sends = `(SELECT count(*) FROM public.sync_log l WHERE l.sync_source = 'night_chain_repack' AND l.status = 'error' AND l.started_at >= now())`
+const day = (o) => `to_char(${D} + (${o}), 'MM-DD')`
+const dp = (id) => `(SELECT to_char(z.slot_start AT TIME ZONE 'America/New_York', 'MM-DD HH24:MI') FROM public.fn_visit_jobber_slot(${id}, NULL) z LIMIT 1)`
+const tp = (id) => `coalesce((SELECT to_char(z.slot_start AT TIME ZONE 'America/New_York', 'HH24:MI') FROM public.fn_task_jobber_slot(${id}) z LIMIT 1), 'own')`
+const st = (id) => `(SELECT to_char(x.start_at AT TIME ZONE 'America/New_York', 'MM-DD HH24:MI') || ' ' || coalesce(x.placed_in, 'none') FROM public.visits x WHERE x.id = ${id})`
+const state = (id) => `jsonb_build_array(pg_temp.place(${id}), (SELECT to_char(x.sent_start_at AT TIME ZONE 'America/New_York', 'HH24:MI') FROM sync.jobber_schedule_sent x WHERE x.entity_type = 'visit' AND x.entity_id = ${id}), (SELECT x.sync_state FROM public.visits x WHERE x.id = ${id}))`
+// the test job as an agreement of 7 days with no other visit; what a move of visit a would do to the later ones
+const only = `UPDATE public.visits SET deleted_at = now() WHERE job_id = 766 AND deleted_at IS NULL AND visit_status = 'scheduled'; UPDATE public.jobs SET frequency_days = 7 WHERE id = 766;`
+const later = (o) => `INSERT INTO public.visits (client_id, job_id, property_id, visit_date, title, visit_status, source) VALUES (381, 766, 162, ${D} + ${o}, '[TEST] later', 'scheduled', 'supabase_cron');`
+const rip = (d, from, to) => `SELECT coalesce(jsonb_agg(jsonb_build_array(z.old_date, z.new_date)) FILTER (WHERE z.visit_id <> a AND z.old_date <> z.new_date), '[]') INTO s FROM public.ripple_reschedule_visit(a, ${d}, ${from}, ${to}, true) z;`
+// what save-calendar-visit does: ask the place "as if", record what Jobber got, save in one call with its own fields verified
+const three = `a := pg_temp.mk(${at(0, '20:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '19:00')}, 2, '${N}');
+    PERFORM pg_temp.sent(a, ${at(0, '20:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '20:15')}, 1); PERFORM pg_temp.sent(c, ${at(0, '19:00')}, 2); UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b, c);`
+const save = (id, start, end, view, extra) => `PERFORM pg_temp.vw('${view}');
+    SELECT jsonb_build_object('s', z.slot_start, 'c', z.chain_vehicle_id) INTO q FROM public.fn_visit_jobber_slot(${id}, jsonb_build_object('visit', jsonb_build_object('id', ${id}, 'start_at', ${start}, 'placed_in', '${view}'))) z;
+    PERFORM public.fn_record_schedule_sent('visit', ${id}, coalesce((q ->> 's')::timestamptz, ${start}), coalesce((q ->> 's')::timestamptz + interval '15 minutes', ${end}), false, (q ->> 'c')::bigint);
+    PERFORM public.save_calendar_visit_drawer(${id}, jsonb_build_object('start_at', ${start}, 'end_at', ${end}${extra}), NULL, true);`
+// the DUMP app's GO with its clock at 3:20 AM of the test night
+const go = `EXECUTE replace(pg_get_functiondef((SELECT p.oid FROM pg_proc p WHERE p.proname = 'dump_go' AND p.pronamespace = 'public'::regnamespace)), 'timestamptz := now();', format('timestamptz := %L;', ${at(1, '03:20')}));`
 const more = [
   ['17 moved in All hours it leaves the route, moved in Night shift it comes back', `
     a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); b := pg_temp.mk(${at(1, '01:00')}, 1, '${N}');
@@ -67,8 +86,8 @@ const more = [
     FOR q IN SELECT jsonb_build_object('visit', jsonb_build_object('id', b, 'start_at', ${at(1, '04:00')}, 'placed_in', x)) FROM unnest(ARRAY['${H}', '${N}']) x LOOP
       s := s || to_jsonb(coalesce((SELECT to_char(z.slot_start AT TIME ZONE 'America/New_York', 'HH24:MI') FROM public.fn_visit_jobber_slot(b, q) z), 'own')); END LOOP;
     w := '["own", "23:15"]';`],
-  ['20 a 4:45 AM task keeps its own time, a 11:30 PM task has a place', `
-    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); b := pg_temp.task(1, 285); c := pg_temp.task(0, 1410);
+  ['20 a 4:45 AM task with no view keeps its own time, a 11:30 PM task has a place', `
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); PERFORM pg_temp.vw(NULL); b := pg_temp.task(1, 285); c := pg_temp.task(0, 1410);
     s := s || jsonb_build_array((SELECT count(*) FROM public.fn_task_jobber_slot(b)), (SELECT to_char(z.slot_start AT TIME ZONE 'America/New_York', 'HH24:MI') FROM public.fn_task_jobber_slot(c) z)); w := '[0, "23:15"]';`],
   ['21 a joined night: the page lists each stop once, with its number', `
     a := pg_temp.mk(${at(0, '20:30')}, 1, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, NULL, '${N}'); c := pg_temp.mk(${at(0, '21:30')}, 1, '${N}');
@@ -85,6 +104,91 @@ const more = [
     PERFORM pg_temp.sent(a, ${at(0, '20:30')}, 0); PERFORM pg_temp.sent(b, ${at(0, '20:45')}, 1);
     UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '20 minutes', vehicle_id = 1 WHERE id = a;
     s := s || to_jsonb(pg_temp.place(b)); w := '["20:45"]';`],
+  // ---- found by the hard test of 2026-12-22 (2026-12-22_1700 and _1730) --------------------------------------------------------
+  ['25 a task before the first visit is no stop: a no-view visit 90 minutes behind it keeps its own time', `
+    a := pg_temp.mk(${at(1, '00:30')}, 1, NULL); b := pg_temp.task(0, 1380);
+    s := s || jsonb_build_array(pg_temp.place(a), (SELECT count(*) FROM public.fn_task_jobber_slot(b))); w := '["own", 0]';`],
+  ['26 a task has a view too: Night shift 4:45 AM in the route, All hours 1 AM not, no view 12:30 AM by the 2 hours', `
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); b := pg_temp.task(1, 285); PERFORM pg_temp.vw('${H}'); c := pg_temp.task(1, 60); PERFORM pg_temp.vw(NULL); d := pg_temp.task(1, 30);
+    s := jsonb_build_array(${tp('b')}, ${tp('c')}, ${tp('d')}); w := '["23:30", "own", "23:15"]';`],
+  ['27 a task at the minute of an All hours visit goes with that visit, not into the route', `
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); b := pg_temp.mk(${at(1, '03:00')}, 1, '${N}'); c := pg_temp.mk(${at(1, '04:30')}, 1, '${H}'); PERFORM pg_temp.vw(NULL); d := pg_temp.task(1, 270);
+    s := jsonb_build_array(pg_temp.place(b), pg_temp.place(c), ${tp('d')}); w := '["21:15", "own", "own"]';`],
+  ['28 Use Jobber schedule: the time a person gave it in Jobber is its own time', `
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); b := pg_temp.mk(${at(1, '04:00')}, 1, '${H}'); PERFORM pg_temp.sent(b, ${at(1, '04:00')}, NULL); PERFORM pg_temp.vw(NULL);
+    PERFORM public.adopt_visit_schedule_from_jobber_as('fred@ayache.com', b, ${D} + 1, ${at(1, '00:45')}, ${at(1, '01:15')}, ${D} + 1, ${at(1, '04:00')}, true);
+    s := jsonb_build_array(pg_temp.place(b), ${st('b')}); w := jsonb_build_array('own', ${day(1)} || ' 00:45 all_hours');`],
+  ['29 a day visit moved to 4 AM in Jobber stays at 4 AM though a route stop is at 2:30 AM', `
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); c := pg_temp.mk(${at(1, '02:30')}, 1, '${N}'); b := pg_temp.mk(${at(1, '07:00')}, 1, '${H}'); PERFORM pg_temp.sent(b, ${at(1, '07:00')}, NULL); PERFORM pg_temp.vw(NULL);
+    PERFORM public.adopt_visit_schedule_from_jobber(b, ${D} + 1, ${at(1, '04:00')}, ${at(1, '04:30')}, ${D} + 1, ${at(1, '07:00')}, true);
+    s := jsonb_build_array(pg_temp.place(b), ${st('b')}); w := jsonb_build_array('own', ${day(1)} || ' 04:00 all_hours');`],
+  ['30 an agreement moved a day in Night shift: its later 4 AM All hours visit follows and keeps All hours', `${only}
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); b := pg_temp.mk(${at(7, '04:00')}, 1, '${H}'); PERFORM pg_temp.vw('${N}');
+    PERFORM public.ripple_reschedule_visit(a, ${D} + 1, ${at(1, '21:00')}, ${at(1, '21:30')}, false);
+    s := jsonb_build_array(${st('a')}, ${st('b')}); w := jsonb_build_array(${day(1)} || ' 21:00 night_shift', ${day(8)} || ' 04:00 all_hours');`],
+  ['31 an agreement moved a day in All hours: its later 1 AM route visit follows and keeps Night shift', `${only}
+    a := pg_temp.mk(${at(0, '10:00')}, 1, '${H}'); b := pg_temp.mk(${at(7, '01:00')}, 1, '${N}'); PERFORM pg_temp.vw('${H}');
+    PERFORM public.ripple_reschedule_visit(a, ${D} + 1, ${at(1, '10:00')}, ${at(1, '10:30')}, false);
+    s := jsonb_build_array(${st('a')}, ${st('b')}); w := jsonb_build_array(${day(1)} || ' 10:00 all_hours', ${day(8)} || ' 01:00 night_shift');`],
+  ['32 a 4 AM All hours visit moved to 8 PM of the same date: the later ones stay', `${only}
+    a := pg_temp.mk(${at(1, '04:00')}, 1, '${H}'); b := pg_temp.mk(${at(8, '04:00')}, 1, '${H}'); PERFORM pg_temp.vw('${H}'); ${rip(`${D} + 1`, at(1, '20:00'), at(1, '20:30'))}`],
+  ['33 an 8 PM visit moved to 4 AM of the same date in All hours: the later ones stay', `${only}
+    a := pg_temp.mk(${at(1, '20:00')}, 1, '${H}'); b := pg_temp.mk(${at(8, '20:00')}, 1, '${H}'); PERFORM pg_temp.vw('${H}'); ${rip(`${D} + 1`, at(1, '04:00'), at(1, '04:30'))}`],
+  ['34 a move inside one night, past midnight, moves no later visit, with a time or without', `${only}
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); b := pg_temp.mk(${at(8, '01:00')}, 1, '${N}'); ${later(14)} PERFORM pg_temp.vw('${N}'); ${rip(`${D} + 1`, at(1, '01:00'), at(1, '01:30'))}`],
+  ['35 a move to the next night, past midnight: a later visit without a time is spaced by dates', `${only}
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); ${later(7)} PERFORM pg_temp.vw('${N}');
+    ${rip(`${D} + 2`, at(2, '01:00'), at(2, '01:30'))} w := jsonb_build_array(jsonb_build_array(${D} + 7, ${D} + 9));`],
+  ['36 the hour the spring clock change skips keeps the view', `
+    s := to_jsonb(public.fn_visit_placed_in('${N}', timestamptz '2027-03-13 02:30 America/New_York', timestamp '2027-03-14 02:30' AT TIME ZONE 'America/New_York', NULL)); w := '"${N}"';`],
+  ['37 a drawer save with a new truck and a new time: Jobber got the old truck line place, so one more send is asked', `
+    ${three} ${save('b', at(0, '22:00'), at(0, '22:30'), N, ", 'vehicle_id', 2")} s := ${state('b')}; w := '["19:15", "20:15", "pending"]';`],
+  ['38 the same to 4 AM in All hours: right the first time, nothing more is asked', `
+    ${three} ${save('b', at(1, '04:00'), at(1, '04:30'), H, ", 'vehicle_id', 2")} s := ${state('b')}; w := '["own", "04:00", "confirmed"]';`],
+  ['39 a truck given to a no-truck stop in the drawer: it is sent to its place in that line', `
+    a := pg_temp.mk(${at(0, '20:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '19:00')}, 2, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, NULL, '${N}');
+    PERFORM pg_temp.sent(a, ${at(0, '20:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '21:00')}, 0); PERFORM pg_temp.sent(c, ${at(0, '19:00')}, 2); UPDATE public.visits SET sync_state = 'confirmed' WHERE id IN (a, b, c);
+    PERFORM set_config('app.suppress_jobber_push', 'off', true); PERFORM public.save_calendar_visit_drawer(b, '{"vehicle_id": 1}', NULL, false); PERFORM set_config('app.suppress_jobber_push', 'on', true);
+    s := ${state('b')}; w := '["20:15", "21:00", "pending"]';`],
+  ['40 a finished no-truck stop stays in its truck line when a second truck appears', `
+    a := pg_temp.mk(${at(0, '20:30')}, 1, '${N}'); b := pg_temp.mk(${at(0, '21:00')}, NULL, '${N}'); c := pg_temp.mk(${at(0, '21:30')}, 1, '${N}');
+    PERFORM pg_temp.sent(a, ${at(0, '20:30')}, 1); PERFORM pg_temp.sent(b, ${at(0, '20:45')}, 0); PERFORM pg_temp.sent(c, ${at(0, '21:00')}, 1); PERFORM ops.request_night_chain_push(${D}, 1);
+    UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '20 minutes' WHERE id = b; d := pg_temp.mk(${at(0, '22:00')}, 2, '${N}');
+    s := jsonb_build_array((SELECT x.chain_vehicle_id FROM sync.jobber_schedule_sent x WHERE x.entity_type = 'visit' AND x.entity_id = b), pg_temp.place(c)); w := '[1, "21:00"]';`],
+  ['41 the first stop was sent while another truck had it (visit 6782, Dec 22): finishing it moves nobody', `
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '22:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '22:30')}, 1, '${N}');
+    PERFORM pg_temp.sent(a, ${at(0, '21:00')}, 3); PERFORM pg_temp.sent(b, ${at(0, '21:15')}, 1); PERFORM pg_temp.sent(c, ${at(0, '21:30')}, 1); PERFORM ops.request_night_chain_push(${D}, 1);
+    UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '20 minutes' WHERE id = a;
+    s := jsonb_build_array(pg_temp.place(b), pg_temp.place(c)); w := '["21:15", "21:30"]';`],
+  ['42 a stop brought from the night before does not take the route to that date', `
+    a := pg_temp.mk(${at(0, '22:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '22:30')}, 1, '${N}'); c := pg_temp.mk(${at(-1, '23:30')}, 1, '${N}');
+    PERFORM pg_temp.sent(a, ${at(0, '22:00')}, 1); PERFORM pg_temp.sent(b, ${at(0, '22:15')}, 1); PERFORM pg_temp.sent(c, ${at(-1, '22:15')}, 1);
+    UPDATE public.visits SET visit_status = 'completed', completed_at = start_at + interval '20 minutes' WHERE id = a;
+    PERFORM pg_temp.vw('${N}'); UPDATE public.visits SET visit_date = ${D}, start_at = ${at(0, '23:30')}, end_at = ${at(1, '00:00')} WHERE id = c;
+    s := jsonb_build_array(${dp('b')}, ${dp('c')}); w := jsonb_build_array(${day(0)} || ' 22:15', ${day(0)} || ' 22:30');`],
+  ['43 a visit deleted in Jobber (no link) is not sent again by a change in its night', `
+    a := pg_temp.mk(${at(0, '22:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); PERFORM pg_temp.sent(b, ${at(0, '22:15')}, 1);
+    DELETE FROM public.entity_source_links WHERE entity_type = 'visit' AND entity_id = b; s := (SELECT to_jsonb(count(*)) FROM ops.fn_night_left_route(${D})); w := '0';`],
+  ['44 the truck Start: a no-truck stop at 6 PM does not empty its route', `
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); b := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); c := pg_temp.mk(${at(0, '18:00')}, NULL, '${N}');
+    s := (SELECT jsonb_agg(z.kind || ' ' || to_char(z.slot_start AT TIME ZONE 'America/New_York', 'HH24:MI') ORDER BY z.slot_start) FROM ops.fn_night_chain(${D}, 1, '{"start_min": 1235}') z); w := '["start 17:45", "visit 18:00", "visit 18:15", "visit 18:30"]';`],
+  ['45 the Start of an early All hours visit is a day Start, also when the truck has a route the evening before', `
+    a := pg_temp.mk(${at(0, '21:00')}, 1, '${N}'); c := pg_temp.mk(${at(1, '04:30')}, 1, '${H}');
+    s := ops.marker_shift_decide(jsonb_build_object('marker_type', 'start', 'marker_date', ${D} + 1, 'vehicle_id', 1, 'source_visit_id', c, 'eta_minutes', 40, 'minutes', 230)) -> 'shift'; w := '"day"';`],
+  ['46 a 2 AM route stop is not the first visit of the day Start', `
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); c := pg_temp.mk(${at(1, '02:00')}, 1, '${N}'); d := pg_temp.mk(${at(1, '08:00')}, 1, '${H}');
+    s := (SELECT to_jsonb(z.id = d) FROM public.fn_marker_first_visit('day', ${D} + 1, 420, 1) z); w := 'true';`],
+  ['47 the driver presses GO at 3:20 AM: a dump planned in Night shift stays in the route', `${go}
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); b := pg_temp.mk(${at(1, '01:00')}, 1, '${N}'); c := pg_temp.mk(${at(1, '03:00')}, 1, '${N}'); PERFORM pg_temp.vw(NULL);
+    s := (SELECT to_jsonb(z.kind) FROM public.dump_go(381, 766, 162, 9, 59, 1, 'Rolled back', false, false) z); s := jsonb_build_array(s, pg_temp.place(c), ${st('c')}); w := jsonb_build_array('claimed', '23:30', ${day(1)} || ' 03:20 night_shift');`],
+  ['48 GO at 3:20 AM with no dump planned: the new one takes its place behind the last route stop', `${go}
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); b := pg_temp.mk(${at(1, '01:00')}, 1, '${N}'); PERFORM pg_temp.vw(NULL); d := (SELECT max(e.id) FROM public.employees e WHERE e.id <> 59);
+    SELECT z.visit_id, to_jsonb(z.kind) INTO c, s FROM public.dump_go(381, 766, 162, 9, d, 1, 'Rolled back', false, true) z;
+    INSERT INTO public.entity_source_links (entity_type, entity_id, source_system, source_id, match_method) VALUES ('visit', c, 'jobber', 'check' || c, 'night_chain_check') ON CONFLICT DO NOTHING;
+    s := jsonb_build_array(s, pg_temp.place(c), ${st('c')}); w := jsonb_build_array('created', '23:30', ${day(1)} || ' 03:20 night_shift');`],
+  ['49 a page that names no view is told to reload before a drag past midnight, one that does is not', `
+    a := pg_temp.mk(${at(0, '23:00')}, 1, '${N}'); PERFORM pg_temp.vw(NULL); s := s || jsonb_build_array(ops.fn_visit_edit_clash(a, jsonb_build_object('start_at', ${at(1, '02:30')})) -> 'reason', ops.fn_visit_edit_clash(a, jsonb_build_object('start_at', ${at(0, '22:30')})) -> 'refuse');
+    PERFORM pg_temp.vw('${N}'); s := s || jsonb_build_array(ops.fn_visit_edit_clash(a, jsonb_build_object('start_at', ${at(1, '02:30')})) -> 'refuse'); w := '["old_page", false, false]';`],
   ['24 no re-pack failed during the run', `s := to_jsonb(${sends}); w := to_jsonb(0);`],
 ]
 const sql = `BEGIN;${pre}

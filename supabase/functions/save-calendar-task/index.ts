@@ -152,10 +152,12 @@ const db = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: fal
 // which is audited, and those rows keep the label they have today.
 // `app` (2026-09-29): the Client App makes intake tasks through this same door, and its rows must read "Client App"
 // in the audit trail, not "Visit Calendar". Only a name from APPS below ever reaches the header.
-function writeClient(actorEmail: string, app: string) {
+// `view` (2026-12-22): the Calendar view the save was made in; a task placed after midnight in All hours keeps its own time, like a visit
+// (ops.calendar_tasks.placed_in, 2026-12-22_1700).
+function writeClient(actorEmail: string, app: string, view: string | null) {
   return createClient(SUPABASE_URL, SERVICE_KEY, {
     auth: { persistSession: false },
-    global: { headers: { "x-app-source": app, "x-actor-name": actorEmail } },
+    global: { headers: { "x-app-source": app, "x-actor-name": actorEmail, ...(view ? { "x-calendar-view": view } : {}) } },
   });
 }
 
@@ -615,7 +617,8 @@ Deno.serve(async (req) => {
   if (!machine && !APPS.includes(app)) {
     return fail(400, "bad_request", `app must be one of ${APPS.join(" | ")}.`);
   }
-  const wdb = writeClient(machine ? "calendar-task-follow" : email, app);
+  const view = ["all_hours", "night_shift"].find((v) => v === req.headers.get("x-calendar-view")) ?? null;
+  const wdb = writeClient(machine ? "calendar-task-follow" : email, app, view);
   let intakeId: number | null = null;
   if (has(body, "intake_id") && body.intake_id !== null) {
     if (op !== "create") {
@@ -1207,8 +1210,11 @@ Deno.serve(async (req) => {
         p_entity_type: "calendar_task", p_entity_id: taskId, p_start: startAt, p_end: allDay ? null : endAt,
         p_all_day: allDay, p_chain_vehicle_id: routeVehicle, p_all_day_date: allDay ? taskDate : null,
       });
-      if (sErr) console.error(`[calendar-task] task ${taskId}: sent record not written (${sErr.message}); the night sweep re-sends if needed`);
+      if (sErr) console.error(`[calendar-task] task ${taskId}: sent record not written (${sErr.message}); the 5-minute look re-sends if needed`);
     }
+    // 2026-12-22: a follow of a task with no visit changes nothing of ours. Writing the row again put back the date, time and title read
+    // seconds before over what a person had just saved, and asked the night's re-pack once more, for ever on some nights.
+    if (follow && linkedVisit === null) return json({ ok: true, op, task_id: taskId, jobber_task: gid, followed: true, verified: true });
 
     // ========================================================================================
     // 6. Jobber has confirmed. ONLY NOW is our copy written.

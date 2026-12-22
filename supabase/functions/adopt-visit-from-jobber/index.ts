@@ -131,14 +131,14 @@ Deno.serve(async (req) => {
 
     // ---- read Jobber LIVE (not the reconciler's snapshot — the user may be acting minutes later) ----
     const token = await getJobberToken(db);
-    const d = await jobberGql(token, `{ visit(id:"${link.source_id}"){ startAt endAt } }`);
+    const d = await jobberGql(token, `{ visit(id:"${link.source_id}"){ startAt endAt allDay } }`);
     const jStart: string | null = d?.visit?.startAt ?? null;
     if (!jStart) return json({ error: "Jobber returned no schedule for this visit" }, 502);
 
     // ---- Jobber schedule -> the row we adopt. Mirrors adoptTarget() in sync-jobber-visit-drift and
-    //      the live BEFORE trigger: ET midnight means ALL-DAY (untimed), else keep the clock time. ----
+    //      the live BEFORE trigger: all-day in Jobber = untimed, else keep the clock time (2026-12-22: a visit AT 12:00 AM has one). ----
     const e = etParts(new Date(jStart));
-    const target = e.time === "00:00:00"
+    const target = d?.visit?.allDay
       ? { visit_date: e.date, start_at: null as string | null, end_at: null as string | null }
       : { visit_date: e.date, start_at: jStart, end_at: (d?.visit?.endAt ?? null) as string | null };
 
@@ -149,6 +149,7 @@ Deno.serve(async (req) => {
       p_visit_id: visitId, p_date: target.visit_date, p_start: target.start_at, p_end: target.end_at, p_all_day: target.start_at === null,
     });
     if (stale === true) {
+      await db.rpc("fn_request_jobber_push", { p_visit_id: visitId, p_op: "upsert", p_changed: ["schedule"] });   // 2026-12-22: now it is true
       return json({ ok: false, error: "Jobber is still showing a time the Calendar sent earlier. The Calendar's time is being sent again, nothing to take from Jobber." }, 409);
     }
 

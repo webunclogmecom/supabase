@@ -267,7 +267,7 @@ async function lwwVerdict(c: Cand, jv: JV, _jDate: string, jobberAllDay: boolean
 
 function adoptTarget(jv: JV): { visit_date: string; start_at: string | null; end_at: string | null } {
   const e = etParts(new Date(jv.startAt))
-  if (e.time === '00:00:00') return { visit_date: e.date, start_at: null, end_at: null }
+  if (jv.allDay) return { visit_date: e.date, start_at: null, end_at: null }   // 2026-12-22: Jobber says it; a visit AT 12:00 AM has a time
   return { visit_date: e.date, start_at: jv.startAt, end_at: jv.endAt }
 }
 
@@ -507,6 +507,8 @@ async function runSync(reconcile: boolean): Promise<Record<string, unknown>> {
         if (!f || !f.settled) { nightSkipped++; continue }                                             // its night is not settled
         const j1 = await jobberSchedByGid(token, c.jobber_gid)
         if (sameSched(j1, { start: f.expected_start, end: f.expected_end, allDay: !!f.expected_all_day })) continue   // G2
+        // 2026-12-22: at its route place with another LENGTH. Nobody moved it, and that start is our place, not a time to take.
+        if (f.chained && f.expected_start && j1?.startAt && !j1.allDay && minuteOf(j1.startAt) === minuteOf(f.expected_start)) continue
         if (f.sent_start && sameSched(j1, { start: f.sent_start, end: f.sent_end, allDay: !!f.sent_all_day })) {       // G3
           if (reconcile) { await sendSchedule(c.id); ourLateResent++ }                                 // our own late write
           continue

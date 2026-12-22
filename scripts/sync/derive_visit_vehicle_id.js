@@ -200,6 +200,7 @@ function haversineM(lat1, lng1, lat2, lng2) {
     CROSS JOIN gps
     WHERE v.vehicle_id IS NULL
       AND v.start_at IS NOT NULL
+      AND v.visit_status = 'completed'   -- 2026-12-22: a stop still to do keeps "No truck yet" until a person gives it one (it re-timed its night's route)
       AND COALESCE(v.completed_at, v.start_at + interval '1 hour') + interval '30 minutes' <= gps.through
       AND COALESCE(p_direct.latitude,  p_fallback.latitude)  IS NOT NULL
       AND COALESCE(p_direct.longitude, p_fallback.longitude) IS NOT NULL

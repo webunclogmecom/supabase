@@ -162,3 +162,17 @@ test('the sent record cannot be written for a route visit: the push fails', asyn
   assert.equal(r.status, 500)
   assert.deepEqual(s.settlements, ['failed'])
 })
+
+test('2026-12-22: sent at its own time, but in the route again by the time it lands: it stays pending', async (t) => {
+  const s = fixture(t, { times: NIGHT, slots: [null, PLACE] })
+  const r = await s.push()
+  assert.equal(r.status, 200)
+  assert.equal(s.schedules[0].startAt.time, '21:00:00')
+  assert.deepEqual(s.settlements, ['pending'])
+})
+
+test('2026-12-22: a night visit in no route, before and after, is confirmed', async (t) => {
+  const s = fixture(t, { times: NIGHT, slots: [null] })
+  await s.push()
+  assert.deepEqual(s.settlements, ['confirmed'])
+})
