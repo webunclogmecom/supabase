@@ -55,10 +55,11 @@ const MENU = [
   // Finances, under Metrics, opened by the Client App setting.
   ['invoices', 'Invoices', 'Finances', '/finances/invoices'], ['quotes', 'Quotes', 'Finances', '/finances/quotes'], ['payments', 'Payments', 'Finances', '/finances/payments'],
   ['people', 'People', 'Team', '/hr'], ['access', 'Access', 'Team', '/hr/access'],
+  ['questions', 'Questions', 'Team', '/questions'], // what people asked in Ask: admins only (Fred, 2026-12-23: "M1 and M3")
 ]
 const FINANCES = ['invoices', 'quotes', 'payments']
 const OFFICE_MENU = ['home', 'calendar', 'clients', 'map', 'reviews', 'site-files', 'manifests', 'monthly-report', 'gdo-lookup', 'pumped-water', 'pumped-grease', ...FINANCES, 'people']
-const ADMIN_MENU = [...OFFICE_MENU, 'access']
+const ADMIN_MENU = [...OFFICE_MENU, 'access', 'questions']
 const TOP = ['hr', 'admin_review', 'client_app', 'visit_calendar', 'derm_tracker', 'stamp_studio', 'picture_planner']
 const SUBS = { hr_pay: 'hr', hr_bonus: 'hr', pp_approve: 'picture_planner', pp_forms: 'picture_planner' }
 function reply(id, group, levels, modes = {}) {
