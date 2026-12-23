@@ -209,6 +209,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - A plan or billing change strips Prod's add-ons: check `ci_medium`, the sign-in timeouts and `max_connections` after it. A direct database connection needs `sslmode=require`.
 - Pay and bonuses change only through `hr` functions (`hr.set_person_bonus`, `hr.set_visit_bonus`, `hr.set_shift_bonus`). Amounts are per person, an approved bonus is never re-priced by itself, and only people with the `hr_pay` switch see rates and pay.
 - Price a day with `hr.fn_rate_on`, a pending bonus with `hr.fn_visit_rate_on` / `hr.fn_shift_rate_on`, never from `hr.pay_rates` (replaced amounts stay in it). Approved bonuses = `hr.bonus_events` net of its reversals: a changed bonus has more than one grant.
+- The day (so the pay week and the price) of a visit bonus = `hr.fn_visit_work_day(person, visit)`, the day that person's shift began, never `visits.visit_date`, the night of the arrival or a PRE form.
 - Hours worked for pay = `hr.fn_hours_worked(person, from, to)`. A shift = `public.v_inspection_shifts`, never grouped by `inspections.shift_date`: a night shift has two dates.
 - Access is set with `hr.set_access`. An action checks `hr.fn_check_app(app, level, what)`, a read `hr.fn_require_app(app, level)`, an edge function `_shared/access-check.ts`.
 - Change `public.employees` through `hr.update_employee`, not by hand: `email` and `access_level` decide who gets in, and INACTIVE turns the sign-in off.
