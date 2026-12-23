@@ -33,7 +33,7 @@ BEGIN
    WHERE e.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM public.visit_team t WHERE t.visit_id = v_sorted AND t.employee_id = e.id) LIMIT 1;
   r := r || jsonb_build_object('t','0 fixtures found','ok', v_sorted IS NOT NULL AND v_unsorted IS NOT NULL AND v_old IS NOT NULL AND v_other IS NOT NULL,
         'sorted', v_sorted, 'crew', v_e, 'unsorted', v_unsorted, 'approved_unsorted', v_old);
-  v_normal := coalesce((SELECT x.amount FROM hr.fn_rate_on(v_e, 'per_visit_bonus', (SELECT visit_date FROM public.visits WHERE id = v_sorted)) x), 0);
+  v_normal := coalesce((SELECT x.amount FROM hr.fn_rate_on(v_e, 'per_visit_bonus', hr.fn_visit_work_day(v_e, v_sorted)) x), 0);
 
   -- 1. office without "Pay rates and bonus settings" cannot set an amount
   PERFORM set_config('request.jwt.claims', c_office, true);

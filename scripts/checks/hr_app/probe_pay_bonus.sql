@@ -36,7 +36,7 @@ BEGIN
   ON CONFLICT (visit_id) DO UPDATE SET review_status = excluded.review_status, bonus_status = excluded.bonus_status, bonus_decided_at = excluded.bonus_decided_at;
   PERFORM set_config('role', 'none', true);
   SELECT count(*), max(amount) INTO n, v_num FROM hr.bonus_events WHERE visit_id = v_visit AND rule = 'approved' AND filled_by = 'trigger' AND decided_by_email = em_office AND employee_id = v_crew;
-  r := r || jsonb_build_object('t','1 approval grants once via trigger','ok', n = 1 AND v_num = coalesce((SELECT x.amount FROM hr.fn_rate_on(v_crew, 'per_visit_bonus', (SELECT visit_date FROM public.visits WHERE id = v_visit)) x), 0), 'n', n, 'amount', v_num, 'visit', v_visit);
+  r := r || jsonb_build_object('t','1 approval grants once via trigger','ok', n = 1 AND v_num = coalesce((SELECT x.amount FROM hr.fn_rate_on(v_crew, 'per_visit_bonus', hr.fn_visit_work_day(v_crew, v_visit)) x), 0), 'n', n, 'amount', v_num, 'visit', v_visit);
 
   -- 2 same save again -> nothing new
   PERFORM set_config('role', 'authenticated', true);
@@ -67,7 +67,7 @@ BEGIN
   UPDATE public.visit_reviews SET bonus_status = 'approved', bonus_decided_at = now() WHERE visit_id = v_visit;
   PERFORM set_config('role', 'none', true);
   SELECT count(*), sum(amount) INTO n, v_num FROM hr.bonus_events WHERE visit_id = v_visit;
-  r := r || jsonb_build_object('t','5 approve again grants the crew now','ok', n = 4 AND v_num = coalesce((SELECT x.amount FROM hr.fn_rate_on(v_crew, 'per_visit_bonus', (SELECT visit_date FROM public.visits WHERE id = v_visit)) x), 0) + coalesce((SELECT x.amount FROM hr.fn_rate_on(v_other, 'per_visit_bonus', (SELECT visit_date FROM public.visits WHERE id = v_visit)) x), 0), 'n', n, 'net', v_num);
+  r := r || jsonb_build_object('t','5 approve again grants the crew now','ok', n = 4 AND v_num = coalesce((SELECT x.amount FROM hr.fn_rate_on(v_crew, 'per_visit_bonus', hr.fn_visit_work_day(v_crew, v_visit)) x), 0) + coalesce((SELECT x.amount FROM hr.fn_rate_on(v_other, 'per_visit_bonus', hr.fn_visit_work_day(v_other, v_visit)) x), 0), 'n', n, 'net', v_num);
 
   -- 6 the visit is soft-deleted -> the sweep reverses both
   PERFORM set_config('app.suppress_jobber_push', 'on', true);
