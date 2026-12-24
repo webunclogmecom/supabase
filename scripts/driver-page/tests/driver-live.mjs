@@ -28,7 +28,7 @@ const [ver] = await sql(`select content from public.property_pages where propert
 const FACTS = (ver && ver.content && ver.content.facts) || {}
 const HOURS = (ver && ver.content && ver.content.hours) || {}
 const PINS = (ver && ver.content && ver.content.site_map && ver.content.site_map.pins) || {}
-const [prop] = await sql(`select address from public.properties where id = ${Number(propArg)}`)
+const [prop] = await sql(`select p.address, c.client_code from public.properties p join public.clients c on c.id = p.client_id where p.id = ${Number(propArg)}`)
 const WANT_HOURS = { overnight: Object.values(HOURS).some((h) => h && h.close < h.open), anyTime: Object.values(HOURS).some((h) => h && h.open === '00:00' && h.close === '00:00'), noAccess: Object.keys(HOURS).length < 7 }
 const HOST = 'https://planner.unclogme.app'
 const results = []
@@ -82,8 +82,12 @@ for (const [name, w, h, dpr] of [['phone360', 360, 740, 2], ['phone390', 390, 84
   await p.screenshot({ path: `${out}/${name}_top.png` })
   await p.screenshot({ path: `${out}/${name}_full.png`, fullPage: true })
   if (name === 'phone390') {
-    ok('shows the client and the checked chip', /112-YA/.test(m.text) && /Checked by/.test(m.text), m.text.slice(0, 120).replace(/\n/g, ' | '))
+    ok('shows the client and the checked chip', m.text.includes(prop.client_code) && /Checked by/.test(m.text), m.text.slice(0, 120).replace(/\n/g, ' | '))
     ok('shows the gate code and lock box code of the approved version', [FACTS.gate_code, FACTS.lock_box_code].filter(Boolean).length > 0 && [FACTS.gate_code, FACTS.lock_box_code].filter(Boolean).every((c) => m.text.includes(String(c))), JSON.stringify([FACTS.gate_code ? 'gate' : null, FACTS.lock_box_code ? 'lock box' : null]))
+    // the box shows only today; the other days are behind "See every day"
+    const every = p.getByRole('button', { name: 'See every day' })
+    if (await every.count()) await every.click()
+    m.text = await p.evaluate(() => document.body.innerText)
     ok('hours as the approved version has them (overnight / any time / no access)', Object.keys(HOURS).length > 0 && (!WANT_HOURS.overnight || /overnight/i.test(m.text)) && (!WANT_HOURS.anyTime || /Any time/i.test(m.text)) && (!WANT_HOURS.noAccess || /No access/i.test(m.text)), JSON.stringify(WANT_HOURS))
     // ONE Directions link since the Site file (2026-09-28): the truck spot, else the grease trap, else the property's address
     const pin = [PINS.truck, PINS.gt].find((x) => x && x.lat != null)
