@@ -99,7 +99,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - The line-item sync skips archived jobs on purpose (Fred: "leave it"): do not extend it.
 - Recurring visits come from a live `Service Agreement` job with `frequency_days` and a line other than code 08, not from `clients.status`. Set that one only through `client.update_client_status`: `status_source = 'manual'` stops the sync from reactivating. `jobs.job_status` copies Jobber.
 - Read Jobber invoices only at API version 2026-09-09 (at 2026-04-16 a voided one reads as unpaid), the same in `webhook-jobber` and `sync-jobber-invoice-drift`.
-- A Jobber note belongs to the JOB (JobNote) or the client (ClientNote), not to the visit: every visit of the job returns it. Match a photo to a visit only within that note's job.
+- A Jobber note belongs to the JOB (JobNote) or the client (ClientNote), not to the visit: every visit of the job returns it. Match a photo to a visit only within that note's job, and never widen the 2-day window: a late post is `public.note_photo_late_until`'s rule.
 - `jobs.notes` (a job's Instructions) is filled only by our own saves: no sync brings Jobber's edits in. `site-file-link-to-jobber` puts each live Site file link into every open job of its location (10 minutes; hourly a full read of Jobber).
 
 ### [Visits and the Calendar](../../UnclogMe/Supabase/docs/rules/visits-calendar.md)

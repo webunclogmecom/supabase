@@ -135,7 +135,7 @@ async function getReadToken(force) {
   // sync_log.details, so a permanent failure was byte-identical to a quiet day. Measured
   // before the fix: 6 field videos, 915 MB, 5 clients, silently dropped over 8 days.
   let oversizedSkipped = 0, noUrlSkipped = 0, oversizedBytes = 0;
-  let lateAdded = 0;
+  let lateFound = 0;
 
   for (const t of target) {
     // our jobber-sourced photos for THIS visit: att_gid + the Jobber note it came
@@ -282,7 +282,7 @@ async function getReadToken(force) {
       const a = curAtt.get(g), n = Date.parse(a.noteCreatedAt);
       return /^(image|video)\//i.test(a.contentType || '') && n > visitMs + NOTE_WINDOW_DAYS * 86400000 && n <= lateUntilMs; // NaN fails closed
     }));
-    if (lateSet.size) { toAdd = [...lateSet]; lateAdded += lateSet.size; console.log(`    late note: ${lateSet.size} file(s) posted after the window`); }
+    if (lateSet.size) { toAdd = [...lateSet]; lateFound += lateSet.size; console.log(`    late note: ${lateSet.size} file(s) posted after the window`); }
     if (skippedByWindow > 0) windowSkipped += skippedByWindow - lateSet.size;
     // NOTE-ANCHORED remove: only a JOB-note photo whose own note is STILL on the visit
     // (positive confirmation it exists) but no longer holds this attachment. Legacy
@@ -394,11 +394,11 @@ async function getReadToken(force) {
     }
     await sleep(80);
   }
-  console.log(`\n=== ${EXECUTE ? 'DONE' : 'DRY-RUN'} === visits changed: ${changedVisits} | photos added: ${added} | removed: ${removed} | from late notes: ${lateAdded} | skipped by note-window: ${windowSkipped} | oversized: ${oversizedSkipped}${oversizedSkipped ? ` (${Math.round(oversizedBytes / 1048576)} MB)` : ''} | no url: ${noUrlSkipped} | errors: ${errors}`);
+  console.log(`\n=== ${EXECUTE ? 'DONE' : 'DRY-RUN'} === visits changed: ${changedVisits} | photos added: ${added} | removed: ${removed} | from late notes: ${lateFound} | skipped by note-window: ${windowSkipped} | oversized: ${oversizedSkipped}${oversizedSkipped ? ` (${Math.round(oversizedBytes / 1048576)} MB)` : ''} | no url: ${noUrlSkipped} | errors: ${errors}`);
   if (EXECUTE) {
     const nowIso = new Date().toISOString();
     // a failed log write is said out loud now (it used to vanish in .catch(() => {})); it never fails the run
-    await api('POST', 'sync_log', { sync_source: 'jobber_note_photo_sync', started_at: nowIso, finished_at: nowIso, rows_updated: added + removed, rows_errored: errors, status: errors ? 'partial' : 'success', details: { added, lateAdded, removed, changedVisits, days: DAYS, oversizedSkipped, noUrlSkipped, oversizedBytes } }, 'return=minimal')
+    await api('POST', 'sync_log', { sync_source: 'jobber_note_photo_sync', started_at: nowIso, finished_at: nowIso, rows_updated: added + removed, rows_errored: errors, status: errors ? 'partial' : 'success', details: { added, lateFound, removed, changedVisits, days: DAYS, oversizedSkipped, noUrlSkipped, oversizedBytes } }, 'return=minimal')
       .catch(e => console.log(`sync_log write ERR: ${e.message.slice(0, 120)}`));
   }
 })().catch(e => { console.error('FATAL', e.message); process.exit(1); });
