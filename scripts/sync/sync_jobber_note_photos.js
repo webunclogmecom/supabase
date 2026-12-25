@@ -25,7 +25,8 @@
 // the GitHub workflow .github/workflows/jobber-note-photo-sync.yml stays as a manual button.
 //   node scripts/sync/sync_jobber_note_photos.js [--days=45|auto] [--visit=ID]   # DRY-RUN
 //   node scripts/sync/sync_jobber_note_photos.js --execute [--days=45|auto]      # writes
-// --days=auto: 14 when the run starts in the 05 UTC hour (the daily full sweep), else 3.
+// --days=auto: 14 when the run starts in the 05 UTC hour (the daily full sweep), else 3. Visits still waiting for a late
+// picture (public.note_photo_late_until) are always looked at too, up to 14 days.
 //
 // 🛑 DATABASE ACCESS: the normal API with the server key (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY), header
 // x-app-source: note-photo-sync. Until 2026-11-24 it used the Supabase admin API with the account-wide token, whose
@@ -134,6 +135,7 @@ async function getReadToken(force) {
   // sync_log.details, so a permanent failure was byte-identical to a quiet day. Measured
   // before the fix: 6 field videos, 915 MB, 5 clients, silently dropped over 8 days.
   let oversizedSkipped = 0, noUrlSkipped = 0, oversizedBytes = 0;
+  let lateAdded = 0;
 
   for (const t of target) {
     // our jobber-sourced photos for THIS visit: att_gid + the Jobber note it came
@@ -271,7 +273,17 @@ async function getReadToken(force) {
         });
       }
     }
-    if (skippedByWindow > 0) windowSkipped += skippedByWindow;
+    // LATE NOTES (2026-12-25, Trello #294). 090-OAK: the crew's upload failed on the night, they posted 13 pictures 7 days later,
+    // and the window above left them on no visit without a word. A visit with no pictures in time takes those of a later note of
+    // its job. WHICH visit and UNTIL WHEN is one rule in the database, public.note_photo_late_until (NULL = none): at most 14
+    // days, never into the window of the job's next visit. Pictures and videos only: a PDF the office adds later is not the crew's.
+    const lateUntilMs = Date.parse(vis.late_until);
+    const lateSet = new Set(toAdd.length ? [] : jobNoteCandidates.filter(g => {
+      const a = curAtt.get(g), n = Date.parse(a.noteCreatedAt);
+      return /^(image|video)\//i.test(a.contentType || '') && n > visitMs + NOTE_WINDOW_DAYS * 86400000 && n <= lateUntilMs; // NaN fails closed
+    }));
+    if (lateSet.size) { toAdd = [...lateSet]; lateAdded += lateSet.size; console.log(`    late note: ${lateSet.size} file(s) posted after the window`); }
+    if (skippedByWindow > 0) windowSkipped += skippedByWindow - lateSet.size;
     // NOTE-ANCHORED remove: only a JOB-note photo whose own note is STILL on the visit
     // (positive confirmation it exists) but no longer holds this attachment. Legacy
     // note-less photos, client-note photos, and photos on a truncated/absent note are
@@ -301,6 +313,8 @@ async function getReadToken(force) {
           noteId = ins[0].id;
           await api('POST', 'entity_source_links?on_conflict=entity_type,source_system,source_id', { entity_type: 'note', entity_id: noteId, source_system: 'jobber', source_id: att.noteGid }, 'resolution=ignore-duplicates,return=minimal');
         }
+        // a late note imported earlier by the daily job (jobber_notes_photos.js) sits on no visit: give it this one
+        if (lateSet.has(g)) await api('PATCH', `notes?id=eq.${Number(noteId)}&visit_id=is.null`, { visit_id: t.visit_id }, 'return=minimal');
         // reuse an existing photo for this attachment gid ONLY if the photo row still
         // exists — there are ~4k stale photo esls (source_system='jobber') pointing at
         // photos a historical cleanup deleted (esl has no cascade). The JOIN filters
@@ -380,11 +394,11 @@ async function getReadToken(force) {
     }
     await sleep(80);
   }
-  console.log(`\n=== ${EXECUTE ? 'DONE' : 'DRY-RUN'} === visits changed: ${changedVisits} | photos added: ${added} | removed: ${removed} | skipped by note-window: ${windowSkipped} | oversized: ${oversizedSkipped}${oversizedSkipped ? ` (${Math.round(oversizedBytes / 1048576)} MB)` : ''} | no url: ${noUrlSkipped} | errors: ${errors}`);
+  console.log(`\n=== ${EXECUTE ? 'DONE' : 'DRY-RUN'} === visits changed: ${changedVisits} | photos added: ${added} | removed: ${removed} | from late notes: ${lateAdded} | skipped by note-window: ${windowSkipped} | oversized: ${oversizedSkipped}${oversizedSkipped ? ` (${Math.round(oversizedBytes / 1048576)} MB)` : ''} | no url: ${noUrlSkipped} | errors: ${errors}`);
   if (EXECUTE) {
     const nowIso = new Date().toISOString();
     // a failed log write is said out loud now (it used to vanish in .catch(() => {})); it never fails the run
-    await api('POST', 'sync_log', { sync_source: 'jobber_note_photo_sync', started_at: nowIso, finished_at: nowIso, rows_updated: added + removed, rows_errored: errors, status: errors ? 'partial' : 'success', details: { added, removed, changedVisits, days: DAYS, oversizedSkipped, noUrlSkipped, oversizedBytes } }, 'return=minimal')
+    await api('POST', 'sync_log', { sync_source: 'jobber_note_photo_sync', started_at: nowIso, finished_at: nowIso, rows_updated: added + removed, rows_errored: errors, status: errors ? 'partial' : 'success', details: { added, lateAdded, removed, changedVisits, days: DAYS, oversizedSkipped, noUrlSkipped, oversizedBytes } }, 'return=minimal')
       .catch(e => console.log(`sync_log write ERR: ${e.message.slice(0, 120)}`));
   }
 })().catch(e => { console.error('FATAL', e.message); process.exit(1); });
