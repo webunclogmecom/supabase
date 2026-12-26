@@ -37,7 +37,7 @@
 // run with SUPABASE_SERVICE_ROLE_KEY set to a secret key (sb_secret_...).
 // ============================================================================
 const https = require('https');
-const { lateNoteOwner, takenInFile, takenInName, dayInWords } = require('../lib/late_note_owner');
+const { lateNoteOwner, takenFarFrom, takenInFile, takenInName, dayInWords } = require('../lib/late_note_owner');
 require('dotenv').config({ path: require('path').resolve(__dirname, '../../.env') });
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SVC = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -224,7 +224,8 @@ async function getReadToken(force) {
     // 🛑 THE DATE THE PICTURES WERE TAKEN DECIDES (2026-12-26, Trello #294, Fred: "the issue is knowing how pictures that late can
     // know which visit they belong to"). Asked for every note that could come to this visit, in time or late, with the same visits
     // of the job each time, so every visit gets the same answer. 009-CN: pictures of Dec 3 posted Dec 14 went to the Dec 13 visit.
-    // Only a note whose date does not say (none, or a tie) still goes by its posting time, the tie-break below.
+    // Only a note whose date does not say (none, or a tie) still goes by its posting time, the tie-break below, and never to a
+    // visit more than 3 days from every date it has.
     const owners = new Map();
     try {
       const asked = jobNoteCandidates.filter(g => inWindow.includes(g) || Date.parse(curAtt.get(g).noteCreatedAt) <= Date.parse(vis.late_until));
@@ -235,7 +236,7 @@ async function getReadToken(force) {
         const visits = [...new Map([...vis.sibs, ...(vis.waiting || []), { id: t.visit_id, visit_date: t.visit_date, completed_at: t.completed_at }].map(v => [v.id, v])).values()];
         const d = datesOfNote.get(noteGid), owner = lateNoteOwner({ visits, postedAt, ...d });
         owners.set(noteGid, owner);
-        if (!inWindow.some(g => curAtt.get(g).noteGid === noteGid) || (owner && owner !== t.visit_id)) dateLog.push({ note: noteGid, looked_at_by: t.visit_id, visit: owner, taken: d.taken, saidOn: d.saidOn });
+        if (!inWindow.some(g => curAtt.get(g).noteGid === noteGid) || (owner !== t.visit_id && d.taken.some(Boolean))) dateLog.push({ note: noteGid, looked_at_by: t.visit_id, visit: owner, taken: d.taken, saidOn: d.saidOn });
       }
     } catch (e) { errors++; console.log(`  v${t.visit_id} date taken ERR: ${e.message.slice(0, 70)}`); continue; } // undecided: the next run asks again
 
@@ -265,7 +266,10 @@ async function getReadToken(force) {
     // completed_at differs in 11 of 11 (249-LOU 2026-08-14: 18:10 vs 07:07, eleven hours).
     // A visit with no completed_at falls back to noon(visit_date); mixing anchors is fine,
     // the comparison only needs a total order, and each side uses its best available time.
-    let toAdd = inWindow.filter(g => (owners.get(curAtt.get(g).noteGid) || t.visit_id) === t.visit_id);
+    let toAdd = inWindow.filter(g => {
+      const { noteGid, noteCreatedAt: postedAt } = curAtt.get(g), owner = owners.get(noteGid);
+      return owner ? owner === t.visit_id : !takenFarFrom({ visit_date: t.visit_date, postedAt, ...datesOfNote.get(noteGid) });
+    });
     if (toAdd.length) {
       const sibs = vis.sibs;
       if (sibs.length) {

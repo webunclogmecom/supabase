@@ -77,4 +77,10 @@ function lateNoteOwner({ visits, taken, saidOn, postedAt }) {
   const same = saidOn ? visits.filter(v => String(v.visit_date).slice(0, 10) === saidOn) : [];
   return same.length === 1 ? same[0].id : null;
 }
-module.exports = { lateNoteOwner, takenInFile, takenInName, dayInWords, easternMs, easternWall };
+// Not certain whose they are, but certainly not this visit's: every date we have is more than 3 days from it.
+function takenFarFrom({ visit_date, taken, saidOn, postedAt }) {
+  const noon = easternMs(`${String(visit_date).slice(0, 10)}T12:00`);
+  const t = [...(taken || []), saidOn && `${saidOn}T12:00`].map(easternMs).filter(ms => ms <= Date.parse(postedAt) + H);
+  return t.length > 0 && t.every(ms => Math.abs(ms - noon) > 72 * H);
+}
+module.exports = { lateNoteOwner, takenFarFrom, takenInFile, takenInName, dayInWords, easternMs, easternWall };

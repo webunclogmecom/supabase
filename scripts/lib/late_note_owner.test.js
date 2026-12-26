@@ -1,6 +1,6 @@
 // node scripts/lib/late_note_owner.test.js   Which visit a late note's pictures belong to (Trello #294). Real cases, no network.
 const assert = require('assert');
-const { lateNoteOwner, takenInFile, takenInName, dayInWords, easternMs } = require('./late_note_owner');
+const { lateNoteOwner, takenFarFrom, takenInFile, takenInName, dayInWords, easternMs } = require('./late_note_owner');
 const v = (id, visit_date, completed_at) => ({ id, visit_date, completed_at });
 const own = (visits, taken, postedAt, text) => lateNoteOwner({ visits, taken, postedAt, saidOn: dayInWords(text, postedAt) });
 
@@ -23,6 +23,13 @@ assert.equal(own(oak, ['2026-12-17T06:17'], '2026-12-23T14:51:36Z', 'done Decemb
 assert.equal(own(oak, [null], '2026-12-23T14:51:36Z', 'Job complete'), null);
 assert.equal(own(oak, ['2026-12-25T06:17'], '2026-12-23T14:51:36Z', ''), null);
 assert.equal(own([], ['2026-12-17T06:17'], '2026-12-23T14:51:36Z', ''), null);
+
+// never on a visit more than 3 days from every date we have; 052-PV, closed 2 days after its date, stays
+const far = (visit_date, taken, saidOn = null) => takenFarFrom({ visit_date, taken, saidOn, postedAt: '2026-12-26T06:30:00Z' });
+assert.equal(far('2026-12-25', ['2026-12-17T02:30'], '2026-12-20'), true);
+assert.equal(far('2026-12-16', ['2026-12-18T03:51', null]), false);
+assert.equal(far('2026-12-25', [null]), false);
+assert.equal(far('2026-12-25', [], '2026-12-20'), true);
 
 assert.equal(dayInWords('Friday Aug 21  service ', '2026-08-24T17:56:00Z'), '2026-08-21');
 assert.equal(dayInWords('Grecia job on dec 11', '2026-12-17T16:02:53Z'), '2026-12-11');
