@@ -25,7 +25,8 @@
 //     entity_source_links  — cross-system ID tracking (idempotency)
 //
 //   Classification:
-//     For each Jobber note, find the closest visit (±1 day on same client).
+//     A JOB note is saved on no visit: sync_jobber_note_photos.js places its pictures (2026-12-26).
+//     For each CLIENT note, find the closest visit (±2 days on same client).
 //     - Match → VISIT-SCOPED. Note + photos attach to that visit.
 //     - No match → NON-VISIT. Note on client; photos attach to the note itself
 //       (entity_type='note', role='attachment') to preserve context. Future
@@ -634,7 +635,11 @@ async function processNote(context, note, stats) {
     stats.skipped_already_migrated++;
     return;
   }
-  const classification = await classifyNote(context.ourClientId, note.createdAt);
+  // A JOB note's pictures go to a visit only through the hourly job (scripts/sync/sync_jobber_note_photos.js), which knows the job
+  // and the date they were taken. By client and posting date this import put 288-PER's Dec 20 pictures on another job's Dec 21
+  // visit (Trello #294, 2026-12-26). Here they are saved with the note, on no visit, until that job places them.
+  const isJobNote = Buffer.from(note.id, 'base64').toString().includes('/JobNote/');
+  const classification = isJobNote ? { kind: 'non_visit', visit_id: null, property_id: null } : await classifyNote(context.ourClientId, note.createdAt);
   stats[classification.kind]++;
 
   const uploads = [];

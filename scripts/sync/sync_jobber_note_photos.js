@@ -26,8 +26,8 @@
 //   node scripts/sync/sync_jobber_note_photos.js [--days=45|auto] [--visit=ID]   # DRY-RUN
 //   node scripts/sync/sync_jobber_note_photos.js --execute [--days=45|auto]      # writes
 // --days=auto: 14 when the run starts in the 05 UTC hour (the daily full sweep), else 3. Visits still waiting for a late
-// picture (public.note_photo_late_until) are always looked at too, up to 14 days. WHICH visit gets a late picture is decided by
-// the date it was TAKEN (scripts/lib/late_note_owner.js), never by the date it was posted.
+// picture (public.note_photo_late_until) are always looked at too, up to 14 days. WHICH visit gets a picture is decided by the
+// date it was TAKEN (scripts/lib/late_note_owner.js); only pictures with no date still go by the date they were posted.
 //
 // 🛑 DATABASE ACCESS: the normal API with the server key (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY), header
 // x-app-source: note-photo-sync. Until 2026-11-24 it used the Supabase admin API with the account-wide token, whose
@@ -106,7 +106,7 @@ async function gql(query, variables, retries = 5) {
   if (rem != null && rem < 6000) await sleep(Math.ceil((6000 - rem) / 500) * 1000);
   return j.data;
 }
-async function downloadFromUrl(url) { const u = new URL(url); const r = await http({ hostname: u.hostname, path: u.pathname + u.search, method: 'GET' }); if (r.status >= 300) throw new Error(`Download ${r.status}`); return { body: r.body, contentType: r.headers['content-type'] }; }
+async function downloadFromUrl(url, headers = {}) { const u = new URL(url); const r = await http({ hostname: u.hostname, path: u.pathname + u.search, method: 'GET', headers }); if (r.status >= 300) throw new Error(`Download ${r.status}`); return { body: r.body, contentType: r.headers['content-type'] }; }
 async function storageUpload(path, buf, ct) { const host = SUPABASE_URL.replace('https://', ''); const enc = encodeURIComponent(STORAGE_BUCKET) + '/' + path.split('/').map(encodeURIComponent).join('/'); const r = await http({ hostname: host, path: '/storage/v1/object/' + enc, method: 'POST', headers: { Authorization: 'Bearer ' + SVC, apikey: SVC, 'Content-Type': ct || 'application/octet-stream', 'Content-Length': buf.length, 'x-upsert': 'true' } }, buf); if (r.status >= 300) throw new Error(`Storage up ${r.status}: ${r.body.toString().slice(0, 150)}`); }
 async function storageDelete(path) { const host = SUPABASE_URL.replace('https://', ''); const enc = encodeURIComponent(STORAGE_BUCKET) + '/' + path.split('/').map(encodeURIComponent).join('/'); const r = await http({ hostname: host, path: '/storage/v1/object/' + enc, method: 'DELETE', headers: { Authorization: 'Bearer ' + SVC, apikey: SVC } }, null); if (r.status >= 300 && r.status !== 404) throw new Error(`Storage del ${r.status}`); }
 const extOf = (ct, name) => { const m = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/webp': 'webp', 'application/pdf': 'pdf' }; if (ct && m[ct.toLowerCase().split(';')[0]]) return m[ct.toLowerCase().split(';')[0]]; if (name && name.includes('.')) return name.split('.').pop().toLowerCase().slice(0, 5); return 'bin'; };
@@ -138,8 +138,11 @@ async function getReadToken(force) {
   // before the fix: 6 field videos, 915 MB, 5 clients, silently dropped over 8 days.
   let oversizedSkipped = 0, noUrlSkipped = 0, oversizedBytes = 0;
   let lateFound = 0;
-  const lateLog = [];           // which note went to which visit, and the date that decided it (kept in sync_log.details)
+  const dateLog = [];            // late notes, and notes that belong to another visit: the date that decided it (sync_log.details)
   const datesOfNote = new Map(); // note gid -> { taken, saidOn }: two visits of a job ask about the same note
+  // the first 256 KB of the ORIGINAL are enough (602 of 602 files); a file Jobber refuses for good (4xx) has no date, it blocks nothing
+  const dateTaken = async (a) => (/^image/i.test(a.contentType) && takenInFile((await downloadFromUrl(a.downloadUrl || a.url, { Range: 'bytes=0-262143' })
+    .catch(e => { if (/^Download 4/.test(e.message)) return { body: Buffer.alloc(0) }; throw e; })).body)) || takenInName(a.fileName);
 
   for (const t of target) {
     // our jobber-sourced photos for THIS visit: att_gid + the Jobber note it came
@@ -218,6 +221,24 @@ async function getReadToken(force) {
     const inWindow = jobNoteCandidates.filter(g => withinWindow(curAtt.get(g).noteCreatedAt));
     const skippedByWindow = jobNoteCandidates.length - inWindow.length;
 
+    // 🛑 THE DATE THE PICTURES WERE TAKEN DECIDES (2026-12-26, Trello #294, Fred: "the issue is knowing how pictures that late can
+    // know which visit they belong to"). Asked for every note that could come to this visit, in time or late, with the same visits
+    // of the job each time, so every visit gets the same answer. 009-CN: pictures of Dec 3 posted Dec 14 went to the Dec 13 visit.
+    // Only a note whose date does not say (none, or a tie) still goes by its posting time, the tie-break below.
+    const owners = new Map();
+    try {
+      const asked = jobNoteCandidates.filter(g => inWindow.includes(g) || Date.parse(curAtt.get(g).noteCreatedAt) <= Date.parse(vis.late_until));
+      for (const noteGid of new Set(asked.map(g => curAtt.get(g).noteGid))) {
+        const files = [...curAtt.values()].filter(a => a.noteGid === noteGid), postedAt = files[0].noteCreatedAt;
+        if (Date.parse(postedAt) < visitMs - NOTE_WINDOW_DAYS * 86400000) continue; // posted before this visit
+        if (!datesOfNote.has(noteGid)) datesOfNote.set(noteGid, { taken: await Promise.all(files.filter(a => /^(image|video)\//i.test(a.contentType || '')).slice(0, 4).map(dateTaken)), saidOn: dayInWords(files[0].noteMsg, postedAt) });
+        const visits = [...new Map([...vis.sibs, ...(vis.waiting || []), { id: t.visit_id, visit_date: t.visit_date, completed_at: t.completed_at }].map(v => [v.id, v])).values()];
+        const d = datesOfNote.get(noteGid), owner = lateNoteOwner({ visits, postedAt, ...d });
+        owners.set(noteGid, owner);
+        if (!inWindow.some(g => curAtt.get(g).noteGid === noteGid) || (owner && owner !== t.visit_id)) dateLog.push({ note: noteGid, looked_at_by: t.visit_id, visit: owner, taken: d.taken, saidOn: d.saidOn });
+      }
+    } catch (e) { errors++; console.log(`  v${t.visit_id} date taken ERR: ${e.message.slice(0, 70)}`); continue; } // undecided: the next run asks again
+
     // 🛑 NEAREST-VISIT TIE-BREAK (2026-08-18). Two completed visits of one job within 4 days
     // of each other both satisfy the ±2d window for the same note, and this loop processes
     // visits independently — so the same attachment was linked to BOTH (measured live: the
@@ -244,8 +265,8 @@ async function getReadToken(force) {
     // completed_at differs in 11 of 11 (249-LOU 2026-08-14: 18:10 vs 07:07, eleven hours).
     // A visit with no completed_at falls back to noon(visit_date); mixing anchors is fine,
     // the comparison only needs a total order, and each side uses its best available time.
-    let toAdd = inWindow;
-    if (inWindow.length) {
+    let toAdd = inWindow.filter(g => (owners.get(curAtt.get(g).noteGid) || t.visit_id) === t.visit_id);
+    if (toAdd.length) {
       const sibs = vis.sibs;
       if (sibs.length) {
         const noonMs = (d) => Date.parse(`${String(d).slice(0, 10)}T12:00:00Z`);
@@ -265,7 +286,8 @@ async function getReadToken(force) {
           return Math.abs(c - noon) <= COMPLETED_TRUST_MS ? c : noon;
         };
         const myAnchor = anchorOf(t.completed_at, t.visit_date);
-        toAdd = inWindow.filter(g => {
+        toAdd = toAdd.filter(g => {
+          if (owners.get(curAtt.get(g).noteGid) === t.visit_id) return true; // the date says so
           const noteTs = Date.parse(curAtt.get(g).noteCreatedAt);
           const myDist = Math.abs(noteTs - myAnchor);
           const closer = sibs.some(sv => {
@@ -279,39 +301,14 @@ async function getReadToken(force) {
     }
     // LATE NOTES (2026-12-25, Trello #294). 090-OAK: the crew's upload failed on the night, they posted 13 pictures 7 days later,
     // and the window above left them on no visit without a word. A visit with no pictures in time (public.note_photo_late_until,
-    // at most 14 days) gets those of a later note of its job WHEN THE DATE THEY WERE TAKEN SAYS SO (2026-12-26, Fred: "the issue is
-    // knowing how pictures that late can know which visit they belong to"). No date, or not certain: no visit takes them, and
-    // log_jobber_note_photo_health tells a person. Pictures and videos only: a PDF the office adds later is not the crew's.
-    const visitsOfJob = [...new Map([...vis.sibs, ...(vis.waiting || []), { id: t.visit_id, visit_date: t.visit_date, completed_at: t.completed_at }].map(v => [v.id, v])).values()];
-    const ownerOf = async (noteGid) => {
-      const files = [...curAtt.values()].filter(a => a.noteGid === noteGid), postedAt = files[0].noteCreatedAt;
-      if (!datesOfNote.has(noteGid)) {
-        const taken = [];
-        for (const a of files.filter(a => /^(image|video)\//i.test(a.contentType || '')).slice(0, 4))
-          taken.push((/^image/i.test(a.contentType) && takenInFile((await downloadFromUrl(a.downloadUrl || a.url)).body)) || takenInName(a.fileName));
-        datesOfNote.set(noteGid, { taken, saidOn: dayInWords(files[0].noteMsg, postedAt) });
-      }
-      return lateNoteOwner({ visits: visitsOfJob, postedAt, ...datesOfNote.get(noteGid) });
-    };
-    const lateLine = (noteGid, visit) => { const d = datesOfNote.get(noteGid); lateLog.push({ note: noteGid, looked_at_by: t.visit_id, visit, taken: d.taken, saidOn: d.saidOn }); };
-    const lateSet = new Set();
-    try {
-      // the next visit's window must not swallow the late pictures of a visit that still waits (009-CN: Dec 3 posted Dec 14, went to Dec 13)
-      for (const noteGid of new Set(toAdd.map(g => curAtt.get(g).noteGid))) {
-        const n = Date.parse(curAtt.get(toAdd.find(g => curAtt.get(g).noteGid === noteGid)).noteCreatedAt);
-        const waits = (vis.waiting || []).some(w => n > Date.parse(`${String(w.visit_date).slice(0, 10)}T12:00:00Z`) + NOTE_WINDOW_DAYS * 86400000 && n <= Date.parse(w.late_until));
-        const owner = waits ? await ownerOf(noteGid) : null;
-        if (owner && owner !== t.visit_id) { lateLine(noteGid, owner); toAdd = toAdd.filter(g => curAtt.get(g).noteGid !== noteGid); }
-      }
-      const lateUntilMs = Date.parse(vis.late_until);
-      if (!toAdd.length) for (const g of jobNoteCandidates) {
-        const a = curAtt.get(g), n = Date.parse(a.noteCreatedAt);
-        if (!/^(image|video)\//i.test(a.contentType || '') || !(n > visitMs + NOTE_WINDOW_DAYS * 86400000 && n <= lateUntilMs)) continue; // NaN fails closed
-        const owner = await ownerOf(a.noteGid);
-        if (!lateLog.some(l => l.note === a.noteGid && l.looked_at_by === t.visit_id)) lateLine(a.noteGid, owner);
-        if (owner === t.visit_id) lateSet.add(g);
-      }
-    } catch (e) { errors++; console.log(`  v${t.visit_id} late note ERR: ${e.message.slice(0, 70)}`); continue; } // undecided: the next run asks again
+    // at most 14 days) gets those of a later note of its job WHEN THE DATE THEY WERE TAKEN SAYS SO. No date, or not certain: no
+    // visit takes them, and log_jobber_note_photo_health tells a person. Pictures and videos only, not a PDF the office adds later.
+    const lateUntilMs = Date.parse(vis.late_until);
+    const lateSet = new Set(toAdd.length ? [] : jobNoteCandidates.filter(g => {
+      const a = curAtt.get(g), n = Date.parse(a.noteCreatedAt);
+      return owners.get(a.noteGid) === t.visit_id && /^(image|video)\//i.test(a.contentType || '')
+        && n > visitMs + NOTE_WINDOW_DAYS * 86400000 && n <= lateUntilMs; // NaN fails closed
+    }));
     if (lateSet.size) { toAdd = [...lateSet]; lateFound += lateSet.size; console.log(`    late note: ${lateSet.size} file(s) taken on this visit, posted after the window`); }
     if (skippedByWindow > 0) windowSkipped += skippedByWindow - lateSet.size;
     // NOTE-ANCHORED remove: only a JOB-note photo whose own note is STILL on the visit
@@ -343,8 +340,8 @@ async function getReadToken(force) {
           noteId = ins[0].id;
           await api('POST', 'entity_source_links?on_conflict=entity_type,source_system,source_id', { entity_type: 'note', entity_id: noteId, source_system: 'jobber', source_id: att.noteGid }, 'resolution=ignore-duplicates,return=minimal');
         }
-        // a late note imported earlier by the daily job (jobber_notes_photos.js) sits on no visit: give it this one
-        if (lateSet.has(g)) await api('PATCH', `notes?id=eq.${Number(noteId)}&visit_id=is.null`, { visit_id: t.visit_id }, 'return=minimal');
+        // a job note imported earlier by the daily job (jobber_notes_photos.js) sits on no visit: give it this one
+        await api('PATCH', `notes?id=eq.${Number(noteId)}&visit_id=is.null`, { visit_id: t.visit_id }, 'return=minimal');
         // reuse an existing photo for this attachment gid ONLY if the photo row still
         // exists — there are ~4k stale photo esls (source_system='jobber') pointing at
         // photos a historical cleanup deleted (esl has no cascade). The JOIN filters
@@ -425,11 +422,11 @@ async function getReadToken(force) {
     await sleep(80);
   }
   console.log(`\n=== ${EXECUTE ? 'DONE' : 'DRY-RUN'} === visits changed: ${changedVisits} | photos added: ${added} | removed: ${removed} | from late notes: ${lateFound} | skipped by note-window: ${windowSkipped} | oversized: ${oversizedSkipped}${oversizedSkipped ? ` (${Math.round(oversizedBytes / 1048576)} MB)` : ''} | no url: ${noUrlSkipped} | errors: ${errors}`);
-  for (const l of lateLog) console.log(`late note ${l.note}: looked at by visit ${l.looked_at_by}, belongs to ${l.visit ?? 'no visit we are sure of'} (taken ${l.taken.map(x => x || '?').join(', ') || 'no picture'}${l.saidOn ? `, the note says ${l.saidOn}` : ''})`);
+  for (const l of dateLog) console.log(`note ${l.note}: looked at by visit ${l.looked_at_by}, belongs to ${l.visit ?? 'no visit we are sure of'} (taken ${l.taken.map(x => x || '?').join(', ') || 'no picture'}${l.saidOn ? `, the note says ${l.saidOn}` : ''})`);
   if (EXECUTE) {
     const nowIso = new Date().toISOString();
     // a failed log write is said out loud now (it used to vanish in .catch(() => {})); it never fails the run
-    await api('POST', 'sync_log', { sync_source: 'jobber_note_photo_sync', started_at: nowIso, finished_at: nowIso, rows_updated: added + removed, rows_errored: errors, status: errors ? 'partial' : 'success', details: { added, lateFound, late: lateLog, removed, changedVisits, days: DAYS, oversizedSkipped, noUrlSkipped, oversizedBytes } }, 'return=minimal')
+    await api('POST', 'sync_log', { sync_source: 'jobber_note_photo_sync', started_at: nowIso, finished_at: nowIso, rows_updated: added + removed, rows_errored: errors, status: errors ? 'partial' : 'success', details: { added, lateFound, by_date: dateLog, removed, changedVisits, days: DAYS, oversizedSkipped, noUrlSkipped, oversizedBytes } }, 'return=minimal')
       .catch(e => console.log(`sync_log write ERR: ${e.message.slice(0, 120)}`));
   }
 })().catch(e => { console.error('FATAL', e.message); process.exit(1); });
