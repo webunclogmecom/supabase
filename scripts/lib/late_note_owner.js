@@ -44,14 +44,15 @@ function takenInName(name) {
   return ms ? easternWall(Number(ms[1])) : d ? `${d[1]}-${d[2]}-${d[3]}T${d[4]}:${d[5]}` : null;
 }
 // The day the note itself names: "service May 29", "Job performer Aaron on December 3 at 11:20 pm". 'YYYY-MM-DD' or null;
-// two different days = null. The year is the post's, or the year before for a December day posted in January.
+// two different days = null. The year is the one nearest to the post, and a day still to come is not the day of the work.
 function dayInWords(text, postedAt) {
   const posted = easternWall(Date.parse(postedAt)).slice(0, 10), days = new Set();
   const M = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   for (const m of String(text || '').matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*:)/gi)) {
-    const md = `-${p2(M.indexOf(m[1].slice(0, 3).toLowerCase()) + 1)}-${p2(m[2])}`; let y = Number(posted.slice(0, 4));
-    if (y + md > posted) y--;
-    if (Number.isFinite(easternMs(`${y}${md}T12:00`))) days.add(y + md);
+    const y = Number(posted.slice(0, 4)), md = `-${p2(M.indexOf(m[1].slice(0, 3).toLowerCase()) + 1)}-${p2(m[2])}`;
+    const off = d => Math.abs(easternMs(`${d}T12:00`) - Date.parse(postedAt));
+    const day = [y - 1 + md, y + md, y + 1 + md].filter(d => Number.isFinite(off(d))).sort((a, b) => off(a) - off(b))[0];
+    if (day && day <= posted) days.add(day); // "come back January 5" names no day of the work
   }
   return days.size === 1 ? [...days][0] : null;
 }

@@ -34,6 +34,8 @@ assert.equal(far('2026-12-25', [], '2026-12-20'), true);
 assert.equal(dayInWords('Friday Aug 21  service ', '2026-08-24T17:56:00Z'), '2026-08-21');
 assert.equal(dayInWords('Grecia job on dec 11', '2026-12-17T16:02:53Z'), '2026-12-11');
 assert.equal(dayInWords('service December 30th', '2027-01-04T15:00:00Z'), '2026-12-30');
+assert.equal(dayInWords('come back January 5', '2026-12-26T15:00:00Z'), null);
+assert.equal(dayInWords('Dec 3, next service Jan 15', '2026-12-04T15:00:00Z'), '2026-12-03');
 assert.equal(dayInWords('Dec 3 and Dec 5', '2026-12-14T15:00:00Z'), null);
 assert.equal(dayInWords('Marked 3 manholes, May 45', '2026-12-14T15:00:00Z'), null);
 assert.equal(dayInWords('Feb 30', '2026-12-14T15:00:00Z'), null);
