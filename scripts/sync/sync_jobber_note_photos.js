@@ -236,7 +236,8 @@ async function getReadToken(force) {
         const visits = [...new Map([...vis.sibs, ...(vis.waiting || []), { id: t.visit_id, visit_date: t.visit_date, completed_at: t.completed_at }].map(v => [v.id, v])).values()];
         const d = datesOfNote.get(noteGid), owner = lateNoteOwner({ visits, postedAt, ...d });
         owners.set(noteGid, owner);
-        if (!inWindow.some(g => curAtt.get(g).noteGid === noteGid) || (owner !== t.visit_id && d.taken.some(Boolean))) dateLog.push({ note: noteGid, looked_at_by: t.visit_id, visit: owner, taken: d.taken, saidOn: d.saidOn });
+        const worthALine = !inWindow.some(g => curAtt.get(g).noteGid === noteGid) || (owner !== t.visit_id && d.taken.some(Boolean));
+        if (worthALine && !dateLog.some(l => l.note === noteGid && l.visit === owner)) dateLog.push({ note: noteGid, looked_at_by: t.visit_id, visit: owner, taken: d.taken, saidOn: d.saidOn });
       }
     } catch (e) { errors++; console.log(`  v${t.visit_id} date taken ERR: ${e.message.slice(0, 70)}`); continue; } // undecided: the next run asks again
 
