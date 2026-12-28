@@ -555,7 +555,7 @@ function buildRows(read, places) {
 return { buildRows, metres, insideShape };
 })();
 // ==== END site.mjs ====
-// ==== BEGIN closeout.mjs (sha256 46d3f575cdd1b0e8ea2b235c528163c2c62d2d5887f7ee57ba42b25eda8e2097; inlined by v15/build_index.mjs, do not edit here) ====
+// ==== BEGIN closeout.mjs (sha256 ac5e6f69ad71240b6f4f2bbecbb8e5f63a7e5c81888715b3d241e5362bdfee79; inlined by v15/build_index.mjs, do not edit here) ====
 const V15CLOSE = (() => {
 const { metres, insideShape } = V15SITE;
 // v15 close-out classifier (plan 5.5 b): at a visit's last look (day 10), what ledger row it gets. Pure: no I/O.
@@ -591,7 +591,27 @@ const ev = (r, extra = {}) => ({ decision: r.decision, hold_reason: r.hold_reaso
   rule: r.rule && r.rule.arrival_ms != null ? { arrival_ms: r.rule.arrival_ms, departure_ms: r.rule.departure_ms, minutes: r.rule.minutes, basis: r.rule.basis, site_by: r.rule.site_by } : null, ...extra });
 const proposed = (method, r, extra) => ({ status: 'proposed', action: 'keep_verified', method, confidence: 'person', evidence: ev(r, extra) });
 
+// 2026-12-28 (Fred: "Yes, build it"): a held visit settles by itself when its saved time IS the truck's own longest stay at
+// the site (both ends within 3 min) and no other completed visit of that truck was finished in it or holds a time over it.
+// It only accepts the value already saved. Scored on the two person pages (Nov 17 and Dec 28): v15/own_stay_backtest.mjs.
+function ownLongestStay(v, ctx) {
+  const { arrival_ms: a, departure_ms: d } = v.saved ?? {}, MIN = 60e3;
+  if (v.saved?.minutes == null || a == null || d == null || !ctx.spans) return false;
+  const w0 = Date.parse(v.window.from) - DAY / 2, w1 = Date.parse(v.window.to) + DAY / 2;
+  const here = (ctx.stays?.[v.vehicle_id] ?? []).filter((g) => g.g1 > w0 && g.g0 < w1 && (near(v.site, g.ec, ctx.places) || near(v.site, g.sc, ctx.places)));
+  const own = here.find((g) => Math.abs(g.g0 - a) <= 3 * MIN && Math.abs(g.g1 - d) <= 3 * MIN);
+  if (!own || here.some((g) => g.g1 - g.g0 > own.g1 - own.g0 + MIN)) return false;
+  const others = (L) => (L ?? []).filter((x) => x.id !== v.id && x.vehicle_id === v.vehicle_id);
+  return !others(ctx.taps).some((t) => t.ms >= a - 5 * MIN && t.ms <= d + 10 * MIN) && !others(ctx.spans).some((s) => s.a < d && s.d > a);
+}
+
 function classifyCloseout(v, r, ctx) {
+  const c = classify(v, r, ctx);
+  if (c?.status !== 'proposed' || !ownLongestStay(v, ctx)) return c;
+  return { status: 'applied', action: 'keep_verified', method: 'nightly_self', confidence: 'medium', evidence: { ...c.evidence, own_longest_stay: true, held_as: c.method } };
+}
+
+function classify(v, r, ctx) {
   if (v.locked || r.decision === 'locked') return null;
   const w0 = Date.parse(v.window.from), w1 = Date.parse(v.window.to);
   if (r.decision === 'write') {
@@ -747,7 +767,10 @@ async function recheck2(from, to, dryRun, token, opts) {
     const tapsById = new Map(rows.map((x) => [x.id, { id: x.id, vehicle_id: x.vehicle_id, ms: Date.parse(x.completed_at) }]));
     for (const t of read.taps ?? []) if (!tapsById.has(t.id)) tapsById.set(t.id, { id: t.id, vehicle_id: t.vehicle_id, ms: t.completed_ms });
     const taps = [...tapsById.values()];
-    const ctx0 = { placesOk, tripsOk: counts.trip_reads_failed === 0, trips, stays, taps, places };
+    // the time each visit holds, saved or written by this run: a stay another visit holds is never settled by itself (2026-12-28)
+    const spans = rows.flatMap((x) => { const w = saves.get(x.id)?.ok ? byId.get(x.id).rule : null, s = w ?? x.saved;
+      return s?.arrival_ms != null && s?.departure_ms != null ? [{ id: x.id, vehicle_id: x.vehicle_id, a: s.arrival_ms, d: s.departure_ms }] : []; });
+    const ctx0 = { placesOk, tripsOk: counts.trip_reads_failed === 0, trips, stays, taps, places, spans };
     const payload = [];
     for (const v of rows.filter((x) => x.in_range && x.visit_date === from && !x.locked)) {
       const c = V15CLOSE.classifyCloseout(v, byId.get(v.id), { ...ctx0, save: saves.get(v.id) });
