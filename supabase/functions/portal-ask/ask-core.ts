@@ -99,7 +99,7 @@ export const GUIDES: Record<string, { takes: string; what: string; place: string
       { spot: "job_menu", then: "job_edit", words: "On the agreement, open the three dots and press **Edit**." },
       { spot: "job_frequency", words: "Type the new number of days, 1 to 365, in **Frequency (days)**." },
       { spot: "job_reason", words: "Say why in **Reason for the frequency change**, or add a picture as proof with the plus. Save does not work without it.", wait: "This box shows once the number is changed." },
-      { spot: "job_save", words: "Press **Save**." },
+      { spot: "job_save", words: "Press **Save**.", wait: "Save comes after the new number and its reason." },
     ],
     know: "Visits already on the Calendar keep their dates. Move or delete them there if the new rhythm should start now.", result: "job_result" },
 };
