@@ -2,7 +2,7 @@
 // Node 22) against a stubbed database and a stubbed Slack, and asserts what is posted.
 //   node scripts/checks/unopened_email_reminder.mjs
 // The rules (Trello 5EG5sSSG, Fred 2026-12-28): only an email to a city, or the monthly report to the county, that could
-// not be received, any day, in #apps-notifications. Which emails those are is public.fn_city_emails_not_received; here:
+// not be received (or a city email that could not be sent), with what happened and what to do, any day, in #apps-notifications. Which emails those are is public.fn_city_emails_not_received; here:
 // the words, Diego tagged once on the first line (never on a [TEST]), the link to the visit, one-line phone text then the
 // whole message (Viktor), names escaped, no em dash, one sync_log row per run that is not a dry run, and in it
 // not_received, the field that stops an email from being posted twice.
@@ -49,15 +49,16 @@ const e = (o) => ({
   target: 'city', source_table: 'visit_photo_email_sends', send_id: 1, client_code: '067-TCE',
   client_name: 'The carrot express Central kitchen', city: 'Hallandale Beach', visit_id: 6139, visit_date: '2026-10-19',
   app: 'admin_review', kind: 'job report', via: 'admin_review', sent_by_name: 'Diego', sent_at: '2026-10-20T13:34:00Z',
-  delivery_status: 'not_delivered', to_count: 2, delivered_count: 0, refused_count: 2, bounce_reason: null, ...o,
+  delivery_status: 'not_delivered', to_count: 2, delivered_count: 0, refused_count: 2, problem: 'bounced', reason: null, ...o,
 });
 let n = 0; const ok = (m) => { n++; console.log('  ok  ' + m); };
 
 // 1. one sent by a person, one automatic, the county's monthly report: the exact words
+const full = '{"type":"Transient","subType":"MailboxFull","message":"552 5.2.2 an inbox mailbox full"}';
 const list = { emails: [
-  e({ send_id: 5, delivery_status: 'partly_bounced', refused_count: 1, client_name: 'A & B <x>' }),
+  e({ send_id: 5, delivery_status: 'partly_bounced', refused_count: 1, client_name: 'A & B <x>', reason: '{"type":"Permanent","subType":"General","message":"550 5.1.1 user unknown"}' }),
   e({ send_id: 6, source_table: 'derm_email_sends', app: 'derm_tracker', kind: 'manifest', client_code: '091-SB', client_name: 'Street Bar',
-      city: 'Surfside', visit_id: 6253, visit_date: '2026-10-15', via: 'automatic', sent_by_name: null, bounce_reason: 'mailbox full' }),
+      city: 'Surfside', visit_id: 6253, visit_date: '2026-10-15', via: 'automatic', sent_by_name: null, reason: full }),
   e({ send_id: 33, target: 'county', source_table: 'lwt_monthly_sends', app: 'derm_tracker', kind: 'monthly report', client_code: null,
       client_name: null, city: null, visit_id: null, visit_date: null, via: null, sent_by_name: null }),
 ] };
@@ -66,16 +67,55 @@ assert.strictEqual(real.status, 200);
 assert.deepStrictEqual(real.rpc[0], { p_as_of: '2026-10-21T15:00:00.000Z' }, 'the list is read as of the run');
 const p = real.posts[0], b = body(p);
 assert.strictEqual(real.posts.length, 1); assert.strictEqual(p.channel, 'C0BJYHQKZM1');
-assert.deepStrictEqual(p.blocks[0], { type: 'header', text: { type: 'plain_text', text: '📭 City email not received', emoji: true } });
-assert.strictEqual(b, [
-  '⚠️ <@U0AL9JZ4V7C> *Not received (3):*',
-  '• <https://admin.unclogme.app/review/6139|067-TCE A &amp; B &lt;x&gt;> · Hallandale Beach · job report, visit Oct 19 · sent Tue, Oct 20 by Diego: 1 of 2 inboxes could not receive it',
-  "• <https://derm.unclogme.app/visits/6253|091-SB Street Bar> · Surfside · manifest, visit Oct 15 · sent automatically Tue, Oct 20: the city's email system could not receive it (mailbox full)",
-  "• Monthly report to the county · sent Tue, Oct 20, sender not recorded: the county's email system could not receive it",
-  'Check the city email on the property in the Client App, then send it again.',
-  "Check the county's email address, then send the monthly report again.",
-].join('\n'), b);
-assert.ok(p.text.startsWith('📭 DERM Tracker: 3 city emails not received\n\n') && p.text.endsWith(b), 'phone line, then the whole message');
+assert.deepStrictEqual(p.blocks[0], { type: 'header', text: { type: 'plain_text', text: '📭 Email not received', emoji: true } });
+assert.strictEqual(b, `⚠️ <@U0AL9JZ4V7C> *3 emails did not reach the city or the county*
+
+• <https://admin.unclogme.app/review/6139|067-TCE A &amp; B &lt;x&gt;> · Hallandale Beach · job report, visit Oct 19 · sent Tue, Oct 20 by Diego
+*What happened:* 1 of 2 inboxes did not get it, the email address does not exist.
+*What to do:* Ask the city for the right address, correct it on the property in the Client App, then send it again.
+
+• <https://derm.unclogme.app/visits/6253|091-SB Street Bar> · Surfside · manifest, visit Oct 15 · sent automatically Tue, Oct 20
+*What happened:* the inbox is full.
+*What to do:* Call the city and tell them, then send it again.
+
+• Monthly report to the county · sent Tue, Oct 20, sender not recorded
+*What happened:* their email system refused it and did not say why.
+*What to do:* Check the address with the county, then send it again.`, b);
+assert.ok(p.text.startsWith('📭 DERM Tracker: 3 emails did not reach the city or the county\n\n') && p.text.endsWith(b), 'phone line, then the whole message');
+assert.strictEqual((b.match(/<@/g) || []).length, 1, 'Diego tagged once');
+
+// 1b. every error Resend documents, and the usual mail server answers -> what the post says. No tech word ever shows.
+const J = (type, subType, message) => JSON.stringify({ type, subType, message });
+const cases = [
+  ['bounced', J('Permanent', 'General', '550 5.1.1 The email account that you tried to reach does not exist'), /address does not exist/],
+  ['bounced', J('Permanent', 'General', '550 5.4.4 domain not found'), /address does not exist/],
+  ['bounced', J('Permanent', 'General', ''), /refused it and did not say why/],
+  ['bounced', J('Permanent', 'NoEmail', ''), /refused it and did not say why/],
+  ['bounced', J('Permanent', 'Suppressed', "The recipient's email address is on the suppression list because it has a recent history of producing hard bounces."), /emails to it are stopped/],
+  ['suppressed', JSON.stringify({ type: 'OnAccountSuppressionList', message: 'Resend has suppressed sending to this address' }), /emails to it are stopped/],
+  ['bounced', J('Transient', 'General', 'try later'), /system had a problem/],
+  ['bounced', J('Transient', 'MailboxFull', ''), /inbox is full/],
+  ['bounced', J('Transient', 'MessageTooLarge', ''), /too big for their inbox/],
+  ['bounced', J('Transient', 'ContentRejected', ''), /blocked us/],
+  ['bounced', J('Permanent', 'General', '550 5.7.1 rejected by policy'), /blocked us/],
+  ['bounced', J('Transient', 'AttachmentRejected', ''), /does not accept the file/],
+  ['bounced', J('Undetermined', 'Undetermined', ''), /system had a problem/],
+  ['failed', JSON.stringify({ reason: 'reached_daily_quota' }), /it never left, the problem is on our side/],
+  ['failed', JSON.stringify({ reason: 'invalid recipient' }), /address does not exist/],
+  ['not_sent', 'resend_failed', /it never left, the problem is on our side/],
+  ['not_sent', 'pdf_service_504', /it never left, the problem is on our side/],
+  ['bounced', null, /refused it and did not say why/],
+];
+for (const target of ['city', 'county']) for (const [problem, reason, want] of cases) {
+  const m = body((await run({ emails: [e({ target, problem, reason, delivery_status: problem === 'not_sent' ? 'not_sent' : 'not_delivered' })] })).posts[0]);
+  assert.match(m, want, `${problem} ${reason}\n${m}`); assert.match(m, /\*What to do:\* \S/);
+  assert.ok(m.startsWith(`⚠️ <@U0AL9JZ4V7C> *1 email did not reach the ${target}*`), m);
+  assert.ok(!/bounce|suppress|quota|server|smtp|transient|permanent|undetermined|resend|pdf|\b[45]\.\d\.\d/i.test(m), 'a tech word shows: ' + m);
+  if (target === 'county') assert.ok(!/the city/.test(m), m);
+  assert.strictEqual(/· tried Tue/.test(m), problem === 'not_sent', 'tried, not sent, when it never left');
+}
+ok(`${cases.length} kinds of error, city and county, each with what happened and what to do, no tech word`);
+
 assert.ok(!/open(ed)?\b/i.test((b + p.text).replace(/Open (Admin|DERM)/g, '')), 'nothing about opened or not opened');
 assert.ok(!/—/.test(b + p.text), 'no em dash');
 assert.strictEqual(p.username, 'DERM Tracker'); assert.ok(p.icon_url.endsWith('/_brand/favicons/derm-tracker/icon-512.png'));
@@ -109,11 +149,15 @@ const tst = await run(list, { body: { test: true, as_of: TUE } });
 assert.strictEqual(tst.posts.length, 1);
 assert.ok(tst.posts[0].text.startsWith('📭 [TEST] DERM Tracker:'), tst.posts[0].text);
 const tb = body(tst.posts[0]);
-assert.ok(tb.startsWith('⚠️ [TEST] *Not received (3):*'), tb);
+assert.ok(tb.startsWith('⚠️ [TEST] *3 emails did not reach the city or the county*'), tb);
 assert.ok(!/<@/.test(tb + tst.posts[0].text), 'a [TEST] post tags nobody');
 assert.strictEqual(tst.logs[0].sync_source, 'unopened_email_reminder_test');
 assert.ok(!/TEST/.test(p.text + b), 'a normal post carries no TEST mark');
-ok('dry run and [TEST] behave');
+const smp = { sample: [e({ client_code: 'MADE-UP' })], as_of: WED };
+assert.match((await run({ emails: [] }, { body: { ...smp, dry_run: true } })).body.text, /MADE-UP/);
+const real2 = await run({ emails: [] }, { body: smp });
+assert.strictEqual(real2.posts.length, 0, 'made-up emails never reach a real post');
+ok('dry run and [TEST] behave; made-up emails only in those two');
 
 // 6. a long list is capped at 40 lines and split under Slack's limits
 const many = await run({ emails: Array.from({ length: 45 }, (_, i) => e({ send_id: 100 + i })) });

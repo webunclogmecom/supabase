@@ -1,5 +1,6 @@
 // unopened-email-reminder: tells #apps-notifications when an email sent to a city (automatically or by a person), or the
-// monthly report to the county, could NOT be received. Within about 10 minutes, each email once. Otherwise silent.
+// monthly report to the county, could NOT be received, or a city email could not be sent and no later try worked. Within
+// about 10 minutes (70 for one that could not be sent), each email once, with what happened and what to do. Else silent.
 //
 // Trello 5EG5sSSG, Fred 2026-12-28: "if an email for the city was sent (like automatically or by a person) and that email
 // didn't arrived, meaning like there was an error that couldn't be received by the county then we send a notification
@@ -16,7 +17,7 @@
 // 🛑 details.not_received of a posted run is what stops the list from giving the same email again: keep it.
 // A [TEST] run logs as 'unopened_email_reminder_test', so it uses up nothing.
 // Body: { dry_run?: boolean, test?: boolean, as_of?: ISO string }. dry_run returns the message without posting; test
-// posts it with "[TEST]" and no tag. Check: node scripts/checks/unopened_email_reminder.mjs (against stubs).
+// posts it with "[TEST]" and no tag; for those two only, sample: Email[] shows made-up emails instead of the real list. Check: node scripts/checks/unopened_email_reminder.mjs (against stubs).
 
 import { slackHeader, slackIdentity, slackSections } from "../_shared/slack-notify.ts";
 import { isSecretKeyCaller } from "../_shared/service-caller.ts";
@@ -35,7 +36,8 @@ type Email = {
   client_code: string | null; client_name: string | null; city: string | null;
   visit_id: number | null; visit_date: string | null; app: "admin_review" | "derm_tracker"; kind: string;
   via: string | null; sent_by_name: string | null; sent_at: string; delivery_status: string;
-  to_count: number; delivered_count: number; refused_count: number; bounce_reason: string | null;
+  to_count: number; delivered_count: number; refused_count: number;
+  problem: "bounced" | "failed" | "suppressed" | "not_sent" | null; reason: string | null;
 };
 type Outcome = { code: number; reply: Record<string, unknown>; log: Record<string, unknown> };
 
@@ -66,30 +68,62 @@ function who(e: Email): string {
   return `<${url}|${esc(name)}>`;
 }
 function sent(e: Email): string {
-  if (e.via === "automatic") return `sent automatically ${sentDay(e.sent_at)}`;
-  return e.sent_by_name ? `sent ${sentDay(e.sent_at)} by ${esc(e.sent_by_name)}` : `sent ${sentDay(e.sent_at)}, sender not recorded`;
+  const verb = e.problem === "not_sent" ? "tried" : "sent";
+  if (e.via === "automatic") return `${verb} automatically ${sentDay(e.sent_at)}`;
+  return `${verb} ${sentDay(e.sent_at)}${e.sent_by_name ? ` by ${esc(e.sent_by_name)}` : ", sender not recorded"}`;
 }
 function what(e: Email): string {
   if (e.target === "county") return "";
   return e.visit_date ? `${e.kind}, visit ${visitDay(e.visit_date)}` : e.kind;
 }
-function refusal(e: Email): string {
-  const why = e.bounce_reason ? ` (${esc(e.bounce_reason)})` : "";
-  return e.delivery_status === "partly_bounced"
-    ? `${e.refused_count} of ${e.to_count} inboxes could not receive it${why}`
-    : `the ${e.target}'s email system could not receive it${why}`;
+// Every error Resend documents (resend.com/docs/dashboard/emails/email-bounces, events bounced / failed / suppressed) and
+// the usual mail server codes, in plain words: what happened, and what to do. Tested against type + subType + message,
+// first match wins. "NoEmail" is left out on purpose: it means the refusal named no address, not that there is none.
+const REASONS: [RegExp, string, (who: string) => string][] = [
+  [/suppress/i, "an earlier email to this address failed, so our emails to it are stopped",
+    (w) => `Check the address with the ${w}, then ask Fred to turn it back on.`],
+  [/mailbox ?full|over ?quota|\b[45]\.2\.2\b/i, "the inbox is full", (w) => `Call the ${w} and tell them, then send it again.`],
+  [/message ?too ?large|too (large|big)|size limit|\b5\.3\.4\b/i, "the email is too big for their inbox",
+    (w) => w === "city" ? "Send it again without the photos." : "Ask Fred to make it smaller."],
+  [/attachment/i, "their email system does not accept the file we attached", (w) => `Call the ${w} and ask how they want to get it.`],
+  [/content ?rejected|spam|blocked|black ?list|block ?list|policy|\b5\.7\.\d+\b/i, "their email system blocked us",
+    (w) => `Call the ${w} and ask them to allow emails from unclogme.com, then send it again.`],
+  [/(does not|doesn't) exist|unknown (user|recipient)|user unknown|no such|invalid.{0,12}(recipient|address)|(domain|host).{0,12}not found|\b5\.1\.\d+\b/i,
+    "the email address does not exist", (w) => w === "city"
+      ? "Ask the city for the right address, correct it on the property in the Client App, then send it again."
+      : "Ask the county for the right address and tell Fred."],
+];
+
+function why(e: Email): [string, string] {
+  const text = e.reason ?? "";
+  if (e.problem !== "not_sent") {
+    const known = REASONS.find(([re]) => re.test(text));
+    if (known) return [known[1], known[2](e.target)];
+  }
+  if (e.problem === "not_sent" || e.problem === "failed")
+    return ["it never left, the problem is on our side", "Send it again. If it fails again, tell Fred."];
+  if (/transient|undetermined/i.test(text))
+    return ["their email system had a problem", `Send it again. If it fails again, call the ${e.target}.`];
+  return ["their email system refused it and did not say why", `Check the address with the ${e.target}, then send it again.`];
 }
 
-const buildSummary = (n: number, test = false): string =>
-  `📭 ${test ? "[TEST] " : ""}DERM Tracker: ${plural(n, "city email", "city emails")} not received`;
+const headline = (list: Email[]): string => {
+  const places = [...new Set(list.map((e) => `the ${e.target}`))].sort().join(" or ");
+  return `${plural(list.length, "email", "emails")} did not reach ${places}`;
+};
+
+const buildSummary = (list: Email[], test = false): string =>
+  `📭 ${test ? "[TEST] " : ""}DERM Tracker: ${headline(list)}`;
 
 function buildMessage(list: Email[], test = false): string {
-  const out = [`⚠️ ${test ? "[TEST] " : `${TAG} `}*Not received (${list.length}):*`];
-  for (const e of list.slice(0, MAX_LINES))
-    out.push(`• ${[who(e), e.city ? esc(e.city) : "", what(e), sent(e)].filter(Boolean).join(" · ")}: ${refusal(e)}`);
-  if (list.length > MAX_LINES) out.push(`…and ${list.length - MAX_LINES} more in the apps.`);
-  if (list.some((e) => e.target === "city")) out.push("Check the city email on the property in the Client App, then send it again.");
-  if (list.some((e) => e.target === "county")) out.push("Check the county's email address, then send the monthly report again.");
+  const out = [`⚠️ ${test ? "[TEST] " : `${TAG} `}*${headline(list)}*`];
+  for (const e of list.slice(0, MAX_LINES)) {
+    const [happened, todo] = why(e);
+    const some = e.delivery_status === "partly_bounced" ? `${e.refused_count} of ${e.to_count} inboxes did not get it, ` : "";
+    out.push("", `• ${[who(e), e.city ? esc(e.city) : "", what(e), sent(e)].filter(Boolean).join(" · ")}`,
+      `*What happened:* ${some}${happened}.`, `*What to do:* ${todo}`);
+  }
+  if (list.length > MAX_LINES) out.push("", `…and ${list.length - MAX_LINES} more in the apps.`);
   return out.join("\n");
 }
 
@@ -116,7 +150,7 @@ async function logRun(source: string, startedAt: string, ok: boolean, details: R
   }
 }
 
-async function run(dryRun: boolean, test: boolean, asOf: Date): Promise<Outcome> {
+async function run(dryRun: boolean, test: boolean, asOf: Date, sample: Email[] | null): Promise<Outcome> {
   const fail = (code: number, reason: string, error: string, more: Record<string, unknown> = {}): Outcome =>
     ({ code, reply: { posted: false, error }, log: { posted: false, reason, error, ...more } });
 
@@ -131,7 +165,7 @@ async function run(dryRun: boolean, test: boolean, asOf: Date): Promise<Outcome>
   if (!r.ok) return fail(500, "the list could not be read", `list: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
   const res = (await r.json()) as { emails?: Email[] };
   if (!res || !Array.isArray(res.emails)) return fail(500, "the list could not be read", "list: unexpected shape");
-  const list = res.emails;
+  const list = sample ?? res.emails;
   // every listed email is recorded, not only the 40 the post shows
   // fn_city_emails_not_received reads not_received of a posted run, so each email is posted once
   const listed = { not_received: list.map((e) => `${e.source_table}:${e.send_id}`) };
@@ -140,14 +174,14 @@ async function run(dryRun: boolean, test: boolean, asOf: Date): Promise<Outcome>
   }
 
   const message = buildMessage(list, test);
-  const text = `${buildSummary(list.length, test)}\n\n${message}`;
+  const text = `${buildSummary(list, test)}\n\n${message}`;
   if (dryRun) return { code: 200, reply: { posted: false, dry_run: true, channel: CHANNEL, text, message }, log: {} };
 
   const token = Deno.env.get("SLACK_BOT_TOKEN") ?? null;
   if (!token) return fail(500, "no Slack token", "SLACK_BOT_TOKEN is not set", listed);
   const as = await slackIdentity(token, "DERM Tracker", "derm-tracker");
   const blocks = [
-    slackHeader("📭 City email not received"),
+    slackHeader("📭 Email not received"),
     ...slackSections(message),
     { type: "context", elements: [{ type: "mrkdwn", text: `🔗 <${ADMIN}|Open Admin Review> · <${DERM}|Open DERM Tracker>` }] },
   ];
@@ -176,7 +210,7 @@ Deno.serve(async (req) => {
 
   let o: Outcome;
   try {
-    o = await run(dryRun, test, asOf);
+    o = await run(dryRun, test, asOf, (dryRun || test) && Array.isArray(body.sample) ? body.sample : null);
   } catch (e) {
     // a network error, a reply that is not JSON or a malformed item: still a run, so it still gets its row
     o = { code: 500, reply: { posted: false, error: String(e) },
