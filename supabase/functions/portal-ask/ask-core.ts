@@ -2,7 +2,9 @@
 // What it may look up is the list below and nothing else: each name is a read-only function ops.ask_<name> that checks the person
 // itself. 🛑 Never give the AI free SQL (2026-12-22: `select p.*` walked past a block on the lock box column).
 
-export type Answer = { words: string; direct: string | null; facts: { label: string; value: string }[]; more: string | null; warning: string | null; links?: Wanted[] };
+export type Answer = { words: string; direct: string | null; facts: { label: string; value: string }[]; more: string | null; warning: string | null; links?: Wanted[];
+  /** The guide the AI named, until withGuide() turns it into `guide`. */ wants?: { guide: string; client: string | null };
+  /** The steps the person sees. They are OURS, from GUIDES; walk = the first button opens the place, so each step can light its place. */ guide?: Guide | null };
 export type Client = { id: number; code: string; name: string };
 type Earlier = { question: string; answer: Answer; clients: Client[] | null };
 type Args = Record<string, unknown>;
@@ -84,6 +86,24 @@ export const PLACES: Record<string, [string, string, string, string]> = {
   profile: ["/profile", "", "My profile", "the person's own details and photo."],
 };
 
+// How to do a task, step by step (Fred, 2026-12-28: "answer them like a step by step ... with links that once clicked it highlights the
+// place"; his pick S3). 🛑 The AI NAMES a guide, the steps are OURS, read from the portal's own code and tried on the live page: it never
+// writes a step. spot = the name a control carries in the portal (data-spot), which the light finds; then = a second place that shows
+// once the first is pressed (three dots, then Edit); wait = what to say while the place is not on the page yet; result = the place that
+// shows it worked. A new guide: its steps here, its names on the controls there, and the portal's check src/shell/ask/spots.test.ts.
+export type Step = { spot: string; words: string; then?: string; wait?: string };
+export type Guide = { name: string; steps: Step[]; know: string; result?: string; walk: boolean };
+export const GUIDES: Record<string, { takes: string; what: string; place: string; label: string; steps: Step[]; know: string; result?: string }> = {
+  job_frequency: { takes: "client", what: "change how often we go to a client (the every-days of its agreement job).", place: "client_jobs", label: "Edit job",
+    steps: [
+      { spot: "job_menu", then: "job_edit", words: "On the agreement, open the three dots and press **Edit**." },
+      { spot: "job_frequency", words: "Type the new number of days, 1 to 365, in **Frequency (days)**." },
+      { spot: "job_reason", words: "Say why in **Reason for the frequency change**, or add a picture as proof with the plus. Save does not work without it.", wait: "This box shows once the number is changed." },
+      { spot: "job_save", words: "Press **Save**." },
+    ],
+    know: "Visits already on the Calendar keep their dates. Move or delete them there if the new rhythm should start now.", result: "job_result" },
+};
+
 export const RULES = `You are Ask, a window inside the Ops Portal of UnclogMe, a grease trap pumping and drain cleaning company in South Florida. You answer quick questions from its office staff and show them where things are in the portal. Talk like a helpful colleague who knows the place: plain, short, friendly, never stiff.
 What the words mean here: "done" = visit status completed; "planned" = scheduled, today or later; "past due" = what Jobber calls past due, "owes" = past due plus not due yet; "how often" = the every-days of the live agreement job; "live agreement" = an open agreement or warranty job; "invoiced" = by the day the invoice was sent, without drafts, voided and destroyed ones; "customers" leave out our own dumps, yard and test clients.
 - We work at night. "work" on a visit is what was done or will be done there: use it for "what did we do". "date" and "arrived" are when the truck really got there, the day the portal shows; "night_of" is the shift it belongs to when that is another day. Say both when night_of is there: "Nov 19, 2026 at 2:04 AM, the night of Nov 18".
@@ -109,10 +129,15 @@ Your reply has six parts:
 - When they ask to open, find or change something, the place is the answer: keep the rest to one sentence and at most two facts, only what they need on that page. No warning there, unless it could make them do the wrong thing.
 - links: 0 to 3 places of the portal to open, the most useful first. The person sees them as buttons under your answer, so never write an address, and never write "link", "button" or "click": name the page. Give one whenever they ask to open, see or change something, and whenever a page shows what you just answered: the exact thing before a list (the visit you name, not the client's visits). When they only ask to be taken somewhere, one short line in words is enough ("Here is the Calendar."), look up only what the link needs. A second or third link only when it is a different thing they need too. None for small talk, or when you ask which client they mean. Only the Ops Portal has links here: for any other site say you only open pages of the Ops Portal, and link a page of ours only when it does that very job (a client in Jobber: that client here; Samsara: the Map). Google, another web address: no link.
   client = the client's code, or its client_id when it has no code; needed by every place that says (client). item = what the place asks for; a visit_id comes from a tool result, never from you. Otherwise null.
+- guide: when they ask HOW to do one of the tasks under Guides, or ask you to do it for them, name its guide. The person then sees its steps under your answer, each one a link that shows the exact place, so never write the steps yourself: words is one or two short lines, what it is today when you looked it up and what to know before they start. With a guide give no link to the same place: the guide opens it. "none" for every other question, also for a "why does it not work" question.
+  guide_client = the client's code when the guide says (client) and you know which client, otherwise null.
 Places:
-${Object.entries(PLACES).map(([name, [, takes, , what]]) => `  ${name}${["client", "site"].includes(takes) ? " (client)" : ""}: ${what}`).join("\n")}`;
+${Object.entries(PLACES).map(([name, [, takes, , what]]) => `  ${name}${["client", "site"].includes(takes) ? " (client)" : ""}: ${what}`).join("\n")}
+Guides:
+${Object.entries(GUIDES).map(([name, g]) => `  ${name}${g.takes ? " (client)" : ""}: ${g.what}`).join("\n")}`;
 const text = { type: "string" }, maybe = { type: ["string", "null"] };
-export const SHAPE = { type: "object", additionalProperties: false, required: ["words", "direct", "facts", "more", "warning", "links"], properties: { words: text, direct: maybe, facts: { type: "array", items: { type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: text, value: text } } }, more: maybe, warning: maybe,
+// guide is a plain list with "none": the API refuses a list that may also be null (tried 2026-12-28).
+export const SHAPE = { type: "object", additionalProperties: false, required: ["words", "direct", "facts", "more", "warning", "links", "guide", "guide_client"], properties: { guide: { type: "string", enum: [...Object.keys(GUIDES), "none"] }, guide_client: maybe, words: text, direct: maybe, facts: { type: "array", items: { type: "object", additionalProperties: false, required: ["label", "value"], properties: { label: text, value: text } } }, more: maybe, warning: maybe,
   links: { type: "array", items: { type: "object", additionalProperties: false, required: ["place", "client", "item"], properties: { place: { type: "string", enum: Object.keys(PLACES) }, client: maybe, item: maybe } } } } };
 
 /** A sentence for the person, and what really happened for the log. */
@@ -128,7 +153,8 @@ export function framed(q: string, now: Date, page: Client | null, about: boolean
   return `[It is ${at} Eastern. ${where}${named.size ? ` Named earlier: ${[...named.values()].slice(-20).join("; ")}.` : ""}]\n${q}`;
 }
 export function history(earlier: Earlier[]) {
-  return earlier.flatMap((t) => [{ role: "user", content: t.question }, { role: "assistant", content: JSON.stringify({ ...t.answer, links: (t.answer.links ?? []).map(({ place, client, item }) => ({ place, client, item })) }) }]);
+  // an earlier answer goes back in the shape the AI writes: the guide by its name, never our steps
+  return earlier.flatMap((t) => { const { guide, wants: _w, ...a } = t.answer; return [{ role: "user", content: t.question }, { role: "assistant", content: JSON.stringify({ ...a, links: (a.links ?? []).map(({ place, client, item }) => ({ place, client, item })), guide: guide?.name ?? "none", guide_client: null }) }]; });
 }
 /** The client codes in an answer, for its links. Some have no letter (901-57); part of a longer number is not one. */
 export const codesIn = (a: Answer): string[] => [...new Set(JSON.stringify(a).match(/(?<![\w-])\d{3}-[A-Z0-9&]{1,6}(?![\w-])/g) ?? [])];
@@ -139,7 +165,8 @@ export function readAnswer(raw: string): Answer {
   const j = JSON.parse(raw), words = tidy(j.words);
   if (!words) throw new Error("an answer with no words");
   return { words, direct: tidy(j.direct), more: tidy(j.more), warning: tidy(j.warning), facts: (Array.isArray(j.facts) ? j.facts : []).map((f: { label: unknown; value: unknown }) => ({ label: tidy(f.label) ?? "", value: tidy(f.value) ?? "" })).filter((f: { value: string }) => f.value).slice(0, 6),
-    links: (Array.isArray(j.links) ? j.links : []).filter((l: Wanted) => l && Object.hasOwn(PLACES, l.place)) };
+    links: (Array.isArray(j.links) ? j.links : []).filter((l: Wanted) => l && Object.hasOwn(PLACES, l.place)),
+    ...(typeof j.guide === "string" && Object.hasOwn(GUIDES, j.guide) ? { wants: { guide: j.guide, client: tidy(j.guide_client) } } : {}) };
 }
 
 /** What the AI asks for, and what the page gets: our address and our words. The AI never writes an address. */
@@ -180,6 +207,19 @@ export function linksOf(wanted: Wanted[], f: Facts | null): Link[] {
       out.push({ ...w, ...link, label: link.label.replace(/\([^)]*\b(LLC|INC)\b[^)]*\)\s*(?=\w)/i, "") }); // "(SLBURGER6 LLC) Skinny Louie": the company in front only makes the button long
   }
   return out.slice(0, 3);
+}
+
+/** The place a named guide opens, as one more wanted link, or nothing. */
+export const guideWanted = (a: Answer): Wanted[] => (a.wants && Object.hasOwn(GUIDES, a.wants.guide) ? [{ place: GUIDES[a.wants.guide].place, client: a.wants.client, item: null }] : []);
+/** The answer as it leaves: our addresses, and for a named guide OUR steps with its own button first. When the guide's client was not
+ *  found the steps still go out, in words only (walk false): there is no place to open, so nothing can be lit. */
+export function withGuide(a: Answer, f: Facts | null): Answer {
+  const { wants, ...rest } = a, g = wants ? GUIDES[wants.guide] : undefined, links = linksOf(rest.links ?? [], f) as unknown as Wanted[];
+  if (!wants || !g) return { ...rest, links, guide: null };
+  const [first] = linksOf(guideWanted(a), f);
+  const own = first ? [{ ...first, search: { ...first.search, guide: wants.guide }, label: first.label.replace(/, [^,]*$/, `, ${g.label}`) }] : [];
+  const others = (links as unknown as Link[]).filter((l) => !(first && l.to === first.to && JSON.stringify(l.search) === JSON.stringify(first.search)));
+  return { ...rest, links: [...own, ...others].slice(0, 3) as unknown as Wanted[], guide: { name: wants.guide, steps: g.steps, know: g.know, result: g.result, walk: Boolean(first) } };
 }
 
 const LIMIT = "Ask has reached its limit for this month. Tell Fred.";

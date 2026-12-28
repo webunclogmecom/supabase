@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 const src = stripTypeScriptTypes(readFileSync(new URL('./ask-core.ts', import.meta.url), 'utf8'))
-const { answer, codesIn, factsFor, framed, history, linksOf, LOOKUPS, PLACES, readAnswer, RULES, SHAPE } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
+const { answer, codesIn, factsFor, framed, GUIDES, guideWanted, history, linksOf, LOOKUPS, PLACES, readAnswer, RULES, SHAPE, withGuide } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
 
 const A = { words: 'Next visit \u2014 **Dec 28**, Blue Cafe (123-BLU).', direct: null, facts: [{ label: 'Next', value: 'Dec 28' }, { label: 'x', value: '' }], more: '', warning: null }
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body })
@@ -82,4 +82,29 @@ test('the reply: links of the list only, no web address in the words, and the ta
   assert.deepEqual(JSON.parse(history([{ question: 'q', answer: { ...a, links: linksOf(a.links, F) } }])[1].content).links, [{ place: 'map', client: null, item: null }])
   assert.deepEqual(JSON.parse(history([{ question: 'q', answer: A }])[1].content).links, [])
   assert.deepEqual(SHAPE.properties.links.items.properties.place.enum, Object.keys(PLACES)); for (const p of Object.keys(PLACES)) assert.ok(RULES.includes(`\n  ${p}`), p)
+})
+
+// The steps of a guide are OURS: the AI only names it (Fred, 2026-12-28, his pick S3).
+test('a guide: only one of the list is kept, its steps are ours, its own button comes first', () => {
+  const G = { clients: [{ id: 143, code: '141-NEY', name: 'Neya', site: null }], visits: [], invoices: [], quotes: [], manifests: [] }
+  const base = { words: 'It is every 90 days today.', direct: null, facts: [], more: null, warning: null, links: [{ place: 'client_jobs', client: '141-NEY', item: null }, { place: 'calendar', client: null, item: null }] }
+  assert.equal(readAnswer(JSON.stringify({ ...base, guide: 'invented_guide', guide_client: '141-NEY' })).wants, undefined)
+  assert.equal(readAnswer(JSON.stringify({ ...base, guide: 'none', guide_client: null })).wants, undefined)
+  const a = readAnswer(JSON.stringify({ ...base, guide: 'job_frequency', guide_client: '141-NEY', steps: ['a made-up step'] }))
+  assert.deepEqual(a.wants, { guide: 'job_frequency', client: '141-NEY' }); assert.equal(a.steps, undefined)
+  assert.deepEqual(factsFor(guideWanted(a)).p_clients, ['141-NEY'])
+  const out = withGuide(a, G)
+  assert.equal(out.wants, undefined); assert.equal(out.guide.name, 'job_frequency'); assert.equal(out.guide.walk, true)
+  assert.deepEqual(out.guide.steps, GUIDES.job_frequency.steps)
+  assert.deepEqual(out.links.map((l) => [l.to, l.search ?? null, l.label]), [['/clients/143', { tab: 'jobs', guide: 'job_frequency' }, 'Neya, Edit job'], ['/calendar', null, 'Calendar']])
+  // the client was not found: the steps still go out, in words, and nothing is opened
+  const lost = withGuide(readAnswer(JSON.stringify({ ...base, links: [], guide: 'job_frequency', guide_client: null })), null)
+  assert.equal(lost.guide.walk, false); assert.deepEqual(lost.links, [])
+  // no guide: as before
+  const plain = withGuide(readAnswer(JSON.stringify({ ...base, guide: 'none', guide_client: null })), G)
+  assert.equal(plain.guide, null); assert.equal(plain.links.length, 2)
+  assert.match(RULES, /Guides:\n  job_frequency \(client\): change how often/); assert.ok(SHAPE.properties.guide.enum.includes('none'))
+  // an earlier answer goes back to the AI with the guide's name, never with our steps
+  const back = JSON.parse(history([{ question: 'q', answer: out, clients: null }])[1].content)
+  assert.equal(back.guide, 'job_frequency'); assert.equal(back.steps, undefined); assert.equal(typeof back.guide, 'string')
 })
