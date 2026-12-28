@@ -53,7 +53,7 @@ export const PLACES: Record<string, [string, string, string, string]> = {
   visit_review: ["/review/visit/", "visit", "review of the visit", "the review of one done visit: sort and approve photos, Send email to City. item = visit_id."],
   clients: ["/clients", "text", "Clients", "the list of all clients, and New Client. item = words to search, or null."],
   clients_balance: ["/clients?tab=balance", "", "Clients with a balance", "the clients who owe money."],
-  client_overview: ["overview", "client", "Overview", "one client at a glance. Its Edit button changes name, code, type and status (Recurring, Active, Inactive); Archive is there too."],
+  client_overview: ["overview", "client", "Overview", "one client at a glance. To change a client's name, code, type or status (Recurring, Active, Inactive), or to archive it: the three dots at the top right of the client's page, on every tab, then Edit or Archive (not on the Overview itself)."],
   client_jobs: ["jobs", "client", "Jobs", "one client's agreements, warranties and service calls. Edit on a job changes the price per visit, how often we go, and the warranty's last day; New job."],
   client_visits: ["visits", "client", "Visits", "the list of all visits of one client, done and planned."],
   client_sites: ["sites", "client", "Sites", "one client's locations: access hours, lock box or key, notes, grease trap size, and its city permits (GDO): add one, edit its dates, add the PDF. A street address is corrected in Jobber."],
