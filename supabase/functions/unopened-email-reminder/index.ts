@@ -1,24 +1,22 @@
-// unopened-email-reminder: Monday, Wednesday and Friday at 11 AM Eastern, tells #apps-notifications which city and
-// client emails did NOT arrive (refused, spam, partly refused, held). Silent when there is none.
+// unopened-email-reminder: tells #apps-notifications when an email sent to a city (automatically or by a person), or the
+// monthly report to the county, could NOT be received. Within about 10 minutes, each email once. Otherwise silent.
 //
-// Until 2026-12-28 it also listed the emails delivered but not confirmed opened (Yan, 2026-10-20, Trello xMtqH9Xw).
-// Diego: "could you please delete the reminder of which emails have been not open"; Fred picked "Keep only the warning"
-// (Trello 5EG5sSSG). The name of the function, its timer and its run records stay: the health email looks for them.
+// Trello 5EG5sSSG, Fred 2026-12-28: "if an email for the city was sent (like automatically or by a person) and that email
+// didn't arrived, meaning like there was an error that couldn't be received by the county then we send a notification
+// about it". Never opened or not opened, never a client email. The function, its timer and its run records keep their
+// old name (it listed unopened emails until that day): the health email looks for the run record.
 // Format: docs/reference/slack-notifications.md (header first, plain words, no em dash, [TEST] never tags).
 //
-// AUTH: verify_jwt=true (pinned in config.toml) PLUS an in-handler service_role gate. Invoked by
-// public.fn_request_unopened_email_reminder() from pg_cron `unopened-email-reminder` (15:00 and 16:00 UTC; the wrapper
-// lets through only the run that is 11 AM in New York), every day. THIS function decides the posting days (Mon, Wed,
-// Fri in New York) so it writes a run record every day and the health check (reminder_not_run, 26 hours) works.
-// Reads public.fn_unopened_emails(p_as_of) and keeps only its section "not_delivered"; the Ops Portal Home counts the
-// same list whole, so that function stays as it is (migration 2026-10-20_1930). Posts on the shared bot
-// (SLACK_BOT_TOKEN, "UnclogMe Apps"), shown as "DERM Tracker".
-// RUN RECORD: one public.sync_log row per run that is not a dry run: posted / nothing to report / not a posting day
-// ('success'), or 'error' (list unreadable, no token, Slack refused, thrown). Source 'unopened_email_reminder';
-// a [TEST] run logs as 'unopened_email_reminder_test'.
+// AUTH: verify_jwt=true (pinned in config.toml) PLUS an in-handler service_role gate. pg_cron `unopened-email-reminder`
+// calls public.fn_request_unopened_email_reminder() every 10 minutes; that function calls this one only when the list is
+// not empty, and once a day at 11:12 AM Eastern so the health check (reminder_not_run, 26 hours) finds a run.
+// The list is public.fn_city_emails_not_received(p_as_of). Posts on the shared bot (SLACK_BOT_TOKEN, "UnclogMe Apps"),
+// shown as "DERM Tracker".
+// RUN RECORD: one public.sync_log row per run that is not a dry run: posted / nothing to report ('success'), or 'error'.
+// 🛑 details.not_received of a posted run is what stops the list from giving the same email again: keep it.
+// A [TEST] run logs as 'unopened_email_reminder_test', so it uses up nothing.
 // Body: { dry_run?: boolean, test?: boolean, as_of?: ISO string }. dry_run returns the message without posting; test
-// posts it with "[TEST]" and no tag. Both ignore the posting days. as_of replays another instant (both the list and
-// the day). Check: node scripts/checks/unopened_email_reminder.mjs (runs this file against stubs).
+// posts it with "[TEST]" and no tag. Check: node scripts/checks/unopened_email_reminder.mjs (against stubs).
 
 import { slackHeader, slackIdentity, slackSections } from "../_shared/slack-notify.ts";
 import { isSecretKeyCaller } from "../_shared/service-caller.ts";
@@ -31,11 +29,10 @@ const DERM = "https://derm.unclogme.app";
 const MAX_LINES = 40;
 const SOURCE = "unopened_email_reminder";
 const TAG = "<@U0AL9JZ4V7C>"; // Diego (Fred, 2026-10-20: the card names Diego)
-const POST_DAYS = new Set(["Mon", "Wed", "Fri"]); // Yan: "3 times a week"
 
 type Email = {
-  section: "not_delivered" | "not_opened"; target: "city" | "client"; source_table: string; send_id: number;
-  resend_email_id: string; client_code: string | null; client_name: string | null; city: string | null;
+  target: "city" | "county"; source_table: string; send_id: number;
+  client_code: string | null; client_name: string | null; city: string | null;
   visit_id: number | null; visit_date: string | null; app: "admin_review" | "derm_tracker"; kind: string;
   via: string | null; sent_by_name: string | null; sent_at: string; delivery_status: string;
   to_count: number; delivered_count: number; refused_count: number; bounce_reason: string | null;
@@ -53,7 +50,6 @@ function bearerRole(req: Request): string | null {
   } catch { return null; }
 }
 
-const etWeekday = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short" }).format(d);
 const sentDay = (iso: string) => new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric",
 }).format(new Date(iso));
@@ -64,7 +60,7 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function who(e: Email): string {
-  const name = `${(e.client_code ?? "").trim()} ${(e.client_name ?? "").trim()}`.trim() || "client not recorded";
+  const name = `${(e.client_code ?? "").trim()} ${(e.client_name ?? "").trim()}`.trim() || (e.target === "county" ? "Monthly report to the county" : "client not recorded");
   if (!e.visit_id) return esc(name);
   const url = e.app === "admin_review" ? `${ADMIN}/review/${e.visit_id}` : `${DERM}/visits/${e.visit_id}`;
   return `<${url}|${esc(name)}>`;
@@ -74,36 +70,29 @@ function sent(e: Email): string {
   return e.sent_by_name ? `sent ${sentDay(e.sent_at)} by ${esc(e.sent_by_name)}` : `sent ${sentDay(e.sent_at)}, sender not recorded`;
 }
 function what(e: Email): string {
+  if (e.target === "county") return "";
   return e.visit_date ? `${e.kind}, visit ${visitDay(e.visit_date)}` : e.kind;
 }
 function refusal(e: Email): string {
-  const theirs = e.target === "city" ? "the city's email system" : "the client's email system";
   const why = e.bounce_reason ? ` (${esc(e.bounce_reason)})` : "";
-  switch (e.delivery_status) {
-    case "partly_bounced": return `refused by ${e.refused_count} of ${e.to_count} inboxes${why}`;
-    case "spam": return `${theirs} reported it as spam`;
-    case "partly_delivered": return `reached ${e.delivered_count} of ${e.to_count} inboxes so far`;
-    case "delayed": return `${theirs} is holding it`;
-    default: return `${theirs} refused it${why}`;
-  }
+  return e.delivery_status === "partly_bounced"
+    ? `${e.refused_count} of ${e.to_count} inboxes could not receive it${why}`
+    : `the ${e.target}'s email system could not receive it${why}`;
 }
 
-// `text` = this line, then the whole message: Viktor reads only `text`. The first line is the phone notification.
 const buildSummary = (n: number, test = false): string =>
-  `📭 ${test ? "[TEST] " : ""}DERM Tracker: ${plural(n, "email", "emails")} not delivered`;
+  `📭 ${test ? "[TEST] " : ""}DERM Tracker: ${plural(n, "city email", "city emails")} not received`;
 
 function buildMessage(list: Email[], test = false): string {
-  const out = [`⚠️ ${test ? "[TEST] " : `${TAG} `}*Not delivered (${list.length}):*`];
+  const out = [`⚠️ ${test ? "[TEST] " : `${TAG} `}*Not received (${list.length}):*`];
   for (const e of list.slice(0, MAX_LINES))
-    out.push(`• ${who(e)} · ${e.city ? esc(e.city) + " · " : ""}${what(e)} · ${sent(e)}: ${refusal(e)}`);
+    out.push(`• ${[who(e), e.city ? esc(e.city) : "", what(e), sent(e)].filter(Boolean).join(" · ")}: ${refusal(e)}`);
   if (list.length > MAX_LINES) out.push(`…and ${list.length - MAX_LINES} more in the apps.`);
-  out.push(list.some((e) => e.target === "city")
-    ? "Check the city email on the property in the Client App, then send it again."
-    : "Check the client's email in the Client App, then send it again.");
+  if (list.some((e) => e.target === "city")) out.push("Check the city email on the property in the Client App, then send it again.");
+  if (list.some((e) => e.target === "county")) out.push("Check the county's email address, then send the monthly report again.");
   return out.join("\n");
 }
 
-// The run record: ONE public.sync_log row per run. Returns null, or why the row could not be written (never throws).
 async function logRun(source: string, startedAt: string, ok: boolean, details: Record<string, unknown>): Promise<string | null> {
   try {
     const r = await fetch(`${SUPABASE_URL}/rest/v1/sync_log`, {
@@ -113,7 +102,7 @@ async function logRun(source: string, startedAt: string, ok: boolean, details: R
         sync_source: source, started_at: startedAt, finished_at: new Date().toISOString(),
         duration_seconds: (Date.now() - Date.parse(startedAt)) / 1000,
         status: ok ? "success" : "error", rows_errored: ok ? 0 : 1,
-        error_details: ok ? null : { message: `The Slack alert for emails that did not arrive did not post: ${details.reason} (${details.error})` },
+        error_details: ok ? null : { message: `The Slack alert for city emails that were not received did not post: ${details.reason} (${details.error})` },
         details,
       }),
     });
@@ -131,12 +120,7 @@ async function run(dryRun: boolean, test: boolean, asOf: Date): Promise<Outcome>
   const fail = (code: number, reason: string, error: string, more: Record<string, unknown> = {}): Outcome =>
     ({ code, reply: { posted: false, error }, log: { posted: false, reason, error, ...more } });
 
-  const day = etWeekday(asOf);
-  if (!dryRun && !test && !POST_DAYS.has(day)) {
-    return { code: 200, reply: { posted: false, reason: "not a posting day", day }, log: { posted: false, reason: "not a posting day", day } };
-  }
-
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/fn_unopened_emails`, {
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/fn_city_emails_not_received`, {
     method: "POST",
     headers: {
       apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json",
@@ -147,9 +131,10 @@ async function run(dryRun: boolean, test: boolean, asOf: Date): Promise<Outcome>
   if (!r.ok) return fail(500, "the list could not be read", `list: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
   const res = (await r.json()) as { emails?: Email[] };
   if (!res || !Array.isArray(res.emails)) return fail(500, "the list could not be read", "list: unexpected shape");
-  const list = res.emails.filter((e) => e && e.section === "not_delivered");
+  const list = res.emails;
   // every listed email is recorded, not only the 40 the post shows
-  const listed = { emails: list.map((e) => `${e.source_table}:${e.send_id}`), counts: { not_delivered: list.length }, day };
+  // fn_city_emails_not_received reads not_received of a posted run, so each email is posted once
+  const listed = { not_received: list.map((e) => `${e.source_table}:${e.send_id}`) };
   if (!list.length) {
     return { code: 200, reply: { posted: false, reason: "nothing to report" }, log: { posted: false, reason: "nothing to report", ...listed } };
   }
@@ -162,7 +147,7 @@ async function run(dryRun: boolean, test: boolean, asOf: Date): Promise<Outcome>
   if (!token) return fail(500, "no Slack token", "SLACK_BOT_TOKEN is not set", listed);
   const as = await slackIdentity(token, "DERM Tracker", "derm-tracker");
   const blocks = [
-    slackHeader("📭 Emails not delivered"),
+    slackHeader("📭 City email not received"),
     ...slackSections(message),
     { type: "context", elements: [{ type: "mrkdwn", text: `🔗 <${ADMIN}|Open Admin Review> · <${DERM}|Open DERM Tracker>` }] },
   ];
@@ -175,7 +160,7 @@ async function run(dryRun: boolean, test: boolean, asOf: Date): Promise<Outcome>
   if (!out.ok) return fail(502, "Slack refused the post", `slack: ${out.error ?? post.status}`, listed);
   return {
     code: 200,
-    reply: { posted: true, not_delivered: list.length, channel: CHANNEL, as_app: "username" in as, ts: out.ts },
+    reply: { posted: true, not_received: list.length, channel: CHANNEL, as_app: "username" in as, ts: out.ts },
     log: { posted: true, reason: "posted", slack_ts: out.ts ?? null, ...listed },
   };
 }
@@ -198,6 +183,7 @@ Deno.serve(async (req) => {
           log: { posted: false, reason: "the reminder stopped with an error", error: String(e) } };
   }
   if (dryRun) return json(o.reply, o.code);
-  const sync_log_error = await logRun(test ? `${SOURCE}_test` : SOURCE, startedAt, o.code < 400, { ...o.log, test });
+  const log = () => logRun(test ? `${SOURCE}_test` : SOURCE, startedAt, o.code < 400, { ...o.log, test });
+  const sync_log_error = (await log()) && (await log()); // tried twice: without this record a posted email comes again
   return json({ ...o.reply, sync_log_error }, o.code);
 });
