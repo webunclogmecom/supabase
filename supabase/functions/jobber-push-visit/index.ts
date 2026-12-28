@@ -172,7 +172,7 @@ async function resolveJobGid(visit: any): Promise<{ gid: string } | { error: str
     return g ? { gid: g } : { error: `job_id=${visit.job_id} has no jobber link` };
   }
   const { data: jobs } = await db.from("jobs").select("id,job_status").eq("client_id", visit.client_id);
-  const active = (jobs || []).filter((j: any) => j.job_status !== "archived");
+  const active = (jobs || []).filter((j: any) => !["archived", "closed", "destroyed"].includes(j.job_status));
   if (active.length === 1) {
     const g = await jobberGid("job", active[0].id);
     return g ? { gid: g } : { error: "single active job has no jobber link" };
