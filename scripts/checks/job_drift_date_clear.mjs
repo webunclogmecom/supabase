@@ -123,9 +123,19 @@ const CASES = [
   ['A date arriving on an empty job is copied as before', false,
     [row(43, { start_at: null, end_at: null })], () => nodes(node(43)),
     (r) => r.writes.length === 1 && r.writes[0].patch.start_at === DATED.start_at],
-  ['A job Jobber did not return is archived, its dates untouched', false,
+  // Until 2026-12-28 these three ended as `archived`: every deleted job lost its mark within 30 minutes.
+  ['A job Jobber did not return is marked deleted, its dates untouched', true,
     [row(44)], () => nodes(),
-    (r) => r.writes.length === 1 && r.writes[0].patch.job_status === 'archived' && clears(r.writes).length === 0],
+    (r) => r.writes.length === 1 && r.writes[0].patch.job_status === 'destroyed' && clears(r.writes).length === 0 && r.stats.gone_destroyed === 1],
+  ['A job already marked deleted keeps its mark', true,
+    [row(45, { job_status: 'destroyed' })], () => nodes(),
+    (r) => r.writes.length === 0 && r.stats.checked === 1],
+  ['An archived job Jobber no longer has is marked deleted', true,
+    [row(46, { job_status: 'archived' })], () => nodes(),
+    (r) => r.writes.length === 1 && r.writes[0].patch.job_status === 'destroyed'],
+  ['A job marked deleted that Jobber does return gets its real state back', false,
+    [row(47, { job_status: 'destroyed' })], () => nodes(node(47)),
+    (r) => r.writes.length === 1 && r.writes[0].patch.job_status === 'active'],
 ]
 
 const fixed = fs.readFileSync(PATH, 'utf8')

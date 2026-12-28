@@ -163,10 +163,10 @@ Deno.serve(async (req) => {
   }
 
   const started = new Date().toISOString();
-  const stats = { candidates: 0, checked: 0, updated: 0, gone_archived: 0, line_syncs: 0, errors: 0, write_errors: 0, date_clears_refused: 0, aborted_after_consecutive_failures: 0, db_only_drift: [] as string[], error_samples: [] as string[] };
+  const stats = { candidates: 0, checked: 0, updated: 0, gone_destroyed: 0, line_syncs: 0, errors: 0, write_errors: 0, date_clears_refused: 0, aborted_after_consecutive_failures: 0, db_only_drift: [] as string[], error_samples: [] as string[] };
 
   // 🛑 A REFUSED WRITE IS NOT A WRITE (2026-09-26). Until today the three writes below discarded their
-  //    `error`, so a write PostgREST refused was counted as `updated` / `gone_archived` / `line_syncs`
+  //    `error`, so a write PostgREST refused was counted as `updated` / `gone_destroyed` / `line_syncs`
   //    and its title/status/date/frequency changes were lost with no trace. Proven live on 112-YA: a
   //    patch refused by jobs_active_job_number_uniq (23505) logged `updated: 1`, status 'success',
   //    while the row never changed. Now every write checks its error: a failure is counted in
@@ -278,11 +278,12 @@ Deno.serve(async (req) => {
           stats.checked++;
           if (!j) {
             // Not returned for an explicit id filter = gone on Jobber's side
-            // (destroyed from their UI; the API itself cannot delete jobs).
-            if (row.job_status !== "archived") {
-              const { error: goneErr } = await db.from("jobs").update({ job_status: "archived" }).eq("id", row.id);
-              if (goneErr) writeFailed(`job ${row.id}: gone-arm archive refused`, goneErr);
-              else stats.gone_archived++;
+            // (destroyed from their UI; the API itself cannot delete jobs). Jobber does return an archived job, so
+            // gone means deleted: `destroyed`, as the webhook writes. This arm wrote `archived` over it until 2026-12-28.
+            if (row.job_status !== "destroyed") {
+              const { error: goneErr } = await db.from("jobs").update({ job_status: "destroyed" }).eq("id", row.id);
+              if (goneErr) writeFailed(`job ${row.id}: gone-arm write refused`, goneErr);
+              else stats.gone_destroyed++;
             }
             continue;
           }
@@ -384,7 +385,7 @@ Deno.serve(async (req) => {
     sync_source: "jobber_job_drift",
     started_at: started,
     finished_at: new Date().toISOString(),
-    rows_updated: stats.updated + stats.line_syncs + stats.gone_archived,
+    rows_updated: stats.updated + stats.line_syncs + stats.gone_destroyed,
     rows_errored: stats.errors,
     status: stats.errors ? "partial" : "success",
     details: stats,
