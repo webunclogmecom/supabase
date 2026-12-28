@@ -26,7 +26,10 @@ const PAGES = [ // [address, did its rows load, options]
   ['https://ops.unclogme.app/derm/manifests', () => /#\d{6}/.test(document.body.innerText), {}],
   ['https://ops.unclogme.app/hr/employees', () => document.querySelectorAll('main button, main a[href]').length > 5, {}],
   ['https://ops.unclogme.app/hr/access', () => document.querySelectorAll('main button, main a[href], main [role=switch]').length > 5, {}],
+  ['https://clients.unclogme.app/clients/381', () => /Archived jobs/.test(document.body.innerText) && document.querySelectorAll('li button[aria-expanded]').length > 5, {}], // 112-YA has every kind of job row; Open in Jobber, Reopen, Edit and the dots were cut (Fred, 2026-12-28)
+  ['https://ops.unclogme.app/clients/381?tab=jobs', () => /Archived jobs/.test(document.body.innerText), {}],
 ].filter(([u]) => !process.env.ONLY || u.includes(process.env.ONLY))
+if (!PAGES.length) { console.log("FAIL  ONLY="+process.env.ONLY+" matches no page, nothing was measured"); process.exit(1) }
 
 // Two lists come from a function call, which the test browser refuses (it cannot tell a read from a write). They are let
 // through ONLY while Postgres itself marks the function STABLE (it then cannot write) and the call has no argument, as the
