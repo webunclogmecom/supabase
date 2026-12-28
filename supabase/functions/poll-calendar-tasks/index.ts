@@ -131,6 +131,7 @@
 // ============================================================================================
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { isSecretKeyCaller } from "../_shared/service-caller.ts";
+import { buildSourceMap } from "../_shared/entity-links.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -511,14 +512,13 @@ Deno.serve(async (req) => {
     // The link maps used by adoption AND discovery: Jobber GID <-> our id, for employees, clients,
     // properties, and every Task GID we already hold under ANY entity type (a calendar_day_marker's
     // Task must never be discovered as a calendar task).
-    const linkMap = async (entityType: string): Promise<Map<string, number>> => {
-      const m = new Map<string, number>();
-      const { data, error } = await db.from("entity_source_links")
-        .select("entity_id, source_id").eq("entity_type", entityType).eq("source_system", "jobber");
-      if (error) { errors.push(`${entityType} link read failed: ${error.message}`); return m; }
-      for (const l of data ?? []) if (l.source_id) m.set(String(l.source_id), Number(l.entity_id));
-      return m;
-    };
+    // buildSourceMap reads in pages: one request stops at 1,000 rows without an error, and past that the newest
+    // addresses read as "not ours" (2026-11-28 to 2026-12-28).
+    const linkMap = (entityType: string) =>
+      buildSourceMap(entityType, "jobber").catch((e: Error) => {
+        errors.push(`${entityType} link read failed: ${e.message}`);
+        return new Map<string, number>();
+      });
     const employeeByGid = await linkMap("employee");
     const clientByGid = await linkMap("client");
     const propertyByGid = await linkMap("property");
