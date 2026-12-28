@@ -86,17 +86,17 @@ test('the reply: links of the list only, no web address in the words, and the ta
 
 // The steps of a guide are OURS: the AI only names it (Fred, 2026-12-28, his pick S3).
 test('a guide: only one of the list is kept, its steps are ours, its own button comes first', () => {
-  const G = { clients: [{ id: 143, code: '141-NEY', name: 'Neya', site: null }], visits: [], invoices: [], quotes: [], manifests: [] }
-  const base = { words: 'It is every 90 days today.', direct: null, facts: [], more: null, warning: null, links: [{ place: 'client_jobs', client: '141-NEY', item: null }, { place: 'calendar', client: null, item: null }] }
-  assert.equal(readAnswer(JSON.stringify({ ...base, guide: 'invented_guide', guide_client: '141-NEY' })).wants, undefined)
+  const G = { clients: [{ id: 381, code: '112-YA', name: 'Yan', site: null }], visits: [], invoices: [], quotes: [], manifests: [] }
+  const base = { words: 'It is every 90 days today.', direct: null, facts: [], more: null, warning: null, links: [{ place: 'client_jobs', client: '112-YA', item: null }, { place: 'calendar', client: null, item: null }] }
+  assert.equal(readAnswer(JSON.stringify({ ...base, guide: 'invented_guide', guide_client: '112-YA' })).wants, undefined)
   assert.equal(readAnswer(JSON.stringify({ ...base, guide: 'none', guide_client: null })).wants, undefined)
-  const a = readAnswer(JSON.stringify({ ...base, guide: 'job_frequency', guide_client: '141-NEY', steps: ['a made-up step'] }))
-  assert.deepEqual(a.wants, { guide: 'job_frequency', client: '141-NEY' }); assert.equal(a.steps, undefined)
-  assert.deepEqual(factsFor(guideWanted(a)).p_clients, ['141-NEY'])
+  const a = readAnswer(JSON.stringify({ ...base, guide: 'job_frequency', guide_client: '112-YA', steps: ['a made-up step'] }))
+  assert.deepEqual(a.wants, { guide: 'job_frequency', client: '112-YA' }); assert.equal(a.steps, undefined)
+  assert.deepEqual(factsFor(guideWanted(a)).p_clients, ['112-YA'])
   const out = withGuide(a, G)
   assert.equal(out.wants, undefined); assert.equal(out.guide.name, 'job_frequency'); assert.equal(out.guide.walk, true)
   assert.deepEqual(out.guide.steps, GUIDES.job_frequency.steps)
-  assert.deepEqual(out.links.map((l) => [l.to, l.search ?? null, l.label]), [['/clients/143', { tab: 'jobs', guide: 'job_frequency' }, 'Neya, Edit job'], ['/calendar', null, 'Calendar']])
+  assert.deepEqual(out.links.map((l) => [l.to, l.search ?? null, l.label]), [['/clients/381', { tab: 'jobs', guide: 'job_frequency' }, 'Yan, Edit job'], ['/calendar', null, 'Calendar']])
   // the client was not found: the steps still go out, in words, and nothing is opened
   const lost = withGuide(readAnswer(JSON.stringify({ ...base, links: [], guide: 'job_frequency', guide_client: null })), null)
   assert.equal(lost.guide.walk, false); assert.deepEqual(lost.links, [])
