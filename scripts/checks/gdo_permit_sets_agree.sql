@@ -25,8 +25,8 @@ control as (
                  jsonb_array_elements(cv.gdo_permits) p where cv.id = 6570) as cal_6570
 )
 select case
-         when ctl.derm_6570 is distinct from 'GDO-10877, GDO-15062, GDO-16389' then 'CONTROL FAILED: derm.visits 6570 = ' || coalesce(ctl.derm_6570, 'null')
-         when ctl.cal_6570 is distinct from 'GDO-10877, GDO-15062, GDO-16389' then 'CONTROL FAILED: v_calendar_visit 6570 = ' || coalesce(ctl.cal_6570, 'null')
+         when ctl.derm_6570 is distinct from 'GDO-010877, GDO-015062, GDO-016389' then 'CONTROL FAILED: derm.visits 6570 = ' || coalesce(ctl.derm_6570, 'null')
+         when ctl.cal_6570 is distinct from 'GDO-010877, GDO-015062, GDO-016389' then 'CONTROL FAILED: v_calendar_visit 6570 = ' || coalesce(ctl.cal_6570, 'null')
          when (select count(*) from derm_bad) + (select count(*) from cal_bad) > 0 then 'DRIFT'
          else 'ok' end as status,
        (select count(*) from canon) as visits_checked,

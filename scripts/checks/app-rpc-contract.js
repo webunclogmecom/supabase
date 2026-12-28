@@ -198,12 +198,13 @@ function extract(files) {
   const bound = new Map();
   for (const [file, body] of files) {
     const vars = new Map();
-    for (const m of body.matchAll(/([A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\([^()]{0,400}?[{,]db:\{schema:(["'`])([a-zA-Z0-9_]+)\2\}/g)) vars.set(m[1], m[3]);
+    // The optional outer call: the Calendar wraps its clients since 2026-12-22, f0=Bw(createClient(u,k,{db:{schema:"ops"}})).
+    for (const m of body.matchAll(/([A-Za-z_$][\w$]*)=(?:[A-Za-z_$][\w$]*\()?[A-Za-z_$][\w$]*\([^()]{0,400}?[{,]db:\{schema:(["'`])([a-zA-Z0-9_]+)\2\}/g)) vars.set(m[1], m[3]);
     // The Ops Portal's builder since 2026-11-09, moduleClient(label, { schema }): a minifier writes
     // dermDb=Xt("derm-tracker",{schema:"derm"}) and publicDb=Xt("derm-tracker"). The builder's own body reads
     // `db:{schema:t.schema}`, which no pattern above can tie to a schema, so the call site is matched on the
     // app's audit label. A new app moving into the portal adds its label here, or its calls go unresolved.
-    for (const m of body.matchAll(/([A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\((["'`])(visit-calendar|derm-tracker|hr-app|derm-stamp-studio|admin-review|client-app|picture-planner)\2(?:,\{schema:(["'`])([a-zA-Z0-9_]+)\4[^)]*)?\)/g)) {
+    for (const m of body.matchAll(/([A-Za-z_$][\w$]*)=(?:[A-Za-z_$][\w$]*\()?[A-Za-z_$][\w$]*\((["'`])(visit-calendar|derm-tracker|hr-app|derm-stamp-studio|admin-review|client-app|picture-planner)\2(?:,\{schema:(["'`])([a-zA-Z0-9_]+)\4[^)]*)?\)/g)) {
       vars.set(m[1], m[5] || 'public');
       pins.add(m[5] || 'public');
     }
@@ -252,7 +253,9 @@ function extract(files) {
       const holder = [...body.slice(Math.max(0, at - 400), at).matchAll(/function ([\w$]+)\(([\w$]+)[,)]/g)].pop();
       if (!holder || holder[2] !== receiver || [...exported.get(file).values()].includes(holder[1])) return null;
       const callee = holder[1].replace(/\$/g, '\\$');
-      const callers = [...body.matchAll(new RegExp(`(function )?(?<![\\w$.])${callee}\\(\\s*([A-Za-z_$][\\w$]*)?`, 'g'))].filter(c => !c[1]);
+      const callers = [...body.matchAll(new RegExp(`(function )?(?<![\\w$.])${callee}\\(\\s*([A-Za-z_$][\\w$]*)?`, 'g'))]
+        // another local may carry the same minified name: a text, or a field's .value, is never a client
+        .filter(c => !c[1] && !/^\s*(?:["'`]|[\w$.]+\.value\s*[,)])/.test(body.slice(c.index + c[0].length - (c[2]?.length ?? 0))));
       const schemas = new Set(callers.map(c => bound.get(file).get(c[2]) ?? null));
       return callers.length && schemas.size === 1 ? [...schemas][0] : null;
     };
@@ -408,6 +411,16 @@ function selfTest() {
   // The same button in an app with one client, which reaches nothing else.
   expectVerdicts('one client', one('createClient(u,k,{db:{schema:"ops"}});c.rpc("retry_visit_push");'),
     catalogueOf({ retry_visit_push: ['public'] }), { retry_visit_push: 'fail' });
+  expectVerdicts('a wrapped client', one('const f0=Bw(Ah(u,k,{db:{schema:"ops"},auth:{...z}})),BN=Bw(Ah(u,k,{db:{schema:"public"}}));f0.rpc("retry_visit_push");BN.rpc("retry_visit_push_b");'),
+    catalogueOf({ retry_visit_push: ['public'], retry_visit_push_b: ['public'] }), { retry_visit_push: 'fail', retry_visit_push_b: 'ok' });
+  expectVerdicts('a wrapped client of the portal', one('const a1=Bw(Xt("visit-calendar",{schema:"ops"})),b1=Bw(Xt("visit-calendar"));a1.rpc("retry_visit_push");b1.rpc("retry_visit_push_b");'),
+    catalogueOf({ retry_visit_push: ['public'], retry_visit_push_b: ['public'] }), { retry_visit_push: 'fail', retry_visit_push_b: 'ok' });
+
+  // The same short name used twice in a chunk: once holding a client, once a text setter (the portal's visit water).
+  expectVerdicts('one name, two uses', one('const Q=pd(a,b,{db:{schema:"public"}});async function _r(e,t){await e.rpc("get_water",{})}_r(Q,1);function z(){let[g,_r]=u();_r(``);k(e=>{_r(e.target.value)})}createClient(u,k,{db:{schema:"ops"}});'),
+    catalogueOf({ get_water: ['public'] }), { get_water: 'ok' });
+  expectVerdicts('one name, two clients', one('const Q=pd(a,b,{db:{schema:"public"}}),O=pd(a,b,{db:{schema:"ops"}});async function _r(e,t){await e.rpc("get_water",{})}_r(Q,1);_r(O,1);'),
+    catalogueOf({ get_water: ['public'] }), { get_water: 'risk' });
 
   // `.schema()` on the call and on a local name, and the factory: each goes to its own schema.
   const shapes = one(

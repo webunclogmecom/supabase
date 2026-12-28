@@ -6,7 +6,9 @@
 --            only when the job has none (its first visit, or no job), the client's previous such visit of that service.
 --   expected_date = anchor + the job's frequency (else the client's agreement frequency for that service);
 --            NULL for our disposal sites (000-*), with no anchor, or with no declared frequency.
---   late_status must agree with expected_date wherever both exist (the drawer tooltip and the red Late chip).
+--   late_status must agree with expected_date wherever both exist (the drawer tooltip and the red Late chip). The day that
+--   counts is the night a visit belongs to (fn_visit_shift): 1:30 AM on Dec 31 is the night of Dec 30, so it is on time for
+--   Dec 30 (visit 6776, 2026-12-28); and today is the Eastern day, not the server's.
 -- Fred, 2026-11-13: "the last visit of that Job ... was done on Oct, and it has a frequency of 30 days, meaning the
 -- next visit should be on Nov not Dec." A Service Call of the same service on another job must not move it.
 -- Control: run with ops.v_calendar_visit swapped for the pre-#190 body and it reports the 034-LG visit 6010 (and 67
@@ -31,8 +33,9 @@ want AS (
   SELECT id, visit_date,
          CASE WHEN client_code LIKE '000-%' OR anchor IS NULL OR freq IS NULL THEN NULL ELSE anchor + freq END AS expected
     FROM recount),
-cv AS (SELECT c.id, c.visit_date, c.expected_date, c.late_status, w.expected
-         FROM ops.v_calendar_visit c LEFT JOIN want w ON w.id = c.id),
+cv AS (SELECT c.id, CASE WHEN s.is_night THEN s.shift_date ELSE c.visit_date END AS visit_date, c.expected_date, c.late_status, w.expected
+         FROM ops.v_calendar_visit c LEFT JOIN want w ON w.id = c.id
+         CROSS JOIN LATERAL public.fn_visit_shift(c.visit_date, c.start_at, c.end_at) s),
 fails AS (
   SELECT 'expected_date differs from the recount' AS problem,
          id::text || ' ' || coalesce(expected_date::text, 'null') || ' want ' || coalesce(expected::text, 'null') AS detail
@@ -40,7 +43,7 @@ fails AS (
   UNION ALL
   SELECT 'late_status and expected_date disagree', id::text || ' ' || late_status || ' ' || expected_date::text
     FROM cv WHERE expected_date IS NOT NULL AND late_status IS NOT NULL
-     AND late_status <> CASE WHEN expected_date < CURRENT_DATE THEN 'late'
+     AND late_status <> CASE WHEN expected_date < (now() AT TIME ZONE 'America/New_York')::date THEN 'late'
                              WHEN expected_date < visit_date THEN 'will_be_late' ELSE 'on_time' END
   UNION ALL
   -- positive control: the check must see rows at all
