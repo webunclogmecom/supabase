@@ -8,6 +8,8 @@
 // Exit 0 = all pass, 1 = a case failed, 2 = UNKNOWN.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const body = (file) => {
   const f = readFileSync(resolve(file), 'utf8').replace(/\r\n/g, '\n')

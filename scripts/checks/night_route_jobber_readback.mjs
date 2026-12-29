@@ -8,6 +8,8 @@
 //                              workspace backups/ folder, never this public repo)
 // Exit 0 = Jobber matches everything, 1 = a difference, 2 = UNKNOWN (a read failed).
 import fs from 'node:fs'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT', 'JT')
 const SQL = async (q) => {
   const r = await fetch('https://api.supabase.com/v1/projects/wbasvhvvismukaqdnouk/database/query', { method: 'POST',
     headers: { Authorization: `Bearer ${process.env.SUPABASE_PAT}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) })

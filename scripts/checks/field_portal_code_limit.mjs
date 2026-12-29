@@ -3,6 +3,8 @@
 // so nothing is saved and no Slack message goes out. --control: the same questions to functions WITHOUT the limit must fail.
 // --sql <migration.sql>: rehearse a file first, in the same undone transaction.
 import fs from "node:fs";
+import { needEnv } from "../lib/need-env.mjs";
+needEnv("SUPABASE_PROJECT_ID", "SUPABASE_PAT");
 const { SUPABASE_PROJECT_ID: REF, SUPABASE_PAT: PAT } = process.env;
 const arg = (n) => { const i = process.argv.indexOf(n); return i < 0 ? null : process.argv[i + 1]; };
 const run = async (query) => { const r = await fetch(`https://api.supabase.com/v1/projects/${REF}/database/query`, { method: "POST", headers: { Authorization: `Bearer ${PAT}`, "Content-Type": "application/json" }, body: JSON.stringify({ query }) }); return { status: r.status, text: await r.text() }; };

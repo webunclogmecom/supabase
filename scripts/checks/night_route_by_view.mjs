@@ -7,6 +7,8 @@
 // Cases 25 to 63: what the hard test of the same day found (2026-12-22_1700, _1730; 49: _1615; 50 to 53: _1800; 54 to 60: _1915; 61 to 63: _2000).
 // Fixtures: visits and tasks of test client 112-YA on Sat 2027-02-13, all rolled back (P0099), no send leaves. Exit 0 pass, 1 fail, 2 unknown.
 import { readFileSync } from 'node:fs'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const i = process.argv.indexOf('--with')
 const pre = i > 0 ? readFileSync(process.argv[i + 1], 'utf8').replace(/\r\n/g, '\n').split('\nBEGIN;\n')[1].replace(/\nCOMMIT;\s*$/, '\n') : ''

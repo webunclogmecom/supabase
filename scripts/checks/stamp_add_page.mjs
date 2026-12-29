@@ -11,6 +11,8 @@
 //   P3 duplicate refused: the ticket's own page 1 picture is refused "This sheet already has this picture."
 //   CITY the automatic city email of the test manifests reads the same before and after
 // Everything runs in ONE request whose last step raises P0099 with the results, so the whole run is rolled back.
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 const control = process.env.CONTROL === '1'
 const URL0 = 'https://wbasvhvvismukaqdnouk.supabase.co/storage/v1/object/public/manifests/'
 const LAST = URL0 + 'derm/ticket-111112/page-2-check.jpg', FIRST = URL0 + 'derm/0000-check.jpg'

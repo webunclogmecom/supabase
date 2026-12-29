@@ -4,6 +4,8 @@
 //   node --env-file=.env scripts/checks/deleted_jobs_are_closed.mjs
 import fs from 'node:fs'
 import path from 'node:path'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const root = path.resolve(import.meta.dirname, '../..')
 const noComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '').replace(/(^|\s)\/\/[^\n]*/g, '$1')

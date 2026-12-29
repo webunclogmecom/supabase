@@ -10,6 +10,8 @@
 // site's own place (its property link), inside or outside. Prints property ids only; exit 0 = every site agrees.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const control = process.env.CONTROL === '1'
 const src = readFileSync(fileURLToPath(new URL('../../supabase/functions/time-on-site-samsara-recheck/index.ts', import.meta.url)), 'utf8')

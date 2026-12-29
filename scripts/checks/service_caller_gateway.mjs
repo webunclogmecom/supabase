@@ -7,16 +7,15 @@
 //   2. the gateway stops refusing a made-up secret key, or a bearer that differs from the apikey header;
 //   3. the positive control fails: a real secret key must reach the function (dry run, nothing is posted).
 // Run: node scripts/checks/service_caller_gateway.mjs      (exit 1 on any failure, exit 2 when it could not run)
-// It reads Supabase/.env itself (or ENV_FILE; a value already in the environment wins). Until 2026-12-29 it needed
-// --env-file=.env: run without it (2026-12-12, 2026-12-15) it called everything with "Bearer undefined" and printed
+// It reads Supabase/.env itself (needEnv: or ENV_FILE; a value already in the environment wins). Until 2026-12-29 it
+// needed --env-file=.env: run without it (2026-12-12, 2026-12-15) it called everything with "Bearer undefined" and printed
 // "live verify_jwt is undefined" for every function plus a 401 on the positive control, which read as a broken gateway.
 import fs from 'node:fs';
 import path from 'node:path';
+import { needEnv } from '../lib/need-env.mjs';
 
-try { process.loadEnvFile(process.env.ENV_FILE || path.resolve(import.meta.dirname, '../../.env')); } catch { /* no file: the next lines say which key is missing */ }
+needEnv('SUPABASE_PAT', 'SUPABASE_RAILWAY_SECRET_KEY');
 const ref = 'wbasvhvvismukaqdnouk', PAT = process.env.SUPABASE_PAT, secret = process.env.SUPABASE_RAILWAY_SECRET_KEY;
-const missing = Object.entries({ SUPABASE_PAT: PAT, SUPABASE_RAILWAY_SECRET_KEY: secret }).filter(([, v]) => !v).map(([k]) => k);
-if (missing.length) { console.log(`COULD NOT RUN: ${missing.join(' and ')} not set and not in Supabase/.env. Nothing was called, nothing is proven.`); process.exit(2); }
 const root = path.resolve(import.meta.dirname, '../../supabase');
 const fail = [];
 

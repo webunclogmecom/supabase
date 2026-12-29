@@ -1,6 +1,8 @@
 // The AI size search's door for staff, on the live function (2026-12-18, the Page Builder's grease traps). Reads only, unless you give
 // a model that was never searched: that is a real search, about 25 cents, stored like the others.
 //   from Supabase\:  node --env-file=.env scripts/checks/trap_size_search_live.mjs ["a new model"]
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY')
 const U = process.env.SUPABASE_URL, SR = process.env.SUPABASE_SERVICE_ROLE_KEY, J = { apikey: SR, 'Content-Type': 'application/json' }, FN = `${U}/functions/v1/intake-size-lookup`
 let bad = 0; const ok = (n, c, v) => { if (!c) bad++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : JSON.stringify(v ?? '').slice(0, 300)) }
 const g = await (await fetch(`${U}/auth/v1/admin/generate_link`, { method: 'POST', headers: { ...J, Authorization: `Bearer ${SR}` }, body: JSON.stringify({ type: 'magiclink', email: 'fred@ayache.com' }) })).json()

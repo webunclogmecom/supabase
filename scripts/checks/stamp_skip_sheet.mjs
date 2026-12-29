@@ -14,6 +14,8 @@
 //         R5 undo clears the skip
 //         R6 (real 0-page sheet) skip removes it from the 11 AM list, undo puts it back
 // Everything runs in ONE statement whose last step raises P0099 with the results, so the whole run is rolled back.
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 const sql = String.raw`
 DO $c$
 DECLARE r jsonb := '{}'; v_wm text := '99' || to_char(clock_timestamp(), 'HH24MISSUS'); v_f text; v_id bigint;

@@ -2,6 +2,8 @@
 //   node --env-file=.env scripts/checks/intake_survey_cases.mjs      about 5 s; every case is a block that undoes itself, and the whole run is rolled back
 // Why: each rule is read by several screens, the phone form and two Slack posts, and "late" must not cry wolf (Fred agreed it on measured numbers).
 // It uses the questions and answers of the real test survey 1348 (parts 1348 and 1350): keep those two forms.
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PROJECT_ID', 'SUPABASE_PAT')
 const PID = 1164, A0 = 1348, B0 = 1350
 const CASE = (name, body) => `begin ${body} raise exception using errcode = 'ZZ999', message = 'undo'; exception when sqlstate 'ZZ999' then null; when others then o := o || jsonb_build_array(jsonb_build_object('t', $q$${name}$q$, 'ok', false, 'got', sqlerrm)); end;`
 const is = (t, expr, want) => `x := coalesce(to_jsonb((${expr})), 'null'); o := o || jsonb_build_array(jsonb_build_object('t', $q$${t}$q$, 'ok', x is not distinct from $q$${JSON.stringify(want)}$q$::jsonb, 'got', x));`

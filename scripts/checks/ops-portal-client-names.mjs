@@ -11,6 +11,8 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const repo = process.argv[2] || join(process.cwd(), '..', 'Building Apps', 'Ops Portal', 'app')
 const control = process.env.CONTROL === '1'

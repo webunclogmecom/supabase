@@ -28,6 +28,8 @@
 // Everything runs in ONE request whose last step raises P0099 with the results, so the whole run is rolled back.
 import { readFileSync } from 'node:fs'
 import { docPath } from '../lib/docs-root.js'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const control = process.env.CONTROL === '1'
 const apply = process.env.APPLY === '1'

@@ -7,6 +7,8 @@
 // (2) the completion job has run successfully on GitHub since its #255 change (8714c7db); (3) the DB objects and the
 // switches, printed as they are; (4) with a date, the differences above. Exit 0 = ready, 1 = not ready, 2 = UNKNOWN.
 import { execSync } from 'node:child_process'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const PAT = process.env.SUPABASE_PAT
 const REF = 'wbasvhvvismukaqdnouk'

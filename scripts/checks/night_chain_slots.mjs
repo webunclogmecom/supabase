@@ -21,6 +21,8 @@
 // a guard), and case 22 lets a task share its visit's minute and nothing else.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { needEnv } from '../lib/need-env.mjs'
+needEnv('SUPABASE_PAT')
 
 const i = process.argv.indexOf('--with')
 let pre = ''
