@@ -153,14 +153,18 @@ async function getReadToken(force) {
     const ourByGid = new Map(ours.map(r => [r.att_gid, r]));
 
     // current Jobber attachments on this visit's notes: gid -> att
+    // A SKIPPED visit is gone from Jobber: its job's notes are read instead (its target carries the JOB's id), and what was sent
+    // from midnight of its day to noon of the next is its own (Trello #267). The visit made in its place starts after it (not_before).
+    const root = Buffer.from(t.visit_gid, 'base64').toString().includes('/Job/') ? 'job' : 'visit';
+    const onSkipped = vis.skipped && (iso => Date.parse(iso) >= Date.parse(vis.skipped.from) && Date.parse(iso) < Date.parse(vis.skipped.until));
     let notes = [], cursor = null;
     try {
       do {
-        const d = await gql(`query($id:EncodedId!,$after:String){ visit(id:$id){ notes(first:10,after:$after){ nodes{ __typename
+        const d = await gql(`query($id:EncodedId!,$after:String){ ${root}(id:$id){ notes(first:10,after:$after){ nodes{ __typename
           ... on ClientNote { id pinned message createdAt fileAttachments(first:100){ nodes{ id fileName contentType fileSize url downloadUrl } pageInfo{ hasNextPage } } }
           ... on JobNote    { id pinned message createdAt fileAttachments(first:100){ nodes{ id fileName contentType fileSize url downloadUrl } pageInfo{ hasNextPage } } }
         } pageInfo{ hasNextPage endCursor } } } }`, { id: t.visit_gid, after: cursor });
-        const vn = d.visit?.notes; if (!vn) break; notes.push(...vn.nodes); cursor = vn.pageInfo.hasNextPage ? vn.pageInfo.endCursor : null;
+        const vn = d[root]?.notes; if (!vn) break; notes.push(...vn.nodes); cursor = vn.pageInfo.hasNextPage ? vn.pageInfo.endCursor : null;
       } while (cursor && notes.length < 200);
     } catch (e) { errors++; console.log(`  v${t.visit_id} ERR: ${e.message.slice(0, 70)}`); continue; }
 
@@ -217,8 +221,9 @@ async function getReadToken(force) {
       return Math.abs(n - visitMs) <= NOTE_WINDOW_DAYS * 86400000;
     };
 
-    const jobNoteCandidates = [...curAtt.keys()].filter(g => curAtt.get(g).noteType === 'JobNote' && !ourByGid.has(g));
-    const inWindow = jobNoteCandidates.filter(g => withinWindow(curAtt.get(g).noteCreatedAt));
+    const jobNoteCandidates = [...curAtt.keys()].filter(g => curAtt.get(g).noteType === 'JobNote' && !ourByGid.has(g)
+      && !(Date.parse(curAtt.get(g).noteCreatedAt) < Date.parse(vis.not_before))); // no not_before = NaN = kept
+    const inWindow = jobNoteCandidates.filter(g => (onSkipped || withinWindow)(curAtt.get(g).noteCreatedAt));
     const skippedByWindow = jobNoteCandidates.length - inWindow.length;
 
     // 🛑 THE DATE THE PICTURES WERE TAKEN DECIDES (2026-12-26, Trello #294, Fred: "the issue is knowing how pictures that late can
@@ -228,7 +233,7 @@ async function getReadToken(force) {
     // visit more than 3 days from every date it has.
     const owners = new Map();
     try {
-      const asked = jobNoteCandidates.filter(g => inWindow.includes(g) || Date.parse(curAtt.get(g).noteCreatedAt) <= Date.parse(vis.late_until));
+      const asked = onSkipped ? [] : jobNoteCandidates.filter(g => inWindow.includes(g) || Date.parse(curAtt.get(g).noteCreatedAt) <= Date.parse(vis.late_until));
       for (const noteGid of new Set(asked.map(g => curAtt.get(g).noteGid))) {
         const files = [...curAtt.values()].filter(a => a.noteGid === noteGid), postedAt = files[0].noteCreatedAt;
         if (Date.parse(postedAt) < visitMs - NOTE_WINDOW_DAYS * 86400000) continue; // posted before this visit
@@ -267,11 +272,11 @@ async function getReadToken(force) {
     // completed_at differs in 11 of 11 (249-LOU 2026-08-14: 18:10 vs 07:07, eleven hours).
     // A visit with no completed_at falls back to noon(visit_date); mixing anchors is fine,
     // the comparison only needs a total order, and each side uses its best available time.
-    let toAdd = inWindow.filter(g => {
+    let toAdd = onSkipped ? inWindow : inWindow.filter(g => {
       const { noteGid, noteCreatedAt: postedAt } = curAtt.get(g), owner = owners.get(noteGid);
       return owner ? owner === t.visit_id : !takenFarFrom({ visit_date: t.visit_date, postedAt, ...datesOfNote.get(noteGid) });
     });
-    if (toAdd.length) {
+    if (toAdd.length && !onSkipped) {
       const sibs = vis.sibs;
       if (sibs.length) {
         const noonMs = (d) => Date.parse(`${String(d).slice(0, 10)}T12:00:00Z`);
@@ -324,6 +329,22 @@ async function getReadToken(force) {
     const toRemove = ENABLE_REMOVE ? ours.filter(removable) : [];
     const doRemove = ENABLE_REMOVE && curAtt.size > 0 && toRemove.length > 0; // guard: never remove on an empty Jobber response
     const wouldRemoveGated = !ENABLE_REMOVE ? ours.filter(removable).length : 0;
+    // the note's row, made if we do not have it; one imported earlier by the daily job (jobber_notes_photos.js) sits on no visit: give it this one
+    const noteRowOf = async (n) => {
+      let noteId = (await api('GET', `entity_source_links?entity_type=eq.note&source_system=eq.jobber&source_id=eq.${q(n.id)}&select=entity_id&limit=1`))[0]?.entity_id;
+      if (!noteId) {
+        const ins = await api('POST', 'notes', { client_id: t.client_id, visit_id: t.visit_id, body: n.message || '', note_date: n.createdAt || new Date().toISOString(), source: 'jobber_note_sync' }, 'return=representation');
+        noteId = ins[0].id;
+        await api('POST', 'entity_source_links?on_conflict=entity_type,source_system,source_id', { entity_type: 'note', entity_id: noteId, source_system: 'jobber', source_id: n.id }, 'resolution=ignore-duplicates,return=minimal');
+      }
+      await api('PATCH', `notes?id=eq.${Number(noteId)}&visit_id=is.null`, { visit_id: t.visit_id }, 'return=minimal');
+      return noteId;
+    };
+    // the words count on a skipped visit too, with or without a picture ("the restaurant is packed")
+    for (const n of notes.filter(n => onSkipped && n.__typename === 'JobNote' && n.message?.trim() && onSkipped(n.createdAt))) {
+      console.log(`  v${t.visit_id}: note of the skipped visit, ${n.createdAt}`);
+      if (EXECUTE) try { await noteRowOf(n); } catch (e) { errors++; console.log(`    note ERR: ${e.message.slice(0, 70)}`); }
+    }
     if (!toAdd.length && !doRemove) continue;
     changedVisits++;
     console.log(`  v${t.visit_id}: +${toAdd.length} add${doRemove ? `, -${toRemove.length} remove` : (wouldRemoveGated ? `, (${wouldRemoveGated} would-remove — gated)` : '')}`);
@@ -337,16 +358,7 @@ async function getReadToken(force) {
     for (const g of toAdd) {
       const att = curAtt.get(g);
       try {
-        // ensure note row (job note -> visit-scoped)
-        let noteRow = await api('GET', `entity_source_links?entity_type=eq.note&source_system=eq.jobber&source_id=eq.${q(att.noteGid)}&select=entity_id&limit=1`);
-        let noteId = noteRow[0]?.entity_id;
-        if (!noteId) {
-          const ins = await api('POST', 'notes', { client_id: t.client_id, visit_id: t.visit_id, body: att.noteMsg, note_date: att.noteCreatedAt || new Date().toISOString(), source: 'jobber_note_sync' }, 'return=representation');
-          noteId = ins[0].id;
-          await api('POST', 'entity_source_links?on_conflict=entity_type,source_system,source_id', { entity_type: 'note', entity_id: noteId, source_system: 'jobber', source_id: att.noteGid }, 'resolution=ignore-duplicates,return=minimal');
-        }
-        // a job note imported earlier by the daily job (jobber_notes_photos.js) sits on no visit: give it this one
-        await api('PATCH', `notes?id=eq.${Number(noteId)}&visit_id=is.null`, { visit_id: t.visit_id }, 'return=minimal');
+        const noteId = await noteRowOf({ id: att.noteGid, message: att.noteMsg, createdAt: att.noteCreatedAt });
         // reuse an existing photo for this attachment gid ONLY if the photo row still
         // exists — there are ~4k stale photo esls (source_system='jobber') pointing at
         // photos a historical cleanup deleted (esl has no cascade). The JOIN filters
