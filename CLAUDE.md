@@ -205,7 +205,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 ### [This computer, HR, commits](../../UnclogMe/Supabase/docs/rules/working-here.md)
 - Message Viktor only when Fred asks. He must not create clients in Jobber, but his connection can. Moves, renames, closes and deletes go through our apps: a date moved in Jobber may not reach us by webhook.
 - Git times here are 6 hours ahead of Eastern: a commit at 00:54 was made at 6:54 PM the day before.
-- After a schedule change: `node scripts/checks/timed-jobs-inventory.mjs --write`, and commit the record. A script finds the docs through `scripts/lib/docs-root.js`, never `../../docs`.
+- After a schedule change: `node scripts/checks/timed-jobs-inventory.mjs --write`, and commit the record. A script finds the docs through `scripts/lib/docs-root.js`, never `../../docs`. A check that reads a key starts with `needEnv(...)` (`scripts/lib/need-env.mjs`): its "COULD NOT RUN" is neither a finding nor a pass (check `checks_load_their_keys.mjs`).
 - A plan or billing change strips Prod's add-ons: check `ci_medium`, the sign-in timeouts and `max_connections` after it. A direct database connection needs `sslmode=require`.
 - Pay and bonuses change only through `hr` functions (`hr.set_person_bonus`, `hr.set_visit_bonus`, `hr.set_shift_bonus`). Amounts are per person, an approved bonus is never re-priced by itself, and only people with the `hr_pay` switch see rates and pay.
 - Price a day with `hr.fn_rate_on`, a pending bonus with `hr.fn_visit_rate_on` / `hr.fn_shift_rate_on`, never from `hr.pay_rates` (replaced amounts stay in it). Approved bonuses = `hr.bonus_events` net of its reversals: a changed bonus has more than one grant.
