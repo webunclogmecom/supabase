@@ -67,10 +67,14 @@ function reply(id, group, levels, modes = {}) {
   return { employee_id: id, group, apps }
 }
 const every = (lvl) => Object.fromEntries(TOP.map((a) => [a, lvl]))
-const control = Boolean(process.env.CONTROL) && process.env.CONTROL !== 'menu' && process.env.CONTROL !== 'finances'
+const control = Boolean(process.env.CONTROL) && !['menu', 'finances', 'board'].includes(process.env.CONTROL)
 const noMenu = process.env.CONTROL === 'menu'
 const financesControl = process.env.CONTROL === 'finances'
 const ONLY = process.env.ONLY
+// BOARD=1: the build whose Home is the board of tasks (portal branch supabase/home-board, 2026-12-29). Without it the Home
+// of the two lists is expected, which is what is live until that branch is published. On the day it is published this
+// becomes the only way: take the switch out, with the two-lists answers it keeps.
+const BOARD = Boolean(process.env.BOARD)
 const ADMIN = { who: 'Fred Zerpa', group: 'admin', r: reply(2, 'admin', { ...every('edit'), pp_forms: 'yes' }), menu: ADMIN_MENU }
 const OFFICE = { who: 'Diego Test', group: 'office', r: reply(28, 'office', every('edit')), menu: OFFICE_MENU }
 const FIELD = { who: 'Mark Test', group: 'field', hello: ', Mark', r: reply(59, 'field', { pp_forms: 'yes' }), menu: ['home', 'my-forms'] }
@@ -127,6 +131,20 @@ function cannedHome(c) {
   }
   return out
 }
+// The Home's board, answered here: two late visits (one card), a request, a call first and, for someone who can open the
+// Manifests, a manifest row. Every name is invented.
+function cannedBoard(c) {
+  const lines = [], add = (key, task, label, row) => lines.push({ key, task, label, row })
+  if (can(c, 'visit_calendar')) {
+    for (const id of [9001, 9002]) add(`visit-${id}`, 'late', '000-ZZ', { kind: 'late_today', id, client_id: 450, code: '000-ZZ', date: DAY, start_at: new Date(Date.now() + 36e5).toISOString(), all_day: false, truck: 'Moises', late: true })
+    add('request-1', 'request', '000-ZZ', { kind: 'request', id: 1, client_id: 450, code: '000-ZZ', call: false, age: 3 })
+    add('request-2', 'call', '000-ZZ', { kind: 'request', id: 2, client_id: 450, code: '000-ZZ', call: true, age: 40 })
+  }
+  if (can(c, 'derm_tracker')) add('manifest-Miami-Dade #000001', 'manifest:Missing Docs', '#000001', { kind: 'manifest', key: 'Miami-Dade #000001', number: '000001', what: 'Missing Docs', tone: 'warn', more: 0, age: 12 })
+  const me = c.r?.employee_id ?? 2
+  const tasks = Object.fromEntries([...new Set(lines.map((l) => l.task))].map((t) => [t, { opened_at: new Date().toISOString(), taken_by: null, taken_at: null, moved_to: null, moved_by: null, done_at: null, comments: 0 }]))
+  return { date: DAY, night: false, me, lines, waits: {}, done: [], tasks, who: { late: [{ id: me, fyi: false }], request: [{ id: me, fyi: false }] }, approvers: [], names: { '000-ZZ': 'Canned Diner' }, people: { [me]: { name: c.who, color: '#14B8A6', photo: null } } }
+}
 const cannedMine = (c) => ({
   date: DAY, done_7d: 4,
   stops: [{ id: 9072, at: null, all_day: true, status: 'scheduled', late: false, code: '000-ZZ', client: 'Canned Diner', address: '1 Test St', city: 'Miami', zone: 'MID', lat: 25.8, lng: -80.2, work: 'Pumping', manholes: 2, trap: 1000, derm: true, open_from: '21:00', open_to: '06:00', truck: 'Moises', site_file: 'canned-site-file' }],
@@ -138,10 +156,12 @@ const kindOf = (c) => c.kind ?? (c.group === 'field' ? 'field' : c.group === 'ad
 function partsFor(c) {
   if (kindOf(c) === 'field') return ['next', 'stops', 'truck', 'forms', 'week', 'outside']
   if (!opensAny(c)) return [] // the greeting and how to get an app, nothing else
-  // An admin: the graph (the Client App's months) beside the numbers, then the two lists.
-  if (c.group === 'admin') return ['business', ...(can(c, 'client_app') ? ['year'] : []), 'numbers', 'now', 'waiting']
-  // The office: the two lists, then the side column by what they can open.
-  return ['now', 'waiting', ...(can(c, 'visit_calendar') ? ['today', 'week'] : []), ...(can(c, 'admin_review') ? ['review'] : [])]
+  // An admin: the graph (the Client App's months) beside the numbers, then the board of tasks (2026-12-29: it took the
+  // place of the two lists, Fred's pick P1).
+  const tasks = BOARD ? ['board'] : ['now', 'waiting']
+  if (c.group === 'admin') return ['business', ...(can(c, 'client_app') ? ['year'] : []), 'numbers', ...tasks]
+  // The office: the board, then in a row under it the boxes they can open.
+  return [...tasks, ...(can(c, 'visit_calendar') ? ['today', 'week'] : []), ...(can(c, 'admin_review') ? ['review'] : [])]
 }
 
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true })
@@ -207,6 +227,14 @@ async function signedIn(c, w, h, goto = PORTAL) {
       // unopened emails"). c.waiting gives another one.
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(c.waiting ?? { call_first: 1, requests_open: 3, time_on_site: 6, photos_unsorted: 8, city_emails: 0, stamp_sheets: 0, unopened_emails: 9 }) })
     }
+    // The Home's board (2026-12-29): one read, answered here. Its own saves are noted and answered with nothing.
+    if (/rpc\/portal_board/.test(u)) {
+      seen.boardAsked = true
+      if (!opensAny(c)) return r.fulfill(REFUSED)
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(process.env.CONTROL === 'board' ? { ...cannedBoard(c), lines: [] } : cannedBoard(c)) })
+    }
+    if (/rpc\/board_task/.test(u)) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ events: [{ id: 1, kind: 'listed', words: 'listed it', line: null, by: null, at: new Date().toISOString() }], people: {} }) })
+    if (/rpc\/board_(take|move|wait|back|comment|fixed)/.test(u)) { (seen.board ??= []).push([u.match(/rpc\/(board_[a-z]+)/)[1], r.request().postDataJSON()]); return r.fulfill({ status: 204, body: '' }) }
     if (/rpc\/portal_home_lists/.test(u)) {
       seen.listsAsked = true
       if (!opensAny(c)) return r.fulfill(REFUSED)
@@ -418,7 +446,11 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
           if (seen.mineOffDoor) fails.push('portal_my_work asked outside its door (POST, schema ops)')
         } else if (Boolean(seen.homeAsked) !== opensAny(c)) fails.push(seen.homeAsked ? 'asked portal_home, which the database refuses a person with no app open' : 'portal_home was not read')
         // The apps outside the portal, each in a new tab to its own host.
-        if (kindOf(c) !== 'field' && Boolean(seen.listsAsked) !== opensAny(c)) fails.push(seen.listsAsked ? 'asked portal_home_lists with no app open' : 'portal_home_lists was not read')
+        if (BOARD) {
+          if (kindOf(c) !== 'field' && Boolean(seen.boardAsked) !== opensAny(c)) fails.push(seen.boardAsked ? 'asked portal_board with no app open' : 'portal_board was not read')
+          // The board's read holds the rows of the two lists: the page never asks for them a second time.
+          if (seen.listsAsked) fails.push('the Home asked portal_home_lists: the board reads portal_board')
+        } else if (kindOf(c) !== 'field' && Boolean(seen.listsAsked) !== opensAny(c)) fails.push(seen.listsAsked ? 'asked portal_home_lists with no app open' : 'portal_home_lists was not read')
         // Only a driver's Home shows the apps outside (Fred, 2026-12-18: off the office's and the admins' Home).
         if (JSON.stringify(got.outside.map(([n]) => n)) !== JSON.stringify(kindOf(c) === 'field' ? c.out : [])) fails.push(`outside ${got.outside.map(([n]) => n).join('|')}`)
         for (const [name, target, href] of got.outside) if (target !== '_blank' || !/^https:/.test(href)) fails.push(`${name} opens "${target} ${href}" in the same tab`)
@@ -448,6 +480,93 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     report(w, c.name, fails)
     await ctx?.close().catch(() => {})
   }
+
+  // The Home's board of tasks (2026-12-29, Fred: "K1, T1, P1 and all defaults"): the columns by when, one card per problem,
+  // a task as a window with the Solution first, the board's own saves, and a drag that is always answered in words (his
+  // words that morning: it must work "the way they should work like with the drag n drop", with plain errors).
+  // CONTROL=board answers the read with no lines: this block must then FAIL.
+  if (BOARD) await block(w, h, "the Home's board", OFFICE, PORTAL, async ({ page, seen, fails }) => {
+    await page.waitForSelector('[data-home-part="board"] [data-task]', { timeout: 15000 }).catch(() => fails.push('no card on the board'))
+    const got = await page.evaluate(() => {
+      const vis = (el) => el.getBoundingClientRect().width > 0
+      return {
+        cols: [...document.querySelectorAll('[data-col]')].filter(vis).map((c) => c.getAttribute('data-col') + ':' + c.querySelectorAll('[data-task]').length),
+        titles: [...document.querySelectorAll('[data-task]')].map((c) => c.getAttribute('aria-label')),
+        h1: document.querySelector('main h1')?.textContent ?? '',
+        lists: document.querySelectorAll('[data-home-part="now"], [data-home-part="waiting"]').length,
+        sideways: document.documentElement.scrollWidth > window.innerWidth,
+      }
+    })
+    const wantCols = w >= 768 ? ['now:1', 'today:1', 'week:2', 'wait:0', 'done:0'] : ['now:1']
+    if (JSON.stringify(got.cols) !== JSON.stringify(wantCols)) fails.push(`columns ${got.cols.join(' ')}`)
+    if (!got.titles.includes('2 visits of today are past the date their job is due')) fails.push('the two late visits are not one card')
+    if (got.h1 !== '4 tasks for the office, 1 for right now') fails.push(`first sentence "${got.h1}"`)
+    if (got.lists) fails.push('the two lists are still drawn')
+    if (got.sideways) fails.push('sideways scroll')
+    // a task opens as a window: its lines, then Solution, Comments, Activity in his order (on a phone the Solution is first)
+    await tap(page.locator('[data-task="late"]'), fails, 'the late card')
+    const win = page.locator('[data-task-window="late"]')
+    await win.waitFor({ timeout: 8000 }).catch(() => fails.push('the task did not open'))
+    const order = await win.evaluate((el) => [...el.querySelectorAll('h3')].filter((x) => !x.closest('[data-activity-timeline]')).map((x) => x.textContent.replace(/\d+$/, '').trim())).catch(() => [])
+    const want = w >= 860 ? ['In this task', 'Solution', 'Comments', 'Activity'] : ['Solution', 'In this task', 'Comments', 'Activity']
+    if (JSON.stringify(order) !== JSON.stringify(want)) fails.push(`the window's order: ${order.join(', ')}`)
+    if ((await win.locator('[data-line]').count()) !== 2) fails.push('not two lines in the task')
+    await page.waitForTimeout(400); await shot(page, w, 'board task')
+    // "I am on it" is saved by the board's own function
+    await tap(win.locator('[data-take]'), fails, 'I am on it')
+    await page.waitForTimeout(600)
+    if (!(seen.board ?? []).some(([fn, a]) => fn === 'board_take' && a.p_task === 'late' && a.p_on === true)) fails.push('I am on it was not saved')
+    // "Waiting on others": Save stays off and says what is missing, then saves its lines with who, until and why
+    await tap(win.locator('[data-aside-all]'), fails, 'Waiting on others')
+    const dlg = page.locator('[data-board-wait]')
+    const need = await dlg.locator('[data-need]').textContent({ timeout: 5000 }).catch(() => '')
+    if (need !== 'Still needed: who we are waiting for and the reason, in a few words.') fails.push(`the wait window says "${need}"`)
+    if (!(await dlg.getByRole('button', { name: 'Set it aside' }).isDisabled().catch(() => false))) fails.push('Set it aside is on with nothing typed')
+    await dlg.locator('input[type=text]').fill('the client').catch(() => {}); await dlg.locator('textarea').fill('They call back').catch(() => {})
+    await tap(dlg.getByRole('button', { name: 'Set it aside' }), fails, 'Set it aside')
+    await page.waitForTimeout(600)
+    const wait = (seen.board ?? []).find(([fn]) => fn === 'board_wait')
+    if (!wait || wait[1].p_lines.length !== 2 || wait[1].p_on !== 'the client' || wait[1].p_why !== 'They call back') fails.push('Waiting on others was not saved with its lines, who and why')
+    if (await win.count()) { await tap(win.getByRole('button', { name: 'Close' }), fails, 'Close'); await page.waitForTimeout(400) }
+    if (await win.count()) fails.push('the task did not close')
+    if (w < 768) {
+      // a phone: one column at a time, picked from a row of words; the three dots do the moves
+      await tap(page.locator('[data-pick-col="week"]'), fails, 'This week on a phone')
+      const cols = await page.evaluate(() => [...document.querySelectorAll('[data-col]')].filter((c) => c.getBoundingClientRect().width > 0).map((c) => c.getAttribute('data-col')))
+      if (JSON.stringify(cols) !== '["week"]') fails.push(`a phone shows ${cols.join(' ')}`)
+      await tap(page.locator('[data-task="request"] [data-card-menu]'), fails, 'the three dots')
+      await tap(page.getByRole('menuitem', { name: 'Move to "Right now"' }), fails, 'Move to "Right now"')
+      await page.waitForTimeout(600)
+      if (!(seen.board ?? []).some(([fn, a]) => fn === 'board_move' && a.p_task === 'request' && a.p_to === 'now')) fails.push('the three dots did not save the move')
+      await shot(page, w, 'board phone')
+      return
+    }
+    // a real drag: the card in the hand says what the drop does on the column under it, or why it cannot (the words are on
+    // the card: in the column the card itself hid them), and the column shows where it lands only when it can
+    const mid = (b) => [b.x + b.width / 2, b.y + 90]
+    const grab = async (key) => { const b = await page.locator(`[data-task="${key}"]`).boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + 24); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 14, b.y + 34, { steps: 4 }) }
+    const toDone = mid(await page.locator('[data-col="done"]').boundingBox()), toNow = mid(await page.locator('[data-col="now"]').boundingBox())
+    await grab('request')
+    await page.mouse.move(...toDone, { steps: 10 }); await page.waitForTimeout(250)
+    const no = await page.locator('[data-carried-says="no"]').textContent({ timeout: 3000 }).catch(() => '')
+    if (no !== 'A task is done when the app sees every line fixed. Open it and fix what is left.') fails.push(`over Done today the card says "${no}"`)
+    if (await page.locator('[data-col="done"] [data-drop]').count()) fails.push('Done today shows a place to land')
+    await shot(page, w, 'board drag refused')
+    await page.mouse.move(...toNow, { steps: 10 }); await page.waitForTimeout(250)
+    const yes = await page.locator('[data-carried-says="yes"]').textContent({ timeout: 3000 }).catch(() => '')
+    if (yes !== 'Drop here: you choose to do it right now.') fails.push(`over Right now the card says "${yes}"`)
+    if (!(await page.locator('[data-col="now"] [data-drop="yes"]').count())) fails.push('Right now shows no place to land')
+    await shot(page, w, 'board drag allowed')
+    await page.mouse.up(); await page.waitForTimeout(700)
+    if (!(seen.board ?? []).some(([fn, a]) => fn === 'board_move' && a.p_task === 'request' && a.p_to === 'now')) fails.push('the drop was not saved')
+    if (await page.locator('[data-task-window]').count()) fails.push('the drop opened the task')
+    // dropped on Done today: nothing is saved, and the column says why
+    await grab('call')
+    await page.mouse.move(...toDone, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(500)
+    if (!(await page.locator('[data-col="done"] [data-refused]').count())) fails.push('a refused drop says nothing')
+    if ((seen.board ?? []).some(([fn, a]) => fn === 'board_move' && a.p_task === 'call')) fails.push('a refused drop was saved')
+    await shot(page, w, 'board')
+  })
 
   // The HR module: opens from its tile, labels its own requests, and the shell keeps its own label. Its two links are menu
   // items now: the page's own heading says Employees, and Access is in an admin's menu (in the drawer on a phone). An office
@@ -556,7 +675,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     if (got.overflow) fails.push('sideways scroll')
     const visits = await readBar(page, w >= 768)
     if (!visits.links.includes('/derm/manifests/visits')) fails.push('the Visits tab is not in the bar on the Visits page')
-    const own = Object.entries(seen.labels).filter(([k]) => !/get_my_access|portal_waiting|portal_home|portal_search/.test(k))
+    const own = Object.entries(seen.labels).filter(([k]) => !/get_my_access|portal_waiting|portal_home|portal_board|board_task|portal_search/.test(k))
     if (!own.length) fails.push('the module asked for no data')
     for (const [k, v] of own) if (![...v].every((x) => x === 'derm-tracker')) fails.push(`${k} labelled "${[...v].join(',')}"`)
     if (seen.errors.length) fails.push('page error: ' + seen.errors[0])
@@ -620,7 +739,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
       if (got.links.includes('/stamp') !== stamp) fails.push(stamp ? 'no door to the sheet list for a person with Stamp Studio' : 'a door to the sheet list for a person without Stamp Studio')
       if (got.overflow) fails.push('sideways scroll')
       // the reads of the page: DERM's labelled derm-tracker, and no stamp view asked
-      const asked = (seen.stampAsked ?? []).filter((x) => !/get_my_access|portal_waiting|portal_home|portal_search|employees/.test(x.name))
+      const asked = (seen.stampAsked ?? []).filter((x) => !/get_my_access|portal_waiting|portal_home|portal_board|board_task|portal_search|employees/.test(x.name))
       // M2 (2026-12-14): the list is ONE read, derm.manifest_list_rows(), plus the Archived fold; never the old reads again
       for (const want of ['rpc/manifest_list_rows', 'rpc/archived_manifest_rows']) if (!asked.some((x) => x.name === want)) fails.push(`the page did not ask ${want}`)
       for (const old of ['derm_manifests', 'rpc/manifest_row_states', 'manifest_visits', 'visits', 'manifests', 'manifest_recipients', 'manifest_health', 'v_visit_city_email_sends']) if (asked.some((x) => x.name === old)) fails.push(`the list still asked ${old}`)
@@ -776,7 +895,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
       if (/This page didn't load|You do not have access/.test(bar.body)) fails.push(`${path} did not open`)
     }
     if (!/Admin Review/.test(await page.title())) fails.push(`title "${await page.title()}"`)
-    const own = Object.entries(seen.labels).filter(([k]) => !/get_my_access|portal_waiting|portal_home|portal_search/.test(k))
+    const own = Object.entries(seen.labels).filter(([k]) => !/get_my_access|portal_waiting|portal_home|portal_board|board_task|portal_search/.test(k))
     if (!own.length) fails.push('the module asked for no data')
     for (const [k, v] of own) if (![...v].every((x) => x === 'admin-review')) fails.push(`${k} labelled "${[...v].join(',')}"`)
     if (seen.errors.length) fails.push('page error: ' + seen.errors[0])
@@ -824,7 +943,7 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     if (w >= 768 && OLD_NAMES.test(bar.text)) fails.push(`bar still names the app: "${bar.text.slice(0, 40)}"`)
     if (bar.sideways > 0) fails.push(`scrolls sideways by ${bar.sideways} px`)
     if (!/Picture Planner/.test(await page.title())) fails.push(`title "${await page.title()}"`)
-    const own = Object.entries(seen.labels).filter(([k]) => !/get_my_access|portal_waiting|portal_home|portal_search/.test(k))
+    const own = Object.entries(seen.labels).filter(([k]) => !/get_my_access|portal_waiting|portal_home|portal_board|board_task|portal_search/.test(k))
     if (!own.length) fails.push('the module asked for no data')
     for (const [k, v] of own) if (![...v].every((x) => x === 'picture-planner')) fails.push(`${k} labelled "${[...v].join(',')}"`)
     await tap(page.locator(`${w >= 768 ? BAR : 'main'} a[href="/planner/forms"]`), fails, 'the Forms tab')
