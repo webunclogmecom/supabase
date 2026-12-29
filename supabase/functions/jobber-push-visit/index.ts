@@ -28,6 +28,17 @@ const GQL_VERSION = "2026-04-16";
 const TZ = "America/New_York";
 const db = createClient(SUPABASE_URL, SERVICE_KEY);
 
+// A read that FAILS is a failure, never "no such row" (2026-12-29, after the restart of that day).
+// supabase-js answers { data: null, error } when the Data API refuses (504 PGRST003, pool full) or is
+// down; code that looked only at `data` took that for an empty answer: the visit read said "visit gone"
+// and the visit was marked CONFIRMED with nothing sent to Jobber. Thrown here, it lands in the catch at
+// the bottom: flag push_exception + sync_state 'failed', which fn_calendar_push_auto_retry sends again.
+// Test: failed-read.test.mjs. Never read `data` alone on a read that decides something.
+function must<T>(what: string, r: { data: T; error?: { message?: string } | null }): T {
+  if (r.error) throw new Error(`database did not answer (${what}): ${r.error.message ?? "no message"}`);
+  return r.data;
+}
+
 // ---- Jobber write token: read + refresh from webhook_tokens('jobber_write') ----
 async function getJobberToken(): Promise<string> {
   const { data, error } = await db.from("webhook_tokens")
@@ -102,7 +113,9 @@ async function jobberGid(entityType: string, entityId: number, requireRead = fal
   const { data, error } = await db.from("entity_source_links")
     .select("source_id").eq("entity_type", entityType).eq("entity_id", entityId)
     .eq("source_system", "jobber").maybeSingle();
-  if (requireRead && error) throw new Error("could not verify existing Jobber visit link");
+  // 2026-12-29: every caller needs the read, not only the create race. A failed read used to read as
+  // "unlinked": a delete answered "no link" and settled, an update fell into the create path.
+  if (error) throw new Error(requireRead ? "could not verify existing Jobber visit link" : `database did not answer (${entityType} link): ${error.message ?? "no message"}`);
   return data?.source_id ?? null;
 }
 
@@ -166,12 +179,12 @@ async function resolveJobGid(visit: any): Promise<{ gid: string } | { error: str
     // ANOTHER client's job (bad backfill / raw PATCH — create_calendar_visit validates this,
     // but PostgREST inserts don't) would be filed under the WRONG client's Jobber schedule
     // and invoice. Refuse instead.
-    const { data: job } = await db.from("jobs").select("client_id").eq("id", visit.job_id).maybeSingle();
+    const job = must("job", await db.from("jobs").select("client_id").eq("id", visit.job_id).maybeSingle());
     if (job && job.client_id !== visit.client_id) return { error: `job_client_mismatch: job ${visit.job_id} belongs to client ${job.client_id}, visit is client ${visit.client_id}` };
     const g = await jobberGid("job", visit.job_id);
     return g ? { gid: g } : { error: `job_id=${visit.job_id} has no jobber link` };
   }
-  const { data: jobs } = await db.from("jobs").select("id,job_status").eq("client_id", visit.client_id);
+  const jobs = must("jobs of the client", await db.from("jobs").select("id,job_status").eq("client_id", visit.client_id));
   const active = (jobs || []).filter((j: any) => !["archived", "closed", "destroyed"].includes(j.job_status));
   if (active.length === 1) {
     const g = await jobberGid("job", active[0].id);
@@ -376,7 +389,7 @@ async function recordScheduleSent(visitId: number, visit: any, sched: any, slot:
 // so the empty-items guard below no-ops them — leaving the Jobber visit's inherited lines
 // intact. Idempotent: deletes the visit's existing Jobber line items first, then re-creates.
 async function syncVisitLineItems(token: string, visit: any, visitGid: string, isUpdate: boolean) {
-  const { data: items } = await db.from("line_items").select("name,description,quantity,unit_price").eq("visit_id", visit.id);
+  const items = must("line items", await db.from("line_items").select("name,description,quantity,unit_price").eq("visit_id", visit.id));
   if (!items || !items.length) return;
   // ⚠ NO-OP OVERRIDE GUARD (2026-08-03, Fred: "stop the bleeding at the source").
   // create_calendar_visit writes one visit-scoped row per picked service at
@@ -522,7 +535,7 @@ async function stripInheritedLineItemsFixedPrice(token: string, jobGid: string, 
 
 async function handle(op: string, visitId: number, payloadGid?: string, changed?: string[]) {
   const token = await getJobberToken();
-  const { data: visit } = await db.from("visits").select("*").eq("id", visitId).maybeSingle();
+  const visit = must("visit", await db.from("visits").select("*").eq("id", visitId).maybeSingle());
 
   // ---- DELETE (deleted_at set, Calendar cancel = visit_status'cancelled', skip = 'skipped', or explicit op) ----
   if (op === "delete" || (visit && (visit.deleted_at || visit.visit_status === "cancelled" || visit.visit_status === "skipped"))) {
@@ -604,8 +617,8 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     }
 
     // unlink so a later un-cancel (upsert) cleanly re-creates instead of editing a dead GID
-    await db.from("entity_source_links").delete()
-      .eq("entity_type", "visit").eq("entity_id", visitId).eq("source_system", "jobber");
+    must("unlink", await db.from("entity_source_links").delete()
+      .eq("entity_type", "visit").eq("entity_id", visitId).eq("source_system", "jobber"));
     console.log(`[push] deleted Jobber visit ${gid} + unlinked (our visit ${visitId})`);
     return { ok: true, deleted: gid };
   }
@@ -663,7 +676,7 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
   const teamGids: string[] = [];
   const teamUnmapped: number[] = [];
   {
-    const { data: teamRows } = await db.from("visit_team").select("employee_id").eq("visit_id", visit.id);
+    const teamRows = must("crew", await db.from("visit_team").select("employee_id").eq("visit_id", visit.id));
     const empIds = (teamRows && teamRows.length)
       ? teamRows.map((r: any) => r.employee_id)
       : (visit.assigned_driver_id ? [visit.assigned_driver_id] : []);
@@ -794,8 +807,8 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
     // The Jobber visit is gone. UNLINK so we stop editing a ghost — this matches what the
     // delete path already does, and its own comment states the intent: "unlink so a later
     // un-cancel (upsert) cleanly re-creates instead of editing a dead GID".
-    await db.from("entity_source_links").delete()
-      .eq("entity_type", "visit").eq("entity_id", visitId).eq("source_system", "jobber");
+    must("unlink", await db.from("entity_source_links").delete()
+      .eq("entity_type", "visit").eq("entity_id", visitId).eq("source_system", "jobber"));
 
     // ⚠ DELIBERATELY NOT falling through to CREATE in the same run. Unlinking is enough:
     // the next real push takes the CREATE branch on purpose. Silently re-creating a visit
@@ -822,7 +835,7 @@ async function handle(op: string, visitId: number, payloadGid?: string, changed?
   // A cron SA visit beyond that window stays DB-ONLY (the Calendar shows 6 months); the
   // generator's daily promote step creates it in Jobber once it rolls into the 60-day window.
   {
-    const { data: inScope } = await db.rpc("fn_visit_in_jobber_scope", { p_visit_id: visitId });
+    const inScope = must("Jobber window", await db.rpc("fn_visit_in_jobber_scope", { p_visit_id: visitId }));
     if (inScope === false) {
       console.log(`[push] visit ${visitId} (${visit.visit_date}, ${visit.source}) beyond Jobber 60d horizon — DB-only, not created`);
       return { ok: true, note: "beyond-jobber-horizon" };

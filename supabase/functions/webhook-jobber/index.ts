@@ -758,16 +758,22 @@ async function syncVisitTeamFromJobber(visitId: number, nodes: any[] | undefined
     const empId = await findEntityBySourceId('employee', 'jobber', member.id)
     if (empId) want.add(empId)
   }
-  const { data: curRows } = await supabase.from('visit_team').select('employee_id').eq('visit_id', visitId)
+  // 2026-12-29: a read or write that FAILS is a failure, never "no crew". Each answer is looked at, and a
+  // failure throws: the event is then logged 'failed' instead of 'processed' (test: failed-read.test.mjs).
+  const { data: curRows, error: curErr } = await supabase.from('visit_team').select('employee_id').eq('visit_id', visitId)
+  if (curErr) throw new Error(`visit_team read failed for visit ${visitId}: ${curErr.message}`)
   const cur = new Set((curRows || []).map((r: any) => r.employee_id as number))
   const same = cur.size === want.size && [...want].every((id) => cur.has(id))
   if (same) return
   const ids = [...want]
-  await supabase.from('visit_team').delete().eq('visit_id', visitId)
+  const { error: delErr } = await supabase.from('visit_team').delete().eq('visit_id', visitId)
+  if (delErr) throw new Error(`visit_team delete failed for visit ${visitId}: ${delErr.message}`)
   if (ids.length) {
-    await supabase.from('visit_team').insert(ids.map((id) => ({ visit_id: visitId, employee_id: id })))
+    const { error: insErr } = await supabase.from('visit_team').insert(ids.map((id) => ({ visit_id: visitId, employee_id: id })))
+    if (insErr) throw new Error(`visit_team insert failed for visit ${visitId}, its crew is empty until the next replay: ${insErr.message}`)
   }
-  await supabase.from('visits').update({ assigned_driver_id: ids[0] ?? null }).eq('id', visitId)
+  const { error: drvErr } = await supabase.from('visits').update({ assigned_driver_id: ids[0] ?? null }).eq('id', visitId)
+  if (drvErr) throw new Error(`visits.assigned_driver_id write failed for visit ${visitId}: ${drvErr.message}`)
   console.log(`[handleVisit] visit_team mirrored from Jobber for ${visitId}: [${ids.join(',')}]`)
 }
 
@@ -1020,7 +1026,10 @@ async function handleVisit(numericId: string, topic: string): Promise<{ entity_i
     // visits by setting their hour in Jobber's weekly view; fill-if-empty captures that hour without
     // clobbering a Calendar-set time. Loop-safe: a visit_status change re-fires trg_push_visit_update,
     // but jobber-push-visit only re-asserts the SAME schedule -> Jobber unchanged -> no echo.
-    const { data: existing } = await supabase.from('visits').select('source, start_at, visit_status, completed_at, completed_by').eq('id', entityId).maybeSingle()
+    const { data: existing, error: existingErr } = await supabase.from('visits').select('source, start_at, visit_status, completed_at, completed_by').eq('id', entityId).maybeSingle()
+    // 2026-12-29: this read feeds the two guards below (a skipped visit, a visit the Calendar owns). Unread, both
+    // were skipped and Jobber's time could overwrite the Calendar's. A failed read stops the event ('failed').
+    if (existingErr) throw new Error(`visit ${entityId} read failed before the update guards: ${existingErr.message}`)
     // A 'skipped' visit is intentionally REMOVED from Jobber. An in-flight Jobber replay
     // (VISIT_UPDATE/COMPLETE arriving before the removal propagates, or on a stale link if the
     // visitDelete failed) must NOT resurrect it — ignore the inbound change. The skip-removal retry
