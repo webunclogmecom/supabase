@@ -82,6 +82,7 @@ The vault is `C:/Users/FRED/Desktop/Virtrify/Yannick/UnclogMe`, a private git re
 - A PDF printed by Chromium stores photos as huge bitmaps: `pdf_service/pdf_shrink.py` makes them JPEG again afterwards. Keep that step, and never shrink the pictures: GDO numbers on a scan must stay readable.
 - Any message staff can see is a plain sentence: what is wrong, what to do, with no tech word (server, database, Gemini, key, request). The code goes in DETAIL (`blocker=...`), never in the message.
 - A picture on a "reason for this change" is saved only by `client.attach_reason_photo`, never by writing `photos` or `photo_links`. To remove it: `client.remove_reason_photo`, then delete the file it returns through the Storage API.
+- A read that decides something takes its `error` first: supabase-js answers `{ data: null, error }` on a refused or failed read, and that is never "no row" (`must()` in `jobber-push-visit`; tests `failed-read.test.mjs` in both Jobber functions).
 
 ### [Jobber](../../UnclogMe/Supabase/docs/rules/jobber.md)
 - Payments: read through `client.list_payments`, `client.get_payment`, `client.get_invoice_payments`; write only through `public.sync_jobber_payments` / `sync_jobber_payouts`. Jobber shows one payment under two ids: ours is always the encoded `PaymentRecord/N` (`public.fn_jobber_gid`).
