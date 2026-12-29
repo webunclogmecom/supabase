@@ -23,11 +23,15 @@ const results = []
 const row = (ok, what, detail = '') => { results.push(ok); console.log(`${ok === true ? 'PASS' : ok === false ? 'FAIL' : 'UNKNOWN'}  ${what}${detail ? '  ' + detail : ''}`) }
 
 // (1) needles in the deployed bodies (spaces removed on both sides)
+// 2026-12-29 (Fred: "Give it the texts the two functions hold today"): #275 (1960680f, Dec 8) took 'night_route_guard' out of
+// the drift run and "Night visits keep the Calendar's time" out of adopt on purpose, so this gate read NOT READY for three
+// weeks. Their texts of today: 'jobber_night_moved' is missing from the drift run before #275, and the last text of each
+// line from both functions before 2026-12-22 (274cd828), so an older deploy of either still FAILS here.
 const NEEDLES = {
   'jobber-push-visit': ['fn_visit_jobber_slot', 'fn_record_schedule_sent', 'schedule:guarded-kept'],
-  'sync-jobber-visit-drift': ['fn_schedule_is_our_stale_send', 'night_route_guard', 'fn_night_guard_facts'],
+  'sync-jobber-visit-drift': ['fn_schedule_is_our_stale_send', 'jobber_night_moved', 'fn_night_guard_facts', 'minuteOf(f.expected_start)'],
   'webhook-jobber': ['fn_schedule_is_our_stale_send'],
-  'adopt-visit-from-jobber': ["Night visits keep the Calendar's time"],
+  'adopt-visit-from-jobber': ['fn_schedule_is_our_stale_send', 'fn_request_jobber_push'],
   'push-visit-to-jobber': ['fn_visit_jobber_slot'],
   'save-calendar-visit': ['fn_record_schedule_sent'],
   'sync-jobber-upcoming-visits': ['12 * 3600_000'],
