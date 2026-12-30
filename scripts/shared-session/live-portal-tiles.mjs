@@ -131,8 +131,10 @@ function cannedHome(c) {
   }
   return out
 }
-// The Home's board, answered here: two late visits (one card), a request, a call first and, for someone who can open the
-// Manifests, a manifest row. Every name is invented.
+// The Home's board, answered here: two late visits (one card), a request, a call first, for someone who can open the
+// Manifests a manifest row, and two tasks made by hand (an idea with no day, and an approved one due in 3 days). Every name
+// is invented. The shape is ops.portal_board() since 2026-12-30.
+const dayPlus = (n) => new Date(Date.parse(DAY + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10)
 function cannedBoard(c) {
   const lines = [], add = (key, task, label, row) => lines.push({ key, task, label, row })
   if (can(c, 'visit_calendar')) {
@@ -141,9 +143,18 @@ function cannedBoard(c) {
     add('request-2', 'call', '000-ZZ', { kind: 'request', id: 2, client_id: 450, code: '000-ZZ', call: true, age: 40 })
   }
   if (can(c, 'derm_tracker')) add('manifest-Miami-Dade #000001', 'manifest:Missing Docs', '#000001', { kind: 'manifest', key: 'Miami-Dade #000001', number: '000001', what: 'Missing Docs', tone: 'warn', more: 0, age: 12 })
-  const me = c.r?.employee_id ?? 2
-  const tasks = Object.fromEntries([...new Set(lines.map((l) => l.task))].map((t) => [t, { opened_at: new Date().toISOString(), taken_by: null, taken_at: null, moved_to: null, moved_by: null, done_at: null, comments: 0 }]))
-  return { date: DAY, night: false, me, lines, waits: {}, done: [], tasks, who: { late: [{ id: me, fyi: false }], request: [{ id: me, fyi: false }] }, approvers: [], names: { '000-ZZ': 'Canned Diner' }, people: { [me]: { name: c.who, color: '#14B8A6', photo: null } } }
+  add('hand-1', 'hand:1', 'Canned idea', { kind: 'hand', id: 1, code: null, age: 1 })
+  add('hand-2', 'hand:2', 'Canned approved task', { kind: 'hand', id: 2, code: null, age: 1 })
+  const me = c.r?.employee_id ?? 2, now = new Date().toISOString()
+  const tasks = Object.fromEntries([...new Set(lines.map((l) => l.task))].map((t) => [t, { opened_at: now, taken_by: null, taken_at: null, due_hand: null, due_by: null, done_at: null, discarded_at: null, discarded_by: null, discard_why: null, col: null, col_since: now, comments: 0 }]))
+  const hand = (id, title, more) => ({ id, title, for: me, label: 'office', code: null, note: null, due: null, made_by: me, made_at: now, approved_by: null, approved_at: null, ...more })
+  const label = (key, name, color, app) => ({ key, name, color, fixed: true, app, offered: true })
+  return {
+    date: DAY, night: false, me, admin: c.group === 'admin', lines, waits: {}, done: [], tasks,
+    hands: { 'hand:1': hand(1, 'Canned idea', {}), 'hand:2': hand(2, 'Canned approved task', { due: dayPlus(3), approved_by: me, approved_at: now }) },
+    labels: [label('cal', 'Calendar', '#4f46e5', true), label('man', 'Manifests', '#0d9488', true), label('reviews', 'Reviews', '#db2777', true), label('sites', 'Site files', '#0891b2', true), label('client', 'Clients', '#9333ea', false), label('office', 'Office', '#65a30d', false), label('dev', 'Dev', '#475569', false)],
+    staff: [me], who: { late: [{ id: me, fyi: false }], request: [{ id: me, fyi: false }] }, approvers: [], names: { '000-ZZ': 'Canned Diner' }, people: { [me]: { name: c.who, color: '#14B8A6', photo: null } },
+  }
 }
 const cannedMine = (c) => ({
   date: DAY, done_7d: 4,
@@ -234,7 +245,7 @@ async function signedIn(c, w, h, goto = PORTAL) {
       return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(process.env.CONTROL === 'board' ? { ...cannedBoard(c), lines: [] } : cannedBoard(c)) })
     }
     if (/rpc\/board_task/.test(u)) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ events: [{ id: 1, kind: 'listed', words: 'listed it', line: null, by: null, at: new Date().toISOString() }], people: {} }) })
-    if (/rpc\/board_(take|move|wait|back|comment|fixed)/.test(u)) { (seen.board ??= []).push([u.match(/rpc\/(board_[a-z]+)/)[1], r.request().postDataJSON()]); return r.fulfill({ status: 204, body: '' }) }
+    if (/rpc\/board_(take|wait|back|comment|fixed|new|approve|unapprove|set_day|discard|undiscard|done|reopen|label_add|label_offer)\b/.test(u)) { const fn = u.match(/rpc\/(board_[a-z_]+)/)[1]; (seen.board ??= []).push([fn, r.request().postDataJSON()]); return fn === 'board_new' ? r.fulfill({ status: 200, contentType: 'application/json', body: '"hand:9"' }) : r.fulfill({ status: 204, body: '' }) }
     if (/rpc\/portal_home_lists/.test(u)) {
       seen.listsAsked = true
       if (!opensAny(c)) return r.fulfill(REFUSED)
@@ -481,30 +492,48 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     await ctx?.close().catch(() => {})
   }
 
-  // The Home's board of tasks (2026-12-29, Fred: "K1, T1, P1 and all defaults"): the columns by when, one card per problem,
-  // a task as a window with the Solution first, the board's own saves, and a drag that is always answered in words (his
-  // words that morning: it must work "the way they should work like with the drag n drop", with plain errors).
+  // The Home's board of tasks (Fred's picks of 2026-12-29 and 30): six columns by state, one card per problem, the urgent
+  // tasks as a list on top that starts COLLAPSED ("also make the section be collapsed by default"), a task as a window with
+  // the Solution first, tasks made by hand that only an admin approves, the board's own saves, a filter by label, and a drag
+  // that is always answered in words ("the way they should work like with the drag n drop", with plain errors).
   // CONTROL=board answers the read with no lines: this block must then FAIL.
   if (BOARD) await block(w, h, "the Home's board", OFFICE, PORTAL, async ({ page, seen, fails }) => {
-    await page.waitForSelector('[data-home-part="board"] [data-task]', { timeout: 15000 }).catch(() => fails.push('no card on the board'))
-    const got = await page.evaluate(() => {
+    await page.waitForSelector('[data-home-part="board"] [data-task]:visible', { timeout: 15000 }).catch(() => fails.push('no card on the board'))
+    const saved = (fn, test = () => true) => (seen.board ?? []).some(([f, a]) => f === fn && test(a ?? {}))
+    const state = () => page.evaluate(() => {
       const vis = (el) => el.getBoundingClientRect().width > 0
       return {
-        cols: [...document.querySelectorAll('[data-col]')].filter(vis).map((c) => c.getAttribute('data-col') + ':' + c.querySelectorAll('[data-task]').length),
+        cols: [...document.querySelectorAll('section[data-col]:not([data-rail])')].filter(vis).map((c) => c.getAttribute('data-col') + ':' + c.querySelectorAll('[data-task]').length),
         titles: [...document.querySelectorAll('[data-task]')].map((c) => c.getAttribute('aria-label')),
         h1: document.querySelector('main h1')?.textContent ?? '',
         lists: document.querySelectorAll('[data-home-part="now"], [data-home-part="waiting"]').length,
         sideways: document.documentElement.scrollWidth > window.innerWidth,
+        urgent: document.querySelector('[data-urgent]')?.getAttribute('data-urgent') ?? null,
+        urgentN: document.querySelector('[data-urgent-count]')?.textContent ?? '',
+        urgentFree: document.querySelector('[data-urgent-free]')?.textContent ?? '',
+        urgentRows: document.querySelectorAll('[data-urgent-row]').length,
+        kept: localStorage.getItem('ops.home-board'),
       }
     })
-    const wantCols = w >= 768 ? ['now:1', 'today:1', 'week:2', 'wait:0', 'done:0'] : ['now:1']
+    const got = await state()
+    const wantCols = w >= 768 ? ['backlog:1', 'todo:5', 'doing:0', 'wait:0', 'done:0', 'disc:0'] : ['todo:5']
     if (JSON.stringify(got.cols) !== JSON.stringify(wantCols)) fails.push(`columns ${got.cols.join(' ')}`)
     if (!got.titles.includes('2 visits of today are past the date their job is due')) fails.push('the two late visits are not one card')
-    if (got.h1 !== '4 tasks for the office, 1 for right now') fails.push(`first sentence "${got.h1}"`)
+    if (got.h1 !== '6 tasks for the office, 2 for today') fails.push(`first sentence "${got.h1}"`)
     if (got.lists) fails.push('the two lists are still drawn')
     if (got.sideways) fails.push('sideways scroll')
+    // the urgent list starts collapsed, and its one line still says how many and that nobody is on them
+    if (got.urgent !== 'folded' || got.urgentRows) fails.push(`the urgent list starts ${got.urgent} with ${got.urgentRows} rows, not folded`)
+    if (got.urgentN !== '2' || got.urgentFree !== 'Nobody is on any of them yet') fails.push(`the urgent head says ${got.urgentN}, "${got.urgentFree}"`)
+    await tap(page.locator('[data-urgent-fold]'), fails, 'the urgent fold')
+    await page.waitForTimeout(300)
+    const opened = await state()
+    if (opened.urgent !== 'open' || opened.urgentRows !== 2) fails.push(`opened, the urgent list is ${opened.urgent} with ${opened.urgentRows} rows`)
+    if (!/"urgentOpen":true/.test(opened.kept ?? '')) fails.push('the urgent list open was not kept for the person')
+    await shot(page, w, 'board urgent')
+    await tap(page.locator('[data-urgent-fold]'), fails, 'the urgent fold again')
     // a task opens as a window: its lines, then Solution, Comments, Activity in his order (on a phone the Solution is first)
-    await tap(page.locator('[data-task="late"]'), fails, 'the late card')
+    await tap(page.locator('[data-col] [data-task="late"]'), fails, 'the late card')
     const win = page.locator('[data-task-window="late"]')
     await win.waitFor({ timeout: 8000 }).catch(() => fails.push('the task did not open'))
     const order = await win.evaluate((el) => [...el.querySelectorAll('h3')].filter((x) => !x.closest('[data-activity-timeline]')).map((x) => x.textContent.replace(/\d+$/, '').trim())).catch(() => [])
@@ -515,9 +544,9 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     // "I am on it" is saved by the board's own function
     await tap(win.locator('[data-take]'), fails, 'I am on it')
     await page.waitForTimeout(600)
-    if (!(seen.board ?? []).some(([fn, a]) => fn === 'board_take' && a.p_task === 'late' && a.p_on === true)) fails.push('I am on it was not saved')
-    // "Waiting on others": Save stays off and says what is missing, then saves its lines with who, until and why
-    await tap(win.locator('[data-aside-all]'), fails, 'Waiting on others')
+    if (!saved('board_take', (a) => a.p_task === 'late' && a.p_on === true)) fails.push('I am on it was not saved')
+    // "Waiting for others": Save stays off and says what is missing, then saves its lines with who, until and why
+    await tap(win.locator('[data-aside-all]'), fails, 'Waiting for others')
     const dlg = page.locator('[data-board-wait]')
     const need = await dlg.locator('[data-need]').textContent({ timeout: 5000 }).catch(() => '')
     if (need !== 'Still needed: who we are waiting for and the reason, in a few words.') fails.push(`the wait window says "${need}"`)
@@ -526,45 +555,86 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     await tap(dlg.getByRole('button', { name: 'Set it aside' }), fails, 'Set it aside')
     await page.waitForTimeout(600)
     const wait = (seen.board ?? []).find(([fn]) => fn === 'board_wait')
-    if (!wait || wait[1].p_lines.length !== 2 || wait[1].p_on !== 'the client' || wait[1].p_why !== 'They call back') fails.push('Waiting on others was not saved with its lines, who and why')
+    if (!wait || wait[1].p_lines.length !== 2 || wait[1].p_on !== 'the client' || wait[1].p_why !== 'They call back') fails.push('Waiting for others was not saved with its lines, who and why')
     if (await win.count()) { await tap(win.getByRole('button', { name: 'Close' }), fails, 'Close'); await page.waitForTimeout(400) }
     if (await win.count()) fails.push('the task did not close')
+    // "New task": Save stays off and says what is missing; it makes an idea, never an approved task, for someone who is no admin
+    await tap(page.locator('[data-new]'), fails, 'New task')
+    const nt = page.locator('[data-board-new]')
+    const ntNeed = await nt.locator('[data-need]').textContent({ timeout: 5000 }).catch(() => '')
+    if (ntNeed !== 'Still needed: what is to do and a label.') fails.push(`the New task window says "${ntNeed}"`)
+    await nt.locator('input[name=title]').fill('Call the canned diner').catch(() => {})
+    await tap(nt.locator('[data-pick-label="office"]'), fails, 'the Office label')
+    await tap(nt.getByRole('button', { name: 'Make the task' }), fails, 'Make the task')
+    await page.waitForTimeout(600)
+    if (!saved('board_new', (a) => a.p_title === 'Call the canned diner' && a.p_label === 'office' && a.p_approved === false && a.p_due === null)) fails.push('the new task was not saved as an idea with its label')
+    if (await nt.count()) fails.push('the New task window did not close')
+    // the three dots of an idea: Approve is off for someone who is no admin, and says who can
+    if (w < 768) { await tap(page.locator('[data-pick-col="backlog"]'), fails, 'Backlog on a phone'); await page.waitForTimeout(200) }
+    await tap(page.locator('[data-col] [data-card-menu="hand:1"]'), fails, 'the three dots of the idea')
+    const approve = page.getByRole('menuitem', { name: /^Approve/ })
+    const off = await approve.getAttribute('data-disabled', { timeout: 4000 }).catch(() => null)
+    const says = await approve.textContent().catch(() => '')
+    if (off === null) fails.push('Approve is on for someone who is no admin')
+    if (!says.includes('Only an admin approves a task. Ask an admin to approve it.')) fails.push(`Approve says "${says}"`)
+    // Discard asks why, and saves the reason
+    await tap(page.getByRole('menuitem', { name: /^Discard/ }), fails, 'Discard')
+    const dd = page.locator('[data-board-discard]')
+    const ddNeed = await dd.locator('[data-need]').textContent({ timeout: 5000 }).catch(() => '')
+    if (ddNeed !== 'Still needed: the reason, in a few words.') fails.push(`the Discard window says "${ddNeed}"`)
+    await dd.locator('textarea').fill('Already handled').catch(() => {})
+    await tap(dd.getByRole('button', { name: 'Discard' }), fails, 'Discard, in its window')
+    await page.waitForTimeout(600)
+    if (!saved('board_discard', (a) => a.p_task === 'hand:1' && a.p_why === 'Already handled')) fails.push('the discard was not saved with its reason')
     if (w < 768) {
-      // a phone: one column at a time, picked from a row of words; the three dots do the moves
-      await tap(page.locator('[data-pick-col="week"]'), fails, 'This week on a phone')
-      const cols = await page.evaluate(() => [...document.querySelectorAll('[data-col]')].filter((c) => c.getBoundingClientRect().width > 0).map((c) => c.getAttribute('data-col')))
-      if (JSON.stringify(cols) !== '["week"]') fails.push(`a phone shows ${cols.join(' ')}`)
-      await tap(page.locator('[data-task="request"] [data-card-menu]'), fails, 'the three dots')
-      await tap(page.getByRole('menuitem', { name: 'Move to "Right now"' }), fails, 'Move to "Right now"')
-      await page.waitForTimeout(600)
-      if (!(seen.board ?? []).some(([fn, a]) => fn === 'board_move' && a.p_task === 'request' && a.p_to === 'now')) fails.push('the three dots did not save the move')
+      // a phone: one column at a time, picked from a row of words
+      const cols = await page.evaluate(() => [...document.querySelectorAll('section[data-col]:not([data-rail])')].filter((c) => c.getBoundingClientRect().width > 0).map((c) => c.getAttribute('data-col')))
+      if (JSON.stringify(cols) !== '["backlog"]') fails.push(`a phone shows ${cols.join(' ')}`)
+      if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) fails.push('sideways scroll on a phone')
       await shot(page, w, 'board phone')
       return
     }
+    // the filter: one button, the labels behind it; the page's first sentence counts what is left
+    await tap(page.locator('[data-filter]'), fails, 'the filter')
+    await tap(page.locator('[data-filter-label="man"]'), fails, 'the Manifests label')
+    await page.waitForTimeout(300)
+    const filtered = await state()
+    if (filtered.h1 !== '1 of 6 tasks for the office') fails.push(`filtered, the first sentence is "${filtered.h1}"`)
+    if (!filtered.cols.includes('todo:1')) fails.push(`filtered, the columns are ${filtered.cols.join(' ')}`)
+    await shot(page, w, 'board filter')
+    await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+    await tap(page.locator('[data-filter-clear]').first(), fails, 'Clear the filter')
+    await page.waitForTimeout(300)
     // a real drag: the card in the hand says what the drop does on the column under it, or why it cannot (the words are on
     // the card: in the column the card itself hid them), and the column shows where it lands only when it can
-    const mid = (b) => [b.x + b.width / 2, b.y + 90]
-    const grab = async (key) => { const b = await page.locator(`[data-task="${key}"]`).boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + 24); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 14, b.y + 34, { steps: 4 }) }
-    const toDone = mid(await page.locator('[data-col="done"]').boundingBox()), toNow = mid(await page.locator('[data-col="now"]').boundingBox())
+    // the middle of the window, whatever the page is scrolled to: a column is taller than the window, and near the window's
+    // top or bottom the page scrolls by itself under a carried card
+    const mid = (b) => [b.x + b.width / 2, Math.round(h * 0.45)]
+    const grab = async (key) => { const card = page.locator(`[data-col] [data-task="${key}"]`); await card.scrollIntoViewIfNeeded(); await page.waitForTimeout(150); const b = await card.boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + 24); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 14, b.y + 34, { steps: 4 }) }
+    const at = async (col) => mid(await page.locator(`section[data-col="${col}"]:not([data-rail])`).boundingBox())
+    // the board is pulled to its end first, so Done stands away from the edge: near an edge the board scrolls by itself
+    // under a carried card (as it should for a person), and the column under the mouse would change during the test
+    await page.locator('[data-board]').evaluate((el) => { el.scrollLeft = el.scrollWidth })
     await grab('request')
-    await page.mouse.move(...toDone, { steps: 10 }); await page.waitForTimeout(250)
+    await page.mouse.move(...(await at('done')), { steps: 10 }); await page.waitForTimeout(250)
     const no = await page.locator('[data-carried-says="no"]').textContent({ timeout: 3000 }).catch(() => '')
-    if (no !== 'A task is done when the app sees every line fixed. Open it and fix what is left.') fails.push(`over Done today the card says "${no}"`)
-    if (await page.locator('[data-col="done"] [data-drop]').count()) fails.push('Done today shows a place to land')
+    if (no !== 'A task the app found is done when the app sees every line fixed. Open it and fix what is left.') fails.push(`over Done the card says "${no}"`)
+    if (await page.locator('[data-col="done"] [data-drop]').count()) fails.push('Done shows a place to land')
     await shot(page, w, 'board drag refused')
-    await page.mouse.move(...toNow, { steps: 10 }); await page.waitForTimeout(250)
+    await page.mouse.move(...(await at('doing')), { steps: 10 }); await page.waitForTimeout(250)
     const yes = await page.locator('[data-carried-says="yes"]').textContent({ timeout: 3000 }).catch(() => '')
-    if (yes !== 'Drop here: you choose to do it right now.') fails.push(`over Right now the card says "${yes}"`)
-    if (!(await page.locator('[data-col="now"] [data-drop="yes"]').count())) fails.push('Right now shows no place to land')
+    if (yes !== 'Drop here: you are on it.') fails.push(`over In progress the card says "${yes}"`)
+    if (!(await page.locator('[data-col="doing"] [data-drop="yes"]').count())) fails.push('In progress shows no place to land')
     await shot(page, w, 'board drag allowed')
     await page.mouse.up(); await page.waitForTimeout(700)
-    if (!(seen.board ?? []).some(([fn, a]) => fn === 'board_move' && a.p_task === 'request' && a.p_to === 'now')) fails.push('the drop was not saved')
+    if (!saved('board_take', (a) => a.p_task === 'request' && a.p_on === true)) fails.push('the drop was not saved')
     if (await page.locator('[data-task-window]').count()) fails.push('the drop opened the task')
-    // dropped on Done today: nothing is saved, and the column says why
-    await grab('call')
-    await page.mouse.move(...toDone, { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(500)
-    if (!(await page.locator('[data-col="done"] [data-refused]').count())) fails.push('a refused drop says nothing')
-    if ((seen.board ?? []).some(([fn, a]) => fn === 'board_move' && a.p_task === 'call')) fails.push('a refused drop was saved')
+    // an idea dropped on To do by someone who is no admin: nothing is saved, and the column says who can approve
+    await grab('hand:1')
+    await page.mouse.move(...(await at('todo')), { steps: 10 }); await page.mouse.up(); await page.waitForTimeout(500)
+    const why = await page.locator('[data-col="todo"] [data-refused]').textContent({ timeout: 3000 }).catch(() => '')
+    if (why !== 'Only an admin approves a task. Ask an admin to approve it.') fails.push(`a refused drop says "${why}"`)
+    if (saved('board_approve')) fails.push('a refused drop was saved')
     await shot(page, w, 'board')
   })
 
