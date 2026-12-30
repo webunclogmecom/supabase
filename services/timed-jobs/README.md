@@ -47,6 +47,10 @@ Railway **cron service per schedule**. Decision log: `docs/audits/2026-10-07_tim
 
 Planned next (plan section 3.3): notes-import (temporary), jobber-visit-nightly.
 
+🛑 **To stop a timed job for good: take its schedule off first** (`serviceInstanceUpdate` with `cronSchedule: null`), then unlink
+the repo (`serviceDisconnect`) and remove the deployment. With the schedule on, Railway redeploys it by itself at the next mark
+(measured 2026-12-30 on the old `db-watchdog` of UnclogMe · Data Sync: twice; since then only the one in UnclogMe · Monitoring runs).
+
 🛑 **db-watchdog: check the deployment after EVERY change (measured 2026-12-08/09).** A variable change through the API
 or the dashboard started NO deployment (the dashboard stages it until "Deploy" is pressed), and the first push to
 `scripts/watchdog/**` (c8bea9c0, Dec 9 00:11 UTC) did not deploy either, while a later push (e3ba93ec, 03:06 UTC) did.
