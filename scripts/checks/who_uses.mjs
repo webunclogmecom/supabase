@@ -16,6 +16,11 @@ assert.deepEqual([uses('x.schema("client").from("zones")', pub, 'app'), uses('x.
 assert.deepEqual([uses('x.from("zones")', pub, 'app'), uses('x.from("zones")', cli, 'app')], [true, false], 'no schema = public')
 assert.deepEqual([uses('db:{schema:"client"} x.from("zones")', pub, 'app'), uses('db:{schema:"client"} x.from("zones")', cli, 'app')], [false, true], "the client's own schema")
 assert.equal(uses('db:{schema:s} x.from("zones")', cli, 'app'), 'maybe', 'the schema is a variable')
+// 2026-12-30: two shapes of the newest apps that hid 18 real reads of the Ops Portal
+const lib = 'console.warn(`The "schema" option must be nested under "db", e.g. createClient(url, key, { db: { schema: \'myschema\' } }).`);'
+assert.deepEqual([uses(lib + 'x.from("zones")', pub, 'app'), uses(lib + 'x.from("zones")', cli, 'app')], [true, false], "the library's own example is not our setting")
+const later = 'const c=()=>x.schema("client");c().from("zones")'
+assert.deepEqual([uses(later, pub, 'app'), uses(later, cli, 'app')], ['maybe', 'maybe'], 'a schema picked now and used later')
 assert.deepEqual([uses('fetch(u + "/rest/v1/zones?select=id")', pub, 'code'), uses('fetch(u + "/rest/v1/zones", { headers: { "Accept-Profile": "client" } })', cli, 'code')], [true, 'maybe'], 'a web address')
 assert.deepEqual([uses('select 1 from zones z', pub, 'sql'), uses('select 1 from zones z', cli, 'sql'), uses('select 1 from zones z', cli, 'sql', ['client', 'public'])], [true, false, true], 'SQL with no schema follows the search path')
 assert.equal(uses(strip('-- public.do_it() does this\nselect 1', 'sql'), f('do_it'), 'sql'), false, 'a comment is not a use')

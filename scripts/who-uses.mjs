@@ -47,11 +47,23 @@ const byPath = (n) => `/rest/v1/(?:rpc/)?${n}(?!\\w)|${Q}[^"'\`\\n]*(?<![\\w$])$
 
 // 45 names live in more than one schema (public.zones, client.zones). Which one does this code mean? .schema("x") right before
 // the call says it; without it, the schemas its clients are set to; when that leaves several: 'maybe', never a silent yes or no.
-function whichSchema(text, o) {
+const schemaSets = new Map() // asked once per text: the texts are megabytes and the question comes back for every name
+function clientSchemas(full) {
+  if (schemaSets.has(full)) return schemaSets.get(full)
+  // 2026-12-30: supabase-js 2.118 carries a warning that reads "{ db: { schema: 'myschema' } }". Taken for the app's own setting, it hid
+  // every read the Ops Portal and the Picture Planner make of a name that lives in two schemas (18 real pairs missed by the check).
+  const text = full.replace(/db:\s*\{\s*schema:\s*'myschema'\s*\}/g, '')
   const set = new Set([...text.matchAll(/(?:=\s*[\w$.]+\.schema\(\s*|\bdb:\s*\{\s*schema:\s*|-profile["'`]?\s*[:,]\s*)["'`](\w+)["'`]/gi)].map((m) => m[1]))
+  // a schema picked now and used later: const c = () => x.schema("client") ... c().from("zones")
+  for (const m of text.matchAll(/\.schema\(\s*["'`](\w+)["'`]\s*\)(?!\s*\.(?:from|rpc)\()/g)) set.add(m[1])
   const db = /\bdb:\s*\{\s*schema:\s*(["'`]?)/.exec(text)
   if (!db) set.add('public')
   else if (!db[1]) SCHEMAS.forEach((x) => set.add(x)) // the schema is a variable
+  schemaSets.set(full, set)
+  return set
+}
+function whichSchema(text, o) {
+  const set = clientSchemas(text)
   const unsaid = set.has(o.schema) && (set.size === 1 || 'maybe')
   let best = new RegExp(byPath(esc(o.name))).test(text) && unsaid
   for (const m of text.matchAll(new RegExp(`(${Q})${esc(o.name)}\\1`, 'g'))) {
