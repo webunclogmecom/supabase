@@ -12,6 +12,13 @@
 // One post when the server restarted since the last check, even if it was up again in time: Supabase's servers run with
 // vm.panic_on_oom=1 (supabase/postgres ansible/tasks/setup-tuned.yml), so running out of memory reboots the whole machine, and
 // the Dec 8 1:01 to 1:03 PM outage fell between two checks.
+// Since 2026-12-30 (Fred's default of Dec 29, after that day's restart; audit Supabase/docs/audits/2026-12-29_server_setup_audit.md):
+// - RESERVED memory at 110% or more of what the server can give is a problem of its own. On three weeks of stored readings it
+//   marks every bad moment, two of them missed by the rules above (Dec 21 1:30 PM; Dec 29 1:40 PM, 20 minutes before the first alert).
+// - Swap more than 70% FULL is a problem whatever the free memory: on Dec 29 this said "back to normal" at 2:05 and 2:15 PM with
+//   swap 76% and 96% full, and the server restarted at 2:25. So there is no "back to normal" while it lasts (100 minutes on
+//   Dec 21, the longest seen), and a restart ends it (swap starts empty).
+// - A NEW kind of problem on top of an open one is told at once, in red, not at the next reminder.
 // Spec: Supabase/docs/specs/2026-12-08-db-watchdog-265.md
 // DRY_RUN=1 prints instead of posting. WATCHDOG_TEST=1 marks posts [TEST] and never pings. Every limit is an env value.
 // It never runs through run_logged.js (that writes to the database, the thing that may be down); it writes its own
@@ -30,6 +37,8 @@ const LIM = {
   memMinPct: Number(E.WATCHDOG_MEM_MIN_PCT || 15),
   swapMaxMb: Number(E.WATCHDOG_SWAP_MAX_MB || 50),
   swapMemPct: Number(E.WATCHDOG_SWAP_MEM_PCT || 30), // swap is a sign of trouble only while free memory is under this
+  swapFullPct: Number(E.WATCHDOG_SWAP_FULL_PCT || 70), // ...unless swap itself is this full: then nothing is left for the next rush
+  commitMaxPct: Number(E.WATCHDOG_COMMIT_MAX_PCT || 110), // memory reserved by programs, as a share of what the server can give
   connMax: Number(E.WATCHDOG_CONN_MAX || 100),
   remindMin: Number(E.WATCHDOG_REMIND_MIN || 30),
   confirmSec: Number(E.WATCHDOG_CONFIRM_SEC || 65), // the metrics page keeps its figures for about a minute, so sooner reads the same ones
@@ -75,6 +84,7 @@ async function readNow() {
     s.memAvail = metric(t, 'node_memory_MemAvailable_bytes');
     const st = metric(t, 'node_memory_SwapTotal_bytes'), sf = metric(t, 'node_memory_SwapFree_bytes');
     s.swapUsed = st != null && sf != null ? st - sf : null;
+    s.swapTotal = st;
     s.committed = metric(t, 'node_memory_Committed_AS_bytes');
     s.commitLimit = metric(t, 'node_memory_CommitLimit_bytes');
     s.conns = metric(t, 'pg_stat_database_num_backends');
@@ -92,11 +102,18 @@ function problems(s) {
   if (s.metricsWhy) p.push({ k: 'metrics', t: 'the database did not answer two checks in a row' });
   if (s.pgUp === 0) p.push({ k: 'pg', t: 'the database reports itself down' });
   if (s.memTotal && s.memAvail != null && (100 * s.memAvail) / s.memTotal < LIM.memMinPct) p.push({ k: 'mem', t: `free memory is down to ${pct(s.memAvail, s.memTotal)} (${gb(s.memAvail)} of ${gb(s.memTotal)})` });
+  const cp = commitPct(s);
+  if (cp != null && cp >= LIM.commitMaxPct) p.push({ k: 'commit', t: `programs have reserved ${Math.round(cp)}% of the memory the server can give (${gb(s.committed)} of ${gb(s.commitLimit)})` });
   const freePct = s.memTotal && s.memAvail != null ? (100 * s.memAvail) / s.memTotal : null; // not readable: the swap figure counts by itself, as before
-  if (s.swapUsed != null && s.swapUsed > LIM.swapMaxMb * 1e6 && (freePct == null || freePct < LIM.swapMemPct)) p.push({ k: 'swap', t: `${mb(s.swapUsed)} of swap in use${freePct == null ? '' : ` with free memory at ${Math.round(freePct)}%`}` });
+  const swapPct = s.swapTotal && s.swapUsed != null ? (100 * s.swapUsed) / s.swapTotal : null;
+  if (swapPct != null && swapPct > LIM.swapFullPct) p.push({ k: 'swapfull', t: `swap is ${Math.round(swapPct)}% full (${mb(s.swapUsed)} of ${mb(s.swapTotal)}): nothing is left for the next rush` });
+  else if (s.swapUsed != null && s.swapUsed > LIM.swapMaxMb * 1e6 && (freePct == null || freePct < LIM.swapMemPct)) p.push({ k: 'swap', t: `${mb(s.swapUsed)} of swap in use${freePct == null ? '' : ` with free memory at ${Math.round(freePct)}%`}` });
   if (s.conns != null && s.conns > LIM.connMax) p.push({ k: 'conns', t: `${s.conns} connections (the limit is 120)` });
   return p;
 }
+const commitPct = (s) => (s.committed && s.commitLimit ? (100 * s.committed) / s.commitLimit : null);
+// The kinds of problem that were not there at the last look of an open alert (none when nothing is open, or on a state from before 2026-12-30).
+const newKinds = (st, p) => (st.since && st.kinds ? p.map((x) => x.k).filter((k) => !st.kinds.includes(k)) : []);
 const label = (n) => ({ db: 'The database', auth: 'Sign-in', rest: 'The data API', realtime: 'Live updates', storage: 'File storage' }[n] || n);
 const pct = (a, b) => Math.round((100 * a) / b) + '%';
 const orRead = (v, f) => (v == null ? 'could not read' : f(v));
@@ -105,7 +122,8 @@ function fields(s) {
   const svc = s.health ? (s.health.every((x) => x.healthy) ? 'all healthy' : s.health.filter((x) => !x.healthy).map((x) => label(x.name)).join(', ') + ' not healthy') : 'could not read';
   return [
     ['Free memory', orRead(s.memAvail, (v) => (s.memTotal ? pct(v, s.memTotal) : 'could not read'))],
-    ['Swap in use', orRead(s.swapUsed, mb)],
+    ['Swap in use', orRead(s.swapUsed, (v) => (s.swapTotal ? `${mb(v)} of ${mb(s.swapTotal)}` : mb(v)))],
+    ['Reserved memory', orRead(commitPct(s), (v) => Math.round(v) + '% of what the server can give')],
     ['Connections', orRead(s.conns, (v) => `${v} of 120`)],
     ['Supabase services', svc],
   ];
@@ -113,7 +131,7 @@ function fields(s) {
 
 function title(p) {
   if (p.some((x) => ['metrics', 'pg', 'svc-db'].includes(x.k))) return 'Database: not answering';
-  if (p.some((x) => x.k === 'mem' || x.k === 'swap')) return 'Database: memory is running out';
+  if (p.some((x) => ['mem', 'swap', 'commit', 'swapfull'].includes(x.k))) return 'Database: memory is running out';
   if (p.some((x) => x.k === 'conns')) return 'Database: too many connections';
   return 'Database: a Supabase service is not healthy';
 }
@@ -220,7 +238,7 @@ const restarted = (s, st) => !!(s.boot && st.boot && s.boot - st.boot > 60);
 // One reading, and when it shows a problem that is not posted yet, a second one: only what is still wrong counts.
 async function check(st, read = readNow) {
   const first = await read();
-  if (!problems(first).length || st.since) return first;
+  if (!problems(first).length || (st.since && !newKinds(st, problems(first)).length)) return first;
   console.log('first reading:', problems(first).map((x) => x.k).join(', '), first.metricsWhy || '');
   await new Promise((r) => setTimeout(r, LIM.confirmSec * 1000));
   return read();
@@ -241,6 +259,11 @@ async function main() {
     const ok = await post('🔴 ' + title(p), `${ping}Since ${et(now)} ET: ${p.map((x) => x.t).join('; ')}. When the database stops, every app stops with it, as on Dec 2.`, fields(s), `Checked every 5 minutes. A reminder at ${et(now + LIM.remindMin * 60000)} ET if it lasts, and a message when it is back to normal.`);
     if (ok) Object.assign(st, { since: now, lastPost: now, title: title(p) });
     action = 'alert';
+  } else if (p.length && newKinds(st, p).length) {
+    const fresh = p.filter((x) => newKinds(st, p).includes(x.k)), rest = p.filter((x) => !fresh.includes(x));
+    const ok = await post('🔴 ' + title(p), `${ping}Since ${et(now)} ET, on top of the alert of ${et(st.since)} ET: ${fresh.map((x) => x.t).join('; ')}.${rest.length ? ` Still: ${rest.map((x) => x.t).join('; ')}.` : ''}`, fields(s), `Next reminder at ${et(now + LIM.remindMin * 60000)} ET.`);
+    if (ok) Object.assign(st, { lastPost: now, title: title(p) });
+    action = 'again';
   } else if (p.length && now - (st.lastPost || 0) >= LIM.remindMin * 60000 - 30000) {
     const mins = Math.round((now - st.since) / 60000);
     const ok = await post(`🟠 Still: ${(st.title || title(p)).replace(/^Database: /, '')} (${mins} minutes)`, `${p.map((x) => x.t).join('; ')}. Since ${et(st.since)} ET.`, null, `Next reminder at ${et(now + LIM.remindMin * 60000)} ET.`);
@@ -249,18 +272,19 @@ async function main() {
   } else if (!p.length && st.since) {
     const mins = Math.round((now - st.since) / 60000);
     const ok = await post('✅ Database: back to normal', `Since ${et(now)} ET: ${fields(s).map(([a, b]) => `${a.startsWith('Supabase') ? a : a.toLowerCase()} ${b}`).join(', ')}. It lasted ${mins} minutes (${et(st.since)} to ${et(now)} ET).${re ? ` The server restarted at ${reAt}.` : ''}`);
-    if (ok) { delete st.since; delete st.lastPost; delete st.title; told = true; }
+    if (ok) { delete st.since; delete st.lastPost; delete st.title; delete st.kinds; told = true; }
     action = 'back to normal';
   } else if (re) {
     told = await post('🟠 Database: the server restarted', `${ping}It restarted at ${reAt} and is answering again. Every app was down just before that.`, fields(s), 'One message per restart.');
     action = 'restart';
   }
   if (s.boot && told) st.boot = s.boot;
+  if (st.since) st.kinds = p.map((x) => x.k); // what is wrong at this look: a kind that comes back later is new again
 
-  const commitPct = s.committed && s.commitLimit ? (100 * s.committed) / s.commitLimit : null;
+  const cp = commitPct(s);
   if (!DRY && E.WATCHDOG_NO_LOG !== '1') await digest(st, now).catch((e) => console.error('digest', String(e))); // never fails the check
   try { if (!DRY) fs.writeFileSync(STATE_FILE, JSON.stringify(st)); } catch (e) { console.error('state file', String(e)); }
-  const reading = { memFreePct: s.memTotal && s.memAvail != null ? Math.round((1000 * s.memAvail) / s.memTotal) / 10 : null, swapMb: s.swapUsed != null ? Math.round(s.swapUsed / 1e5) / 10 : null, conns: s.conns, commitPct: commitPct != null ? Math.round(commitPct) : null, unhealthy: (s.health || []).filter((x) => !x.healthy).map((x) => x.name), healthWhy: s.healthWhy, metricsWhy: s.metricsWhy, memStallSec: s.stall != null ? Math.round(s.stall) : null };
+  const reading = { memFreePct: s.memTotal && s.memAvail != null ? Math.round((1000 * s.memAvail) / s.memTotal) / 10 : null, swapMb: s.swapUsed != null ? Math.round(s.swapUsed / 1e5) / 10 : null, swapPct: s.swapTotal && s.swapUsed != null ? Math.round((100 * s.swapUsed) / s.swapTotal) : null, conns: s.conns, commitPct: cp != null ? Math.round(cp) : null, unhealthy: (s.health || []).filter((x) => !x.healthy).map((x) => x.name), healthWhy: s.healthWhy, metricsWhy: s.metricsWhy, memStallSec: s.stall != null ? Math.round(s.stall) : null };
   console.log(JSON.stringify({ action, problems: p.map((x) => x.k), reading }));
   if (DRY || E.WATCHDOG_NO_LOG === '1') return;
   try { // best effort: the database may be the thing that is down
@@ -287,6 +311,25 @@ if (process.argv.includes('--selftest')) {
   assert.deepEqual(problems({ ...good, memAvail: 4e8, swapUsed: 70e6 }).map((x) => x.k), ['mem', 'swap']);
   assert.deepEqual(problems({ ...good, memTotal: null, memAvail: null, swapUsed: 70e6 }).map((x) => x.k), ['swap']);
   assert.deepEqual(problems({ ...good, memAvail: 1.0e9, swapUsed: 20480 }), []);
+  // 2026-12-30: reserved memory and a full swap. Real readings: Dec 21 1:30 PM (124% reserved, 34% free: the old rules said nothing),
+  // Dec 29 2:15 PM (65% free, swap 96% full: the old rules said "back to normal", 10 minutes before the restart).
+  const SW = 1073.74e6, CL = 2.936e9;
+  assert.deepEqual(problems({ ...good, memAvail: 1.35e9, committed: 1.24 * CL, commitLimit: CL }).map((x) => x.k), ['commit']);
+  assert.deepEqual(problems({ ...good, committed: 1.09 * CL, commitLimit: CL }), []);
+  assert.deepEqual(problems({ ...good, committed: null, commitLimit: CL }), []);
+  assert.deepEqual(problems({ ...good, memAvail: 2.6e9, swapUsed: 985.6e6, swapTotal: SW }).map((x) => x.k), ['swapfull']);
+  assert.deepEqual(problems({ ...good, memAvail: 2.55e9, swapUsed: 698.2e6, swapTotal: SW }), []); // Dec 15 11:15 AM: 65% full, memory free: over
+  assert.deepEqual(problems({ ...good, memAvail: 3.9e8, swapUsed: 1073.6e6, swapTotal: SW, committed: 1.61 * CL, commitLimit: CL }).map((x) => x.k), ['mem', 'commit', 'swapfull']);
+  assert.deepEqual(problems({ ...good, memAvail: 1.0e9, swapUsed: 230.7e6, swapTotal: SW }).map((x) => x.k), ['swap']); // the old swap rule still holds under 70%
+  assert.equal(title([{ k: 'commit' }]), 'Database: memory is running out');
+  assert.equal(title([{ k: 'swapfull' }]), 'Database: memory is running out');
+  assert.ok(fields({ ...good, swapTotal: SW, committed: 1.24 * CL, commitLimit: CL }).some(([a, b]) => a === 'Reserved memory' && b.startsWith('124%')));
+  assert.ok(fields(good).some(([a, b]) => a === 'Reserved memory' && b === 'could not read'));
+  // a new kind on top of an open alert is new; the same kinds, nothing open, or a state from before this change are not
+  assert.deepEqual(newKinds({ since: 1, kinds: ['swapfull'] }, [{ k: 'commit' }, { k: 'swapfull' }]), ['commit']);
+  assert.deepEqual(newKinds({ since: 1, kinds: ['commit', 'swapfull'] }, [{ k: 'swapfull' }]), []);
+  assert.deepEqual(newKinds({ since: 1 }, [{ k: 'commit' }]), []);
+  assert.deepEqual(newKinds({}, [{ k: 'commit' }]), []);
   assert.deepEqual(problems({ healthWhy: 'no answer in 10 seconds', metricsWhy: 'HTTP 503' }).map((x) => x.k), ['metrics']);
   assert.deepEqual(problems({ ...good, health: null, healthWhy: 'HTTP 502' }), []); // Dec 9, 3:00 AM, 10:55 AM and 2:00 PM: three false alarms
   assert.deepEqual(problems({ ...good, health: [{ name: 'auth', healthy: false }] }).map((x) => x.k), ['svc-auth']);
@@ -307,7 +350,9 @@ if (process.argv.includes('--selftest')) {
   const seq = (...a) => { const f = async () => (f.n++, a.shift()); f.n = 0; return f; };
   const down = { health: null, healthWhy: 'HTTP 502', metricsWhy: 'HTTP 503' };
   (async () => {
-    for (const [st, reads, n, want] of [[{}, [good], 1, []], [{}, [down, good], 2, []], [{}, [down, down], 2, ['metrics']], [{}, [bad, bad], 2, ['mem', 'conns']], [{ since: 1 }, [down], 1, ['metrics']]]) {
+    const full = { ...good, memAvail: 2.6e9, swapUsed: 985.6e6, swapTotal: SW }, peak = { ...full, committed: 1.3 * CL, commitLimit: CL };
+    for (const [st, reads, n, want] of [[{}, [good], 1, []], [{}, [down, good], 2, []], [{}, [down, down], 2, ['metrics']], [{}, [bad, bad], 2, ['mem', 'conns']], [{ since: 1 }, [down], 1, ['metrics']],
+      [{ since: 1, kinds: ['swapfull'] }, [full], 1, ['swapfull']], [{ since: 1, kinds: ['swapfull'] }, [peak, full], 2, ['swapfull']], [{ since: 1, kinds: ['swapfull'] }, [peak, peak], 2, ['commit', 'swapfull']]]) {
       const f = seq(...reads);
       assert.deepEqual(problems(await check(st, f)).map((x) => x.k), want);
       assert.equal(f.n, n);
@@ -316,7 +361,7 @@ if (process.argv.includes('--selftest')) {
   })().catch((e) => { console.error(e); process.exit(1); });
 } else if (process.argv.includes('--digest')) { // node db_watchdog.js --digest YYYY-MM-DD: print that day's lines, write nothing
   digestLines(process.argv[process.argv.indexOf('--digest') + 1]).then((d) => console.log(JSON.stringify(d, null, 1)), (e) => { console.error(e); process.exit(1); });
-} else {
+} else if (require.main === module) {
   exitOnBadSecrets(); // a key on two lines would print itself in a fetch error
   main().catch((e) => { console.error(e); process.exit(1); });
-}
+} else module.exports = { problems, title, fields, newKinds, commitPct, LIM }; // for a replay of stored readings: nothing runs
