@@ -77,6 +77,8 @@ for (const [name, w, h, dpr] of [['phone360', 360, 740, 2], ['phone390', 390, 84
     imgs: [...document.images].filter((i) => i.getBoundingClientRect().width > 0).map((i) => ({ ok: i.complete && i.naturalWidth > 0, src: i.currentSrc.slice(0, 60) })),
     small: [...document.querySelectorAll('a,button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44 && !e.closest('.gm-style') && !e.closest('#lovable-badge, [id*="lovable" i]') && !/^Edit with/.test((e.textContent || '').trim()) }).map((e) => (e.textContent || '').trim().slice(0, 24) + ':' + Math.round(e.getBoundingClientRect().height)).slice(0, 8),
     hash: location.hash.length,
+    // 2026-12-31: the Page Builder shows this page to the staff, and the browser's own hover box is not our tooltip
+    titles: [...document.querySelectorAll('[title]')].filter((e) => e.tagName !== 'IFRAME' && !e.closest('.gm-style')).map((e) => e.tagName.toLowerCase() + (e.dataset.sfDirections ? ' directions' : e.dataset.sfCall !== undefined ? ' call' : '')),
     dirs: [...document.querySelectorAll('a')].map((a) => a.href).filter((h) => /google\.com\/maps\/dir\//.test(h)),
   }))
   await p.screenshot({ path: `${out}/${name}_top.png` })
@@ -97,6 +99,7 @@ for (const [name, w, h, dpr] of [['phone360', 360, 740, 2], ['phone390', 390, 84
     ok('tab title names no client', m.title === 'Site file · Picture Planner · UnclogMe', m.title)
     ok('fragment still present after load', m.hash > 10)
   }
+  ok(`${name}: no link or button carries a hover text of the browser's own (a title)`, m.titles.length === 0, m.titles.join(', '))
   ok(`${name}: every visible photo decodes`, m.imgs.length > 0 && m.imgs.every((i) => i.ok), JSON.stringify(m.imgs))
   ok(`${name}: no sideways scroll`, !m.overflowX)
   ok(`${name}: no tap target under 44px`, m.small.length === 0, m.small.join(', '))
