@@ -141,6 +141,8 @@ function cannedBoard(c) {
     for (const id of [9001, 9002]) add(`visit-${id}`, 'late', '000-ZZ', { kind: 'late_today', id, client_id: 450, code: '000-ZZ', date: DAY, start_at: new Date(Date.now() + 36e5).toISOString(), all_day: false, truck: 'Moises', late: true })
     add('request-1', 'request', '000-ZZ', { kind: 'request', id: 1, client_id: 450, code: '000-ZZ', call: false, age: 3 })
     add('request-2', 'call', '000-ZZ', { kind: 'request', id: 2, client_id: 450, code: '000-ZZ', call: true, age: 40 })
+    // a truck of last night with two stops nobody closed, only for the case that asks for it (c.night)
+    if (c.night) add('night-Moises', 'night', 'Moises', { kind: 'night_out', truck: 'Moises', stops: 3, closed: 1, open: 2, late: 1, since: new Date(Date.now() - 6 * 36e5).toISOString(), visits: [{ id: 9101, code: '000-ZZ', date: DAY, late: true }, { id: 9102, code: '000-ZZ', date: DAY, late: false }] })
   }
   if (can(c, 'derm_tracker')) add('manifest-Miami-Dade #000001', 'manifest:Missing Docs', '#000001', { kind: 'manifest', key: 'Miami-Dade #000001', number: '000001', what: 'Missing Docs', tone: 'warn', more: 0, age: 12 })
   add('hand-1', 'hand:1', 'Canned idea', { kind: 'hand', id: 1, code: null, age: 1 })
@@ -285,6 +287,10 @@ async function signedIn(c, w, h, goto = PORTAL) {
       if (name === 'rpc/stamp_sheet_facts') { seen.facts = (seen.facts ?? 0) + 1; return J({ completed: true, completed_at: '2026-11-02T15:00:00Z', completed_by: 'someone', reopened_at: null, reopened_by: null, copies: null }) }
       if (name === 'rpc/fn_sheet_publishable_detail') return J({ blocker: null, message: null })
     }
+    // Last night's stops (the case with c.night): closing the canned stop 9102 would change a Start of day, and each stop
+    // really closed is noted.
+    if (/rpc\/preview_start_impact/.test(u) && JSON.stringify(r.request().postDataJSON() ?? {}).includes('9102')) return r.fulfill({ status: 200, contentType: 'application/json', body: '[{"visit_id":9102}]' })
+    if (/rpc\/set_visit_status/.test(u)) (seen.closed ??= []).push(r.request().postDataJSON()?.p_visit_id)
     r.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
   })
   await page.goto(goto); await page.waitForSelector('input[type=email]', { timeout: 30000 })
@@ -636,6 +642,59 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     if (why !== 'Only an admin approves a task. Ask an admin to approve it.') fails.push(`a refused drop says "${why}"`)
     if (saved('board_approve')) fails.push('a refused drop was saved')
     await shot(page, w, 'board')
+  })
+
+  // Last night's route on the Home (2026-12-31, Fred: "check last night's route"). A stop that was done is closed here. A stop
+  // that was NOT done is never taken off the Calendar from the Home (it went to To Be Scheduled until that day, against Trello
+  // #267): "Not done" opens that stop on the Calendar, in the night view, where Skip asks why and if it needs a new date.
+  // Its control is a build from before: there "Not done" is a button that saves, and this block FAILS.
+  if (BOARD) await block(w, h, "the Home's night stops", { ...OFFICE, night: true }, PORTAL, async ({ page, seen, fails }) => {
+    await page.waitForSelector('[data-home-part="board"] [data-task="night"]:visible', { timeout: 15000 }).catch(() => fails.push('no card for last night'))
+    await tap(page.locator('[data-col] [data-task="night"]:visible'), fails, "last night's card")
+    const win = page.locator('[data-task-window="night"]')
+    await win.waitFor({ timeout: 8000 }).catch(() => fails.push('the task did not open'))
+    const fix = win.locator('[data-line-fix="night_out"]')
+    await fix.locator('[data-stop]').first().waitFor({ timeout: 8000 }).catch(() => fails.push('no stop in the task'))
+    const stops = await fix.locator('[data-stop]').evaluateAll((els) => els.map((el) => ({
+      id: el.getAttribute('data-stop'),
+      done: [...el.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Done'),
+      notButton: [...el.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Not done'),
+      href: [...el.querySelectorAll('a')].find((a) => a.textContent.trim() === 'Not done')?.getAttribute('href') ?? '',
+    })))
+    if (stops.length !== 2) fails.push(`${stops.length} stops, not 2`)
+    for (const s of stops) {
+      if (!s.done) fails.push(`stop ${s.id} has no Done`)
+      if (s.notButton) fails.push(`stop ${s.id}: "Not done" is a button that saves here, not a way to the Calendar`)
+      const q = new URLSearchParams(s.href.split('?')[1] ?? '')
+      if (!s.href.startsWith('/calendar?') || q.get('shift') !== 'night' || q.get('visit') !== s.id || q.get('date') !== DAY) fails.push(`stop ${s.id}: "Not done" goes to "${s.href}"`)
+    }
+    const text = (await win.textContent().catch(() => '')) ?? ''
+    if (!text.includes('Not done: skip it on the Calendar, which asks why and if it needs a new date.')) fails.push('the Solution does not say to skip a stop that was not done')
+    if (!text.includes('"Not done" opens the stop on the Calendar. Skip it there: it asks why, and if it needs a new date.')) fails.push('the line under the stops does not say what "Not done" does')
+    if (/To Be Scheduled/.test(text)) fails.push('the task still speaks of To Be Scheduled')
+    const save = fix.getByRole('button', { name: 'Save the stops' })
+    if (!(await save.isDisabled().catch(() => false))) fails.push('Save the stops is on with no stop ticked')
+    await shot(page, w, 'board night stops')
+    // a stop that was done is closed here, by the Calendar's own function; one whose closing would change a Start of day
+    // (the canned stop 9102) is NOT closed, keeps its tick and says so in words, with the way to the Calendar
+    await tap(fix.locator('[data-stop="9101"]').getByRole('button', { name: 'Done' }), fails, 'Done on the first stop')
+    await page.waitForTimeout(150); await shot(page, w, 'board night stop ticked')
+    await tap(fix.locator('[data-stop="9102"]').getByRole('button', { name: 'Done' }), fails, 'Done on the second stop')
+    await tap(save, fails, 'Save the stops')
+    await page.waitForTimeout(900)
+    if (seen.closed?.join() !== '9101') fails.push(`closed: ${seen.closed?.join() ?? 'nothing'}, not only the first stop`)
+    const says = (await fix.locator('[role=alert]').first().textContent({ timeout: 4000 }).catch(() => '')) ?? ''
+    if (!says.includes('The Calendar has a question first') || !says.includes('Finish it on the Calendar')) fails.push(`a stop that could not be closed says "${says}"`)
+    const ticks = await fix.locator('[data-stop]').evaluateAll((els) => els.map((el) => el.getAttribute('data-stop') + ':' + el.querySelector('button[aria-pressed]')?.getAttribute('aria-pressed')).join(' '))
+    if (ticks !== '9101:false 9102:true') fails.push(`after the save the ticks are ${ticks}`)
+    await shot(page, w, 'board night stop asks')
+    // a stop that was not done: the Calendar opens on it, in the night view, and nothing was taken off the Calendar
+    await tap(fix.locator('[data-stop="9102"]').getByRole('link', { name: 'Not done' }), fails, 'Not done on the second stop')
+    if (!(await arrive(page, '/calendar'))) fails.push(`"Not done" did not open the Calendar: ${at(page)}`)
+    const q = new URL(page.url()).searchParams
+    if (q.get('visit') !== '9102' || q.get('shift') !== 'night') fails.push(`the Calendar opened on ${page.url().split('?')[1] ?? 'nothing'}`)
+    if (seen.labels['rpc/unschedule_calendar_visit']) fails.push('a stop was taken off the Calendar from the Home')
+    if (seen.labels['rpc/skip_calendar_visit'] || seen.labels['rpc/skip_visit']) fails.push('a stop was skipped without the Calendar asking why')
   })
 
   // The HR module: opens from its tile, labels its own requests, and the shell keeps its own label. Its two links are menu
