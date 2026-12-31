@@ -1,5 +1,6 @@
 // After a read right was taken away from signed-in people: did anyone get refused on one of those lists?
-// (Fred, 2026-12-30: 25 lists that nothing touches lost their signed-in read right, after client.v_derm_no_recipient the same day.)
+// (Fred, 2026-12-30: 25 lists that nothing touches lost their signed-in read right, after client.v_derm_no_recipient the same day;
+// 9 more views followed at 7:21 PM ET, 2026-12-31T00:21:40Z. The default "since" below is the earliest of the three changes.)
 //   node --env-file=.env scripts/probes/refused_on_closed_lists.mjs [since, ISO; default 2026-12-30T22:32:00Z, the minute of the change]
 // READ ONLY. The names come from the one place that holds them: the "closed" list of scripts/checks/unused_rights_stay_away.sql.
 // It asks the request log, one day per question (7 days are kept), for requests made with a person's token:
