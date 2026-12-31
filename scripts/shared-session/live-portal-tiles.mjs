@@ -71,10 +71,10 @@ const control = Boolean(process.env.CONTROL) && !['menu', 'finances', 'board'].i
 const noMenu = process.env.CONTROL === 'menu'
 const financesControl = process.env.CONTROL === 'finances'
 const ONLY = process.env.ONLY
-// BOARD=1: the build whose Home is the board of tasks (portal branch supabase/home-board, 2026-12-29). Without it the Home
-// of the two lists is expected, which is what is live until that branch is published. On the day it is published this
-// becomes the only way: take the switch out, with the two-lists answers it keeps.
-const BOARD = Boolean(process.env.BOARD)
+// The Home is the board of tasks since it was published on 2026-12-30 (Fred: "publish"). BOARD=0 expects the Home of the two
+// lists, only to look at a build from before that day.
+// shortcut: the two-lists answers are still in this file behind that switch; take them out once nobody runs an old build.
+const BOARD = process.env.BOARD !== '0'
 const ADMIN = { who: 'Fred Zerpa', group: 'admin', r: reply(2, 'admin', { ...every('edit'), pp_forms: 'yes' }), menu: ADMIN_MENU }
 const OFFICE = { who: 'Diego Test', group: 'office', r: reply(28, 'office', every('edit')), menu: OFFICE_MENU }
 const FIELD = { who: 'Mark Test', group: 'field', hello: ', Mark', r: reply(59, 'field', { pp_forms: 'yes' }), menu: ['home', 'my-forms'] }
