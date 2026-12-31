@@ -697,6 +697,31 @@ for (const [w, h] of [[1440, 900], [375, 812]]) {
     if (seen.labels['rpc/skip_calendar_visit'] || seen.labels['rpc/skip_visit']) fails.push('a stop was skipped without the Calendar asking why')
   })
 
+  // On a phone what OPENS over a page fits the screen too (Fred, 2026-12-31, the whole-portal phone audit: "nothing
+  // overflows"). The Reviews date picker was 1,075 px tall and the Manifests one 493 px wide. Now: inside the screen, ONE
+  // month, and no field under 16px on the page (an iPhone zooms in on a smaller one). It FAILS on the build before.
+  if (w === 375) await block(w, h, 'a date picker fits a phone', ADMIN, PORTAL + 'review', async ({ page, fails }) => {
+    const dates = page.getByRole('button', { name: /All dates/ }).first()
+    await dates.waitFor({ timeout: 20000 }).catch(() => fails.push('no "All dates" on the Reviews queue'))
+    if (fails.length) return
+    if (!(await tap(dates, fails, 'All dates'))) return
+    await page.locator('[role=dialog] [role=grid]').first().waitFor({ timeout: 6000 }).catch(() => fails.push('the picker did not open'))
+    if (fails.length) return
+    await page.waitForTimeout(700)
+    const got = await page.evaluate(() => {
+      const d = [...document.querySelectorAll('[role=dialog]')].pop(), b = d.getBoundingClientRect(), h = document.documentElement
+      const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=file]), textarea, select')]
+      return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), bot: Math.round(b.bottom), vw: h.clientWidth, vh: innerHeight,
+        months: d.querySelectorAll('[role=grid]').length, fields: fields.length,
+        small: fields.filter((e) => e.getBoundingClientRect().width > 0 && parseFloat(getComputedStyle(e).fontSize) < 16).length }
+    })
+    if (got.l < 0 || got.r > got.vw || got.t < 0 || got.bot > got.vh) fails.push(`the picker is ${got.l}..${got.r} by ${got.t}..${got.bot} on a ${got.vw} by ${got.vh} screen`)
+    if (got.months !== 1) fails.push(`${got.months} months shown, not 1`)
+    if (!got.fields) fails.push('no field on the page: the field size was not measured')
+    if (got.small) fails.push(`${got.small} of ${got.fields} fields are under 16px`)
+    await shot(page, w, 'date picker phone')
+  })
+
   // The HR module: opens from its tile, labels its own requests, and the shell keeps its own label. Its two links are menu
   // items now: the page's own heading says Employees, and Access is in an admin's menu (in the drawer on a phone). An office
   // person's menu has no Access: that is the exact menu of the office cases above.
