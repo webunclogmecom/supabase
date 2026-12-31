@@ -428,7 +428,6 @@ export function DriverPage({
                       <a
                         href={`tel:${tel}`}
                         aria-label={callLabel}
-                        title={callLabel}
                         data-sf-call
                         className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#1A73E8] text-white hover:bg-[#1967D2]"
                       >
@@ -553,7 +552,6 @@ function DirectionsButton({ target }: { target: { kind: "truck" | "gt" | "addres
       target="_blank"
       rel="noreferrer"
       aria-label={target.name}
-      title={target.name}
       data-sf-directions={target.kind}
       style={{ fontFamily: TEXT_FONT }}
       className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#1A73E8] pl-[22px] pr-[22px] text-[16px] font-semibold text-white hover:bg-[#1967D2] @min-[768px]:min-h-12 @min-[768px]:w-auto @min-[768px]:pl-[18px] @min-[768px]:pr-6 pointer-fine:@min-[900px]:min-h-11 pointer-fine:@min-[900px]:text-sm"
